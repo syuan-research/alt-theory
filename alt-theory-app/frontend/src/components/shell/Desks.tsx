@@ -1,4 +1,4 @@
-import { useMemo, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent } from "react";
+import { useMemo, useState, useSyncExternalStore, type DragEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { t } from "@/i18n";
 import { useApp } from "@/context/AppProvider";
 import { useMainView } from "@/context/MainView";
@@ -7,6 +7,7 @@ import { folderLabel, sessionTitle } from "@/lib/sessionList";
 import { useContextMenu, type ContextMenuItem } from "@/components/shell/ContextMenu";
 import { targetTitle } from "@/lib/viewTarget";
 import { Grab } from "@/components/ui/Grab";
+import { draggedSession, SESSION_MIME } from "@/lib/sessionDrag";
 
 /**
  * Desks (工作位, owner 2026-11-26): shown in the left list, as a card on the
@@ -82,6 +83,24 @@ function useDeskMenu(fold?: { folded: boolean; toggle: () => void }) {
   return { open, element: menu.element };
 }
 
+export function useDeskDrop() {
+  const { addConversationDesk } = useMainView();
+  return {
+    onDragOver(event: DragEvent<HTMLElement>) {
+      if (!event.dataTransfer.types.includes(SESSION_MIME)) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "copy";
+    },
+    onDrop(event: DragEvent<HTMLElement>) {
+      const sessionId = draggedSession(event);
+      if (!sessionId) return;
+      event.preventDefault();
+      event.stopPropagation();
+      addConversationDesk(sessionId);
+    },
+  };
+}
+
 /** The left list's desks block. */
 export function DesksBlock() {
   const main = useMainView();
@@ -94,11 +113,12 @@ export function DesksBlock() {
   };
   const toggle = () => setFolded(!folded);
   const menu = useDeskMenu({ folded, toggle });
+  const deskDrop = useDeskDrop();
   const open = (id: number) => { shell.openApp(); main.switchWorkspace(id); };
 
   return (
     <div className="workspaces-pinned" onContextMenu={menu.open}>
-      <div className={`workspaces-box${folded ? " folded" : ""}`}>
+      <div className={`workspaces-box${folded ? " folded" : ""}`} {...deskDrop}>
         {folded ? (
           <div className="desk-strip" onClick={(event) => { if (event.target === event.currentTarget) setFolded(false); }}>
             <i className={`ph ${DESK_ICON} section-icon`} aria-hidden="true" />

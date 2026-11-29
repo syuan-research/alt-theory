@@ -45,6 +45,7 @@ export interface MainViewValue {
    *  The auto-workspace setting decides which workspace it opens in;
    *  `newWorkspace` (Cmd/Ctrl+click, menu) always opens a new one. */
   openCatalogSession: (sessionId: string, options?: { newWorkspace?: boolean }) => boolean;
+  addConversationDesk: (sessionId: string) => void;
   /** The workspaces (lib/workspaces.ts); the list shows them once there are two. */
   workspaces: Array<{ id: number; sessionId: string | null; active: boolean; file: OpenFile | null }>;
   /** A file shown in the center over the conversation (owner 2026-11-27). */
@@ -250,6 +251,15 @@ export function MainViewProvider({ children }: { children: ReactNode }) {
     [app.sessions, app.autoWorkspace, conv, sessionId, liveSessionId, slots, activeSlot, placeOf, leaveSlot, showSlot, shell.layout.showCenter],
   );
 
+  const addConversationDesk = useCallback((target: string) => {
+    if (target === liveSessionId) return;
+    const slot: Slot = { id: nextSlot.current++, sessionId: target, pane: null };
+    setSlots((current) => {
+      if (current.some((slot) => slot.id !== activeSlot && slot.sessionId === target)) return current;
+      return [...current, slot];
+    });
+  }, [activeSlot, liveSessionId]);
+
   const switchWorkspace = useCallback((id: number) => {
     if (id === activeSlot) { shell.layout.showCenter(); return; }
     const slot = slots.find((item) => item.id === id);
@@ -397,6 +407,7 @@ export function MainViewProvider({ children }: { children: ReactNode }) {
       sessionAlerts,
       markSessionRead,
       openCatalogSession,
+      addConversationDesk,
       workspaces,
       centerFile: center.file,
       centerBack,
@@ -423,6 +434,7 @@ export function MainViewProvider({ children }: { children: ReactNode }) {
       sessionAlerts,
       markSessionRead,
       openCatalogSession,
+      addConversationDesk,
       workspaces,
       center,
       centerBack,

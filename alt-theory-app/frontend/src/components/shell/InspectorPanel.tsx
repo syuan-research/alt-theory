@@ -552,6 +552,7 @@ function RelatedConversations({ list }: { list: ReturnType<typeof useRelatedList
     <button
       key={row.session.sessionId}
       className="sc-item"
+      {...draggableSession(row.session.sessionId, titleOf(row.session))}
       onContextMenu={(event) => menu.open(event, sessionMenuItems(row.session))}
       onKeyDown={(event) => openMenuFromKey(event, row.session)}
       onClick={() => openRow(row)}

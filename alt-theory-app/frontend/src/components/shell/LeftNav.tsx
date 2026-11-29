@@ -1102,6 +1102,7 @@ function UserNav({ onImport }: { onImport: () => void }) {
                     <SessionNode
                       key={pin.sessionId}
                       session={pin}
+                      draggable
                       childrenByParent={NO_CHILDREN}
                       indent={0}
                       onOpen={openSession}
@@ -1461,7 +1462,7 @@ function UserNav({ onImport }: { onImport: () => void }) {
                 {unlistedHits.map((session) => {
                   const ancestor = nearestAncestor(session, sessionsById);
                   return (
-                    <button key={session.sessionId} type="button" className="sess search-related-hit" data-find-attention="center" onClick={() => openContentHit(session)}>
+                    <button key={session.sessionId} type="button" className="sess search-related-hit" data-find-attention="center" onClick={() => openContentHit(session)} {...draggableSession(session.sessionId, sessionTitle(session, app.sessionDisplayNames, app.sessions))}>
                       <i className={`ph ${purposeIcon(session)}`} aria-hidden="true" />
                       <span><span className="s-title">{sessionTitle(session, app.sessionDisplayNames, app.sessions)}</span>
                         {ancestor ? <small>{t("From {title}", { title: sessionTitle(ancestor, app.sessionDisplayNames, app.sessions) })}</small> : null}

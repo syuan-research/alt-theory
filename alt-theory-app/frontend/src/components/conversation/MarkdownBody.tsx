@@ -7,6 +7,7 @@ import { cn } from "@/lib/cn";
 import { t } from "@/i18n";
 import { useConversationContext } from "@/context/ConversationContext";
 import { useContentLinks } from "@/components/conversation/useContentLinks";
+import { sessionLinkText, writeSessionDrag } from "@/lib/sessionDrag";
 import { MermaidViewer } from "@/components/conversation/MermaidViewer";
 import { contentLink, selectionMarkdown } from "@/lib/contentLinks";
 import type { FileRef } from "@/lib/fileContent";
@@ -219,6 +220,14 @@ export function MarkdownBody({
     const href = anchor?.getAttribute("href");
     if (href) links.context(event, href);
   };
+  const onDragStart = (event: React.DragEvent<HTMLDivElement>) => {
+    const anchor = (event.target as Element).closest<HTMLAnchorElement>("a[href]");
+    const href = anchor?.getAttribute("href");
+    const link = href ? contentLink(href) : null;
+    if (anchor && link?.kind === "conversation") {
+      writeSessionDrag(event.dataTransfer, link.sessionId, sessionLinkText(link.sessionId, anchor.textContent ?? undefined, link.row));
+    }
+  };
   const onCopy = (event: React.ClipboardEvent<HTMLDivElement>) => {
     const selection = window.getSelection();
     if (!selection?.rangeCount || selection.isCollapsed) return;
@@ -243,7 +252,7 @@ export function MarkdownBody({
 
   if (streaming) {
     return (
-      <div ref={rootRef} className={cn("markdown-body", className)} onClick={onClick} onAuxClick={onAuxClick} onContextMenu={onContextMenu} onCopy={onCopy}>
+      <div ref={rootRef} className={cn("markdown-body", className)} onClick={onClick} onAuxClick={onAuxClick} onContextMenu={onContextMenu} onCopy={onCopy} onDragStart={onDragStart}>
         <div ref={finishedRef} className="md-stream-finished" />
         <div ref={tailRef} className="md-stream-tail" />
         {links.menu}
@@ -277,6 +286,7 @@ export function MarkdownBody({
       onAuxClick={onAuxClick}
       onContextMenu={onContextMenu}
       onCopy={onCopy}
+      onDragStart={onDragStart}
       dangerouslySetInnerHTML={innerHtml}
     />
     {links.menu}

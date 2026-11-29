@@ -731,7 +731,8 @@
   .history-section-grab { display: flex; justify-content: center; height: 10px; cursor: grab; touch-action: none; }
   .history-section-grab .grab-indicator::before { width: 18px; }
   .history-section-grab .grab-indicator:hover::before, .history-section-grab:focus-visible .grab-indicator::before { width: 24px; }
-  .section-reorder-target { outline: 1px solid var(--blue-500); outline-offset: -1px; border-radius: var(--r-sm); }
+  .section-reorder-target { position: relative; }
+  .section-reorder-target::after { content: ""; position: absolute; inset: 0; z-index: 3; border: 1px solid var(--blue-500); border-radius: var(--r-sm); pointer-events: none; }
   .history-reorder-tip { position: fixed; z-index: 80; pointer-events: none; white-space: nowrap; padding: var(--space-hair) var(--space-tight); border-radius: var(--r-sm); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-popup); font-size: var(--fs-secondary); }
   .sessions :is(.history-section .workspace-list-title > :is(.lbl, .section-icon), .history-projects-head :is(.lbl, .section-icon), .history-section .sess .s-title) { transition: color 0.2s ease; }
   .sessions.history-dimmed:not(:has(:focus-visible, details[open])) :is(.history-section .workspace-list-title > :is(.lbl, .section-icon), .history-projects-head :is(.lbl, .section-icon), .history-section .sess .s-title) { color: var(--text-3); }

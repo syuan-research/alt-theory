@@ -12,7 +12,7 @@ import { useComposerRow } from "@/components/conversation/useComposerRow";
 import { ContextRing } from "@/components/conversation/ContextRing";
 import { CtxPicker } from "@/components/conversation/CtxPicker";
 import { ComposerDeck } from "@/components/conversation/ComposerDeck";
-import { DESK_ICON, DeskChips, useDeskPlaces } from "@/components/shell/Desks";
+import { DESK_ICON, DeskChips, useDeskDrop, useDeskPlaces } from "@/components/shell/Desks";
 import { useMainView } from "@/context/MainView";
 import { QueuedCards } from "@/components/conversation/QueuedCards";
 import { hasRunNotes, NoticeLine, RunStatusSlot } from "@/components/conversation/RunNotes";
@@ -65,6 +65,7 @@ export function Composer({ variant }: { variant: "empty" | "live" }) {
   };
   const main = useMainView();
   const deskPlaces = useDeskPlaces();
+  const deskDrop = useDeskDrop();
   const showDesks = deskPlaces.includes("deck") && main.workspaces.length > 0;
   const deskChipsRef = useRef<HTMLDivElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
@@ -491,7 +492,7 @@ export function Composer({ variant }: { variant: "empty" | "live" }) {
                 }]
               : []),
             ...(showDesks
-              ? [{ key: "desk", name: t("Desks"), icon: DESK_ICON, tone: "blue" as const, content: <DeskChips chipsRef={deskChipsRef} /> }]
+              ? [{ key: "desk", name: t("Desks"), icon: DESK_ICON, tone: "blue" as const, content: <DeskChips chipsRef={deskChipsRef} />, dropHandlers: deskDrop }]
               : []),
           ]}
         />

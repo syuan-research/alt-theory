@@ -11,9 +11,16 @@ export function draggedSession(event: DragEvent): string | null {
 
 /** The text a dragged conversation leaves where text goes (a note, another app):
  *  a Markdown link with its name and Session ID, the link the notes already use. */
-export function sessionLinkText(sessionId: string, name?: string): string {
+export function sessionLinkText(sessionId: string, name?: string, row?: string): string {
   const label = (name ?? "").replace(/[\[\]\n]/g, " ").trim();
-  return label ? `[${label}](conversation:${sessionId})` : `conversation:${sessionId}`;
+  const address = `conversation:${sessionId}${row ? `#${row}` : ""}`;
+  return label ? `[${label}](${address})` : address;
+}
+
+export function writeSessionDrag(data: DataTransfer, sessionId: string, text: string) {
+  data.setData(SESSION_MIME, sessionId);
+  data.setData("text/plain", text);
+  data.effectAllowed = "copyMove";
 }
 
 /** What makes a conversation draggable wherever it is shown: a list row, a tab, a name in a conversation. */
@@ -21,9 +28,7 @@ export function draggableSession(sessionId: string | undefined, name?: string) {
   return sessionId ? {
     draggable: true,
     onDragStart: (event: DragEvent<HTMLElement>) => {
-      event.dataTransfer.setData(SESSION_MIME, sessionId);
-      event.dataTransfer.setData("text/plain", sessionLinkText(sessionId, name));
-      event.dataTransfer.effectAllowed = "copyMove";
+      writeSessionDrag(event.dataTransfer, sessionId, sessionLinkText(sessionId, name));
     },
   } : { draggable: false };
 }
