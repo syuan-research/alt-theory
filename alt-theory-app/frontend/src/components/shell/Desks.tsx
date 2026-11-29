@@ -3,6 +3,7 @@ import { t } from "@/i18n";
 import { useApp } from "@/context/AppProvider";
 import { useMainView } from "@/context/MainView";
 import { useShell } from "@/context/ShellContext";
+import { NEW_DRAFT, useDraft } from "@/lib/draft";
 import { folderLabel, sessionTitle } from "@/lib/sessionList";
 import { useContextMenu, type ContextMenuItem } from "@/components/shell/ContextMenu";
 import { targetTitle } from "@/lib/viewTarget";
@@ -48,12 +49,14 @@ function togglePlace(place: Place) {
 export function useDeskRows() {
   const app = useApp();
   const main = useMainView();
+  const { draft } = useDraft(NEW_DRAFT);
+  const draftProject = draft.settings?.workspacePrimaryDir;
   return useMemo(() => {
     const byId = new Map(app.sessions.map((session) => [session.sessionId, session]));
     const projectByDir = new Map(app.projects.map((project) => [project.primaryDir, project]));
     return main.workspaces.map((desk) => {
       const summary = desk.sessionId ? byId.get(desk.sessionId) : undefined;
-      const dir = summary?.workspacePrimaryDir;
+      const dir = desk.sessionId ? summary?.workspacePrimaryDir : draftProject;
       const conversationTitle = summary ? sessionTitle(summary, app.sessionDisplayNames, app.sessions) : undefined;
       // A file sent to the center names the desk while it is there (owner 2026-11-27).
       const file = desk.file ? (desk.file.file ? targetTitle(desk.file.file) ?? desk.file.file.path : desk.file.change?.title ?? "").split(/[\\/]/).at(-1) : null;
@@ -66,7 +69,7 @@ export function useDeskRows() {
         place: dir ? projectByDir.get(dir)?.name ?? folderLabel(dir) : t("Standalone"),
       };
     });
-  }, [app.sessions, app.projects, app.sessionDisplayNames, main.workspaces]);
+  }, [app.sessions, app.projects, app.sessionDisplayNames, main.workspaces, draftProject]);
 }
 
 /** Right-click on desks anywhere: where they show, and (in the left list) fold. */
