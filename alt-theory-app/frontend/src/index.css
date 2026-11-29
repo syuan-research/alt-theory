@@ -1591,7 +1591,7 @@
   .center-file-name { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--ink); }
   .center-file-name .ph { color: var(--text-3); }
   .center-file > .open-file-reader { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 var(--space-control) var(--space-control); }
-  .center-file > .open-file-reader > .preview { flex: 1; min-height: 0; }
+  .center-file > .open-file-reader > .preview { display: flex; flex-direction: column; flex: 1; min-height: 0; }
   .workspaces-box .desk-file { color: var(--text-3); margin-right: 6px; }
   /* Panel body: only the list scrolls; child conversation owns its own msgs. */
   .rpanel .body {
