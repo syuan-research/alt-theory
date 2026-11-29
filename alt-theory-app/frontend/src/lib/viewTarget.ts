@@ -151,6 +151,7 @@ export type PaneAction =
   /** These conversations are gone: nothing of theirs stays on show or comes back. */
   | { type: "forget"; sessionIds: string[] }
   | { type: "closeFile"; key: string }
+  | { type: "closeFiles"; keep: string | null }
   | { type: "activateFile"; key: string }
   | { type: "fileView"; key: string; view: PreviewMode }
   /** The user renamed a file: an open copy follows it, in place. */
@@ -280,6 +281,10 @@ export function navigate(state: PaneState, action: PaneAction): PaneState {
       return state.openFiles.some((open) => open.key === action.key)
         ? { ...place(state, "open", null, null), activeFile: action.key }
         : state;
+    case "closeFiles": {
+      const openFiles = state.openFiles.filter((open) => open.key === action.keep);
+      return { ...state, openFiles, activeFile: openFiles[0]?.key ?? null };
+    }
     case "restore":
       return action.pane ?? { ...INITIAL_PANE, rail: state.rail, lastRail: state.lastRail };
     case "renameFile": {

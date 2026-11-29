@@ -4,11 +4,12 @@ import { createNoteFile, fetchSessionChanges, renameFile } from "@/api/session-f
 import { NameForm } from "@/components/inspector/FolderList";
 import { currentLang, t } from "@/i18n";
 import { useConversationContext } from "@/context/ConversationContext";
+import { useApp } from "@/context/AppProvider";
 import { useShell } from "@/context/ShellContext";
 import { FilePreview } from "@/components/inspector/FilePreview";
 import { TabStrip } from "@/components/shell/TabStrip";
 import { useContextMenu, type ContextMenuItem } from "@/components/shell/ContextMenu";
-import { fileMenuItems } from "@/lib/fileMenu";
+import { confirmTrash, fileMenuItems } from "@/lib/fileMenu";
 import { NEW_DRAFT, stageInDraft, unstageInDraft, useDraft } from "@/lib/draft";
 import { paneMemory, usePaneMemory } from "@/lib/paneMemory";
 import { useMainView } from "@/context/MainView";
@@ -175,13 +176,36 @@ function openFileItems(file: OpenFile, shell: ReturnType<typeof useShell>, onRen
 /** One tab: the Related chip, with room for a file name and a close over its
  *  right end. It opens the panel's one context menu. */
 function OpenFileTab({ file, active, menu, onRename }: { file: OpenFile; active: boolean; menu: ReturnType<typeof useContextMenu>; onRename: (target: FileTarget) => void }) {
+  const { requestConfirm } = useApp();
   const shell = useShell();
   const name = displayPath(file).split(/[\\/]/).at(-1) ?? displayPath(file);
   // The stem ellipsizes when the tab is narrow; its extension never does.
   const dot = name.lastIndexOf(".");
   const change = file.change;
   const address = addressOf(file);
-  const items = () => openFileItems(file, shell, onRename);
+  const items = (): ContextMenuItem[] => {
+    const entry = change && findChange(paneMemory.get<ChangeGroup[] | null>(`${change.sessionId}:changes:groups`), change.path);
+    const target = file.file?.root !== "local" && file.file
+      ? file.file
+      : entry?.contentRef && change
+        ? { ...entry.contentRef, sessionId: entry.contentRef.sessionId ?? change.sessionId }
+        : null;
+    const fullPath = entry?.resolvedPath ?? (file.file && absoluteOf(file.file));
+    return [
+      ...openFileItems(file, shell, onRename),
+      {
+        label: t("Delete"), icon: "ph-trash", danger: true, separator: true, disabled: !target || !fullPath,
+        onSelect: () => {
+          if (!target || !fullPath) return;
+          const owner = target.sessionId ?? { primaryDir: "draftPrimaryDir" in target ? target.draftPrimaryDir : null };
+          confirmTrash(requestConfirm, { owner, root: target.root, path: target.path, fullPath }, () => shell.closeFile(file.key));
+        },
+      },
+      { label: t("Close"), icon: "ph-x", separator: true, onSelect: () => shell.closeFile(file.key) },
+      { label: t("Close other files"), disabled: shell.openedFiles.length < 2, onSelect: () => shell.closeFiles(file.key) },
+      { label: t("Close all files"), onSelect: () => shell.closeFiles(null) },
+    ];
+  };
   const openMenuFromKey = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
     if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
     event.preventDefault();

@@ -28,8 +28,7 @@ import { buildFileTreeModel, getFileTreeNode, withFolderEntries, type FileTreeNo
 import { usePaneMemory } from "@/lib/paneMemory";
 import { useFindTarget } from "@/lib/find";
 import { copyText } from "@/lib/clipboard";
-import { fileMenuItems } from "@/lib/fileMenu";
-import { desktopFiles } from "@/lib/native";
+import { confirmTrash, fileMenuItems } from "@/lib/fileMenu";
 import { useContextMenu, type ContextMenuItem } from "@/components/shell/ContextMenu";
 import { fileQueryScore, parseFileQuery } from "../../../../shared/quick-find";
 
@@ -192,20 +191,7 @@ export function WorkspaceTree() {
   };
   const openWorkingFile = (entry: WorkingTreeEntry) => shell.openTarget(workingEntryTarget(entry));
   const deleteEntry = (root: "working" | "workspace", path: string, fullPath: string, isFolder: boolean) => {
-    const trash = desktopFiles()?.trash;
-    if (!trash) {
-      window.alert(t("Use the desktop app to move files to the system Trash."));
-      return;
-    }
-    app.requestConfirm({
-      message: t(isFolder ? "Move this folder and its contents to the system Trash?" : "Move this file to the system Trash?"),
-      details: [fullPath],
-      confirmLabel: t("Delete"),
-      onConfirm: () => {
-        void trash(fileOwner, root, path, fullPath).then(() => setOwnChanges((value) => value + 1))
-          .catch((error) => window.alert(error instanceof Error ? error.message : String(error)));
-      },
-    });
+    confirmTrash(app.requestConfirm, { owner: fileOwner, root, path, fullPath, isFolder }, () => setOwnChanges((value) => value + 1));
   };
   const deleteManaged: DeleteTreeEntry = (path, fullPath, isFolder) => deleteEntry("workspace", path, fullPath, isFolder);
   const startRename = (target: FileTarget | null) => {

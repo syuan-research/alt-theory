@@ -298,6 +298,8 @@ const catalog: Record<string, string> = {
   "Claude Code": "Claude Code",
   "Clear": "清除",
   "Close": "關閉",
+  "Close other files": "關閉其他檔案",
+  "Close all files": "關閉所有檔案",
   "Codex": "Codex",
   "Codex (ChatGPT)": "Codex (ChatGPT)",
   "Collapse": "收起",

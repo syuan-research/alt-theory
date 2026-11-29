@@ -299,6 +299,8 @@ const catalog: Record<string, string> = {
   "Claude Code": "Claude Code",
   "Clear": "清除",
   "Close": "关闭",
+  "Close other files": "关闭其他文件",
+  "Close all files": "关闭所有文件",
   "Codex": "Codex",
   "Codex (ChatGPT)": "Codex (ChatGPT)",
   "Collapse": "收起",

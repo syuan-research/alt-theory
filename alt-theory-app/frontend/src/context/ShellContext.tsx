@@ -67,6 +67,7 @@ export interface ShellContextValue {
   openedFiles: OpenFile[];
   activeFile: string | null;
   closeFile: (key: string) => void;
+  closeFiles: (keep: string | null) => void;
   activateFile: (key: string) => void;
   setFileView: (key: string, view: PreviewMode) => void;
   /** The side conversation shown, if the view shows one. */
@@ -213,6 +214,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   const paneSnapshot = useCallback(() => paneRef.current, []);
   const restorePane = useCallback((next: PaneState | null) => dispatchPane({ type: "restore", pane: next }), []);
   const closeFile = useCallback((key: string) => dispatchPane({ type: "closeFile", key }), []);
+  const closeFiles = useCallback((keep: string | null) => dispatchPane({ type: "closeFiles", keep }), []);
   const activateFile = useCallback((key: string) => dispatchPane({ type: "activateFile", key }), []);
   const setFileView = useCallback((key: string, view: PreviewMode) => dispatchPane({ type: "fileView", key, view }), []);
   const openConversationId = pane.target?.kind === "conversation" ? pane.target.sessionId : null;
@@ -257,6 +259,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       openedFiles: pane.openFiles,
       activeFile: pane.activeFile,
       closeFile,
+      closeFiles,
       activateFile,
       setFileView,
       openConversationId,
@@ -303,6 +306,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       restorePane,
       closeTarget,
       closeFile,
+      closeFiles,
       activateFile,
       setFileView,
       openConversationId,
