@@ -89,6 +89,7 @@ and launch checks.
 ## Change Discipline
 
 - Prefer the smallest change at the shared source of truth.
+- In a shared worktree, finish each completed round with a local commit containing only your changes so other agents can distinguish parallel work.
 - `development/architecture/` records current implemented truth. Update it when
   an implemented boundary changes; keep proposed or target architecture in the
   active plan/design record until code makes it true.
