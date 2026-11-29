@@ -731,8 +731,8 @@
   .history-section-grab { display: flex; justify-content: center; height: 10px; cursor: grab; touch-action: none; }
   .history-section-grab .grab-indicator::before { width: 18px; }
   .history-section-grab .grab-indicator:hover::before, .history-section-grab:focus-visible .grab-indicator::before { width: 24px; }
-  .section-reorder-target { position: relative; }
-  .section-reorder-target::after { content: ""; position: absolute; inset: 0; z-index: 3; border: 1px solid var(--blue-500); border-radius: var(--r-sm); pointer-events: none; }
+  :is(.section-reorder-target, .drop-target) { position: relative; }
+  :is(.section-reorder-target, .drop-target)::after { content: ""; position: absolute; inset: 0; z-index: 3; border: 1px solid var(--blue-500); border-radius: var(--r-sm); pointer-events: none; }
   .history-reorder-tip { position: fixed; z-index: 80; pointer-events: none; white-space: nowrap; padding: var(--space-hair) var(--space-tight); border-radius: var(--r-sm); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-popup); font-size: var(--fs-secondary); }
   .sessions :is(.history-section .workspace-list-title > :is(.lbl, .section-icon), .history-projects-head :is(.lbl, .section-icon), .history-section .sess .s-title) { transition: color 0.2s ease; }
   .sessions.history-dimmed:not(:has(:focus-visible, details[open])) :is(.history-section .workspace-list-title > :is(.lbl, .section-icon), .history-projects-head :is(.lbl, .section-icon), .history-section .sess .s-title) { color: var(--text-3); }
@@ -1132,7 +1132,6 @@
   .group-row .group-label { flex: 1; min-width: 0; }
   .group-add { border: none; background: none; color: var(--text-3); width: 22px; height: 22px; border-radius: var(--r-sm); cursor: pointer; }
   .group-add:hover { background: var(--hover); color: var(--ink); }
-  .drop-target { outline: 1.5px dashed var(--color-warning); outline-offset: -1px; border-radius: var(--r-sm); }
   .ws-empty { padding: var(--space-hair) var(--space-control) var(--space-tight); font-size: var(--fs-secondary); }
   .list-more { position: relative; }
   .list-more > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: var(--r-sm); color: var(--text-3); }
