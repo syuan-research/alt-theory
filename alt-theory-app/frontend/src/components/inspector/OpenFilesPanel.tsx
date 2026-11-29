@@ -1,8 +1,8 @@
 import { useEffect, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { ChangeGroup, FileChange } from "@/api/types";
-import { fetchSessionChanges, renameFile } from "@/api/session-files";
+import { createNoteFile, fetchSessionChanges, renameFile } from "@/api/session-files";
 import { NameForm } from "@/components/inspector/FolderList";
-import { t } from "@/i18n";
+import { currentLang, t } from "@/i18n";
 import { useConversationContext } from "@/context/ConversationContext";
 import { useShell } from "@/context/ShellContext";
 import { FilePreview } from "@/components/inspector/FilePreview";
@@ -14,6 +14,7 @@ import { paneMemory, usePaneMemory } from "@/lib/paneMemory";
 import { useMainView } from "@/context/MainView";
 import { PaneActions } from "@/components/shell/PaneActions";
 import { CenterIcon } from "@/components/ui/CenterIcon";
+import { fileNameDate } from "@/lib/format";
 import { targetTitle, type ChangeTarget, type FileTarget, type OpenFile } from "@/lib/viewTarget";
 
 /** The display path of an open file: the file's, else the change's. */
@@ -54,12 +55,29 @@ function useChangeEntry(sessionId: string | null, path: string | undefined): Fil
  */
 export function OpenFilesPanel() {
   const shell = useShell();
+  const { sessionId, workspacePrimaryDir } = useConversationContext();
   const menu = useContextMenu();
   const files = shell.openedFiles;
   const activeKey = shell.activeFile;
   const activeFile = files.find((file) => file.key === activeKey) ?? null;
   const main = useMainView();
   const [renaming, setRenaming] = useState<FileTarget | null>(null);
+  const [creatingNote, setCreatingNote] = useState(false);
+  const newNote = async () => {
+    setCreatingNote(true);
+    try {
+      const date = fileNameDate(new Date(), currentLang());
+      const note = await createNoteFile(sessionId ?? { primaryDir: workspacePrimaryDir }, `${t("Untitled {date}", { date })}.md`);
+      const absolutePath = `${note.folderPath}/${note.path.slice(note.path.indexOf("/") + 1)}`;
+      shell.openTarget(sessionId
+        ? { kind: "file", root: "working", sessionId, path: note.path, absolutePath }
+        : { kind: "file", root: "working", sessionId: null, draftPrimaryDir: workspacePrimaryDir, path: note.path, absolutePath }, "edit");
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : String(error));
+    } finally {
+      setCreatingNote(false);
+    }
+  };
   const rename = async (name: string): Promise<boolean> => {
     if (!renaming || renaming.root === "local") return false;
     try {
@@ -97,7 +115,15 @@ export function OpenFilesPanel() {
       {files.map((file) => (
         <OpenFileReader key={file.key} file={file} active={file.key === activeKey} />
       ))}
-      {files.length === 0 ? <div className="rp-empty">{t("No open files.")}</div> : null}
+      {files.length === 0 ? (
+        <div className="rp-empty">
+          {sessionId || workspacePrimaryDir ? (
+            <button type="button" className="wb-note wb-note-action" disabled={creatingNote} onClick={() => void newNote()}>
+              {t("New note")}
+            </button>
+          ) : t("No open files.")}
+        </div>
+      ) : null}
       {activeFile ? (
         <PaneActions>
           <button

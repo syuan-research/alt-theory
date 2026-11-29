@@ -539,7 +539,7 @@ export function Composer({ variant }: { variant: "empty" | "live" }) {
         ) : null}
 
         <div className={`composer${folded ? " folded" : ""}${dragOver ? " file-drag-over" : ""}`} {...dropHandlers}>
-          <Grab className="composer-grab" folded={folded} onFold={setFolded} toward="down" />
+          <Grab className="composer-grab" folded={folded} onFold={setFolded} toward="down" fullEdge />
           <textarea
             ref={textareaRef}
             rows={1}

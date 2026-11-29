@@ -6,8 +6,9 @@ import { t } from "@/i18n";
  * toward where the block folds (`up` for the left list's desks, `down` for
  * the composer) and back to unfold.
  */
-export function Grab({ folded, onFold, toward, className }: { folded: boolean; onFold: (next: boolean) => void; toward: "up" | "down"; className: string }) {
-  const from = useRef<number | null>(null);
+export function Grab({ folded, onFold, toward, className, fullEdge = false }: { folded: boolean; onFold: (next: boolean) => void; toward: "up" | "down"; className: string; fullEdge?: boolean }) {
+  const press = useRef<{ y: number; onHandle: boolean; moved: boolean } | null>(null);
+  const openedByClick = useRef(false);
   const label = folded ? t("Unfold") : t("Fold");
   return (
     <span
@@ -16,19 +17,39 @@ export function Grab({ folded, onFold, toward, className }: { folded: boolean; o
       tabIndex={0}
       aria-label={label}
       aria-expanded={!folded}
-      data-tip={label}
-      onPointerDown={(event) => { from.current = event.clientY; event.currentTarget.setPointerCapture(event.pointerId); }}
+      data-tip={fullEdge ? undefined : label}
+      onPointerDown={(event) => {
+        if (event.button !== 0 || !event.isPrimary) return;
+        press.current = { y: event.clientY, onHandle: !fullEdge || event.target !== event.currentTarget, moved: false };
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }}
       onPointerUp={(event) => {
-        const start = from.current;
-        from.current = null;
-        if (start === null) return;
-        const dy = (event.clientY - start) * (toward === "up" ? -1 : 1);
-        if (Math.abs(dy) < 4) onFold(!folded);
-        else if (dy > 8) onFold(true);
+        if (event.button !== 0 || !event.isPrimary || !press.current) return;
+        const dy = (event.clientY - press.current.y) * (toward === "up" ? -1 : 1);
+        press.current.moved = Math.abs(dy) >= 4;
+        if (dy > 8) onFold(true);
         else if (dy < -8) onFold(false);
       }}
-      onPointerCancel={() => { from.current = null; }}
+      onPointerCancel={() => { press.current = null; }}
+      onDragStart={(event) => event.preventDefault()}
+      onClick={(event) => {
+        const start = press.current;
+        press.current = null;
+        if (event.detail === 0) {
+          onFold(!folded);
+          return;
+        }
+        if (!start || start.moved) return;
+        if (start.onHandle || event.detail === 1) {
+          openedByClick.current = folded;
+          if (start.onHandle || folded) onFold(!folded);
+        } else if (event.detail === 2 && !openedByClick.current) {
+          onFold(true);
+        }
+      }}
       onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onFold(!folded); } }}
-    />
+    >
+      {fullEdge ? <span className="grab-indicator" data-tip={label} aria-hidden="true" /> : null}
+    </span>
   );
 }

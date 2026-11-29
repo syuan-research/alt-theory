@@ -728,6 +728,16 @@
      the shadow measures ≤2 gray levels at x≤250, so 4px leaves it invisible
      while halving the gap of the first attempt (8px). */
   .sessions { flex: 0 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; margin-right: var(--space-hair); padding: var(--space-hair) var(--space-tight); }
+  .history-section-grab { display: flex; justify-content: center; height: 10px; cursor: grab; touch-action: none; }
+  .history-section-grab .grab-indicator::before { width: 18px; }
+  .history-section-grab .grab-indicator:hover::before, .history-section-grab:focus-visible .grab-indicator::before { width: 24px; }
+  .section-reorder-target { outline: 1px solid var(--blue-500); outline-offset: -1px; border-radius: var(--r-sm); }
+  .history-reorder-tip { position: fixed; z-index: 80; pointer-events: none; white-space: nowrap; padding: var(--space-hair) var(--space-tight); border-radius: var(--r-sm); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-popup); font-size: var(--fs-secondary); }
+  .sessions :is(.history-section .workspace-list-title > :is(.lbl, .section-icon), .history-projects-head :is(.lbl, .section-icon), .history-section .sess .s-title) { transition: color 0.2s ease; }
+  .sessions.history-dimmed:not(:has(:focus-visible, details[open])) :is(.history-section .workspace-list-title > :is(.lbl, .section-icon), .history-projects-head :is(.lbl, .section-icon), .history-section .sess .s-title) { color: var(--text-3); }
+  @media (prefers-reduced-motion: reduce) {
+    .sessions :is(.history-section .workspace-list-title > :is(.lbl, .section-icon), .history-projects-head :is(.lbl, .section-icon), .history-section .sess .s-title) { transition: none; }
+  }
   .group-label { display: flex; align-items: center; gap: var(--space-tight); min-width: 0; overflow: hidden; font-size: var(--fs-secondary); text-align: left; color: var(--text-3); padding: var(--space-control) var(--space-tight) var(--space-hair); cursor: pointer; user-select: none; }
   .group-label .group-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* 左栏项目名试等宽（owner 2026-09-08）：仅左栏（.ws），组行角色其他两处不随 */
@@ -1053,6 +1063,7 @@
   .sessions .workspace-list-head { flex: none; min-height: var(--row-h); margin: var(--space-tight) 0; line-height: var(--row-lh); }
   .sessions > :first-child .workspace-list-head { margin-top: 0; }
   .workspace-list-title { display: flex; align-items: center; gap: var(--space-tight); min-width: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: inherit; cursor: pointer; padding: 0; text-align: left; white-space: nowrap; }
+  .history-section > .workspace-list-head .workspace-list-title, .history-projects-head .workspace-list-title { user-select: none; touch-action: none; }
   .workspace-list-title .section-icon { color: var(--ink); }
   .workspace-list-title .tw { width: 16px; display: inline-flex; justify-content: center; font-size: var(--fs-micro); color: var(--text-3); opacity: 0; transition: transform 0.12s; }
   .workspace-list-head:hover .tw, .workspace-list-head:focus-within .tw { opacity: 1; }
@@ -1063,6 +1074,10 @@
   .workspace-list-head .workspace-list-actions { opacity: 0; pointer-events: none; transition: opacity 0.12s ease; }
   .workspace-list-head:is(:hover, :focus-within) .workspace-list-actions,
   .workspace-list-head .workspace-list-actions:has(details[open]) { opacity: 1; pointer-events: auto; }
+  .workspace-list-head:has(.history-section-count) { position: relative; }
+  .history-section-count { position: absolute; inset-inline-end: var(--space-tight); color: var(--text-3); font-size: var(--fs-secondary); font-weight: 400; }
+  .workspace-list-head:is(:hover, :has(:focus-visible, details[open])) > .history-section-count { visibility: hidden; }
+  .workspace-list-head:has(.history-section-count):not(:hover, :has(:focus-visible, details[open])) > .workspace-list-actions { opacity: 0; pointer-events: none; }
   .app-root.leftNarrow .workspace-list-actions > :is(.collapse-all-projects, .expand-all-projects) { display: none; }
   .workspace-list-actions > button, .workspace-list-actions > .list-more > summary { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-3); cursor: pointer; list-style: none; }
   .workspace-list-actions > button:hover, .workspace-list-actions > .list-more > summary:hover { background: var(--hover); color: var(--ink); }
@@ -1371,13 +1386,12 @@
 
   .composer { background: var(--surface); border: none; border-radius: var(--r-lg); padding: var(--space-control) var(--space-control) var(--space-hair); box-shadow: var(--shadow-rest); }
   .composer.file-drag-over { outline: 1.5px dashed var(--color-warning); outline-offset: -2px; }
-  /* The fold handle on the top edge (owner 2026-11-27): click, or drag down to fold to one line, up to unfold. */
+  /* The hit area stays in the composer's non-editable top padding. */
   .composer { position: relative; }
-  /* Top-right, beside the send button's side (owner 2026-11-27, option C): the line's start stays clear,
-     and a handle that appears and disappears pulled the eye as much as one in the middle. */
-  .composer-grab { position: absolute; top: 0; right: 8px; width: 40px; height: 10px; display: grid; place-items: center; cursor: grab; touch-action: none; border-radius: var(--r-sm); }
-  .composer-grab::before { content: ""; width: 28px; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--text-3) 28%, transparent); transition: width 0.15s, background 0.15s; }
-  .composer-grab:hover::before, .composer-grab:focus-visible::before { width: 36px; background: var(--text-3); }
+  .composer-grab { position: absolute; inset: 0 8px auto; height: 10px; display: flex; justify-content: flex-end; cursor: grab; touch-action: none; border-radius: var(--r-sm); }
+  .grab-indicator { width: 40px; display: grid; place-items: center; }
+  .grab-indicator::before { content: ""; width: 28px; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--text-3) 28%, transparent); transition: width 0.15s, background 0.15s; }
+  .grab-indicator:hover::before, :focus-visible > .grab-indicator::before { width: 36px; background: var(--text-3); }
   .composer-grab:focus-visible { outline: none; }
   .deck-hover-hold .deck { pointer-events: none; }
   /* Folded: the message and the send button on one line; everything else waits in the unfolded row. */

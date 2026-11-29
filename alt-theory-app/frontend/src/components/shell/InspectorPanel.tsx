@@ -50,7 +50,7 @@ const RAIL_META: Record<RailKey, { title: string; icon: string; adv?: boolean }>
   chats: { title: t("Related conversations"), icon: "ph-chats" },
   changes: { title: t("Changes"), icon: "ph-pencil-simple-line" },
   workspace: { title: t("Files"), icon: "ph-folder" },
-  open: { title: t("Open files"), icon: "ph-files" },
+  open: { title: t("Open files"), icon: "ph-file" },
   marks: { title: t("Bookmarks"), icon: "ph-bookmarks-simple" },
   records: { title: t("Records"), icon: "ph-scroll", adv: true },
   provenance: { title: t("Provenance"), icon: "ph-tree-structure", adv: true },

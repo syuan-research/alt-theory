@@ -1,5 +1,6 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { SlideMark } from "@/components/ui/SlideMark";
+import { Grab } from "@/components/ui/Grab";
 import type { SessionSummary } from "@/api/types";
 import { useConversationContext } from "@/context/ConversationContext";
 import { useMainView } from "@/context/MainView";
@@ -500,11 +501,25 @@ function SessionRootList({
   );
 }
 
+type HistorySection = "standalone" | "projects";
+const SECTION_DRAG_START = 18;
+const SECTION_DROP_DISTANCE = 36;
+const SECTION_ORDER_KEY = "alt-history-projects-first";
+
 function UserNav({ onImport }: { onImport: () => void }) {
   const app = useApp();
   const conv = useConversationContext();
   const main = useMainView();
   const shell = useShell();
+  const [historyHovered, setHistoryHovered] = useState(false);
+  const [historyDimmed, setHistoryDimmed] = useState(false);
+  const canDimHistory = shell.surface === "app" && !shell.searchOpen;
+
+  useEffect(() => {
+    if (!canDimHistory) return;
+    const timer = window.setTimeout(() => setHistoryDimmed(!historyHovered), historyHovered ? 300 : 60_000);
+    return () => window.clearTimeout(timer);
+  }, [canDimHistory, historyHovered]);
   const navRef = useRef<HTMLDivElement>(null);
   const deskPlaces = useDeskPlaces();
   // Ctrl+F with the list last touched opens and focuses this filter.
@@ -521,6 +536,11 @@ function UserNav({ onImport }: { onImport: () => void }) {
   const [closedGroups, setClosedGroups] = useState<Set<string>>(new Set());
   const [projectsCollapsed, setProjectsCollapsed] = useState(false);
   const [looseCollapsed, setLooseCollapsed] = useState(false);
+  const [projectsFirst, setProjectsFirst] = useState(() => {
+    try { return localStorage.getItem(SECTION_ORDER_KEY) === "1"; } catch { return false; }
+  });
+  const sectionPress = useRef<{ y: number; pointerId: number; dragging: boolean } | null>(null);
+  const [sectionDrag, setSectionDrag] = useState<{ source: HistorySection; ready: boolean; top: number; left: number } | null>(null);
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   const [foldedFamilies, setFoldedFamilies] = useState<Set<string>>(new Set());
   const [dropTarget, setDropTarget] = useState<string | null>(null);
@@ -624,6 +644,49 @@ function UserNav({ onImport }: { onImport: () => void }) {
       : railMatchIds(app.sessions, railQuery, app.sessionDisplayNames, locate?.id),
     [app.sessions, railQuery, app.sessionDisplayNames, searchScope, contentResult, locate],
   );
+  const countConversations = (roots: SessionSummary[]): number => roots.reduce(
+    (count, session) => count + 1 + countConversations(tree.childrenByParent.get(session.sessionId) ?? []),
+    0,
+  );
+  const sectionIsFirst = (section: HistorySection) => section === "projects" ? projectsFirst : !projectsFirst;
+  const canDropSection = (section: HistorySection, delta: number) => (sectionIsFirst(section) ? delta : -delta) >= SECTION_DROP_DISTANCE;
+  const sectionTitleEvents = (section: HistorySection, toggle: () => void) => ({
+    onPointerDown(event: ReactPointerEvent<HTMLButtonElement>) {
+      if (!event.isPrimary || event.button !== 0) return;
+      sectionPress.current = null;
+      if (visibleIds !== null) return;
+      sectionPress.current = { y: event.clientY, pointerId: event.pointerId, dragging: false };
+      event.currentTarget.setPointerCapture(event.pointerId);
+    },
+    onPointerMove(event: ReactPointerEvent<HTMLButtonElement>) {
+      const press = sectionPress.current;
+      if (!press || press.pointerId !== event.pointerId) return;
+      const delta = event.clientY - press.y;
+      if (!press.dragging && Math.abs(delta) < SECTION_DRAG_START) return;
+      press.dragging = true;
+      const { left } = event.currentTarget.getBoundingClientRect();
+      setSectionDrag({ source: section, ready: canDropSection(section, delta), left, top: Math.min(event.clientY + 12, window.innerHeight - 36) });
+    },
+    onPointerUp(event: ReactPointerEvent<HTMLButtonElement>) {
+      const press = sectionPress.current;
+      if (!press || press.pointerId !== event.pointerId) return;
+      setSectionDrag(null);
+      if (!press.dragging || !canDropSection(section, event.clientY - press.y)) return;
+      const next = !projectsFirst;
+      const title = event.currentTarget;
+      setProjectsFirst(next);
+      try { localStorage.setItem(SECTION_ORDER_KEY, next ? "1" : "0"); } catch { /* applies for this view */ }
+      requestAnimationFrame(() => title.scrollIntoView({ block: "nearest" }));
+    },
+    onPointerCancel() { sectionPress.current = null; setSectionDrag(null); },
+    onDragStart(event: ReactDragEvent<HTMLButtonElement>) { event.preventDefault(); },
+    onClick(event: ReactMouseEvent<HTMLButtonElement>) {
+      const dragged = sectionPress.current?.dragging;
+      sectionPress.current = null;
+      if (event.detail === 0 || !dragged) toggle();
+    },
+  });
+  const sectionTarget = sectionDrag?.ready ? (sectionDrag.source === "projects" ? "standalone" : "projects") : null;
   // "Find in list" is the list's own search with one hit: the conversation and its family.
   // Typing anything else ends it, as it ends any search.
   const locateApplied = useRef({ nonce: 0, query: "" });
@@ -1013,7 +1076,11 @@ function UserNav({ onImport }: { onImport: () => void }) {
             view, and the list's scrollbar starts below them. */}
         {visibleIds === null && main.workspaces.length > 0 && deskPlaces.includes("left") ? <DesksBlock /> : null}
       </div>
-      <div className="sessions">
+      <div
+        className={`sessions${canDimHistory && historyDimmed ? " history-dimmed" : ""}`}
+        onPointerEnter={(event) => { if (event.pointerType === "mouse") setHistoryHovered(true); }}
+        onPointerLeave={() => setHistoryHovered(false)}
+      >
         {app.sessionsLoading && app.sessions.length === 0 ? (
           <div className="rp-empty">{t("Loading conversations…")}</div>
         ) : app.sessionsError && app.sessions.length === 0 ? (
@@ -1046,6 +1113,7 @@ function UserNav({ onImport }: { onImport: () => void }) {
               );
             })()}
             {(() => {
+              const standalone = (() => {
               const looseLabel = t("Standalone conversations");
               const folderHit = searchScope === "names" && visibleIds !== null &&
                 quickFindScore(quickFindTerms(railQuery), [{ text: looseLabel, weight: 10 }]) > 0;
@@ -1058,7 +1126,7 @@ function UserNav({ onImport }: { onImport: () => void }) {
               return (
                 <div
                   key="independent"
-                  className={dropTarget === "" ? "drop-target" : undefined}
+                  className={`history-section${dropTarget === "" ? " drop-target" : ""}${sectionTarget === "standalone" ? " section-reorder-target" : ""}`}
                   onDragOver={
                     (e) => {
                           e.preventDefault();
@@ -1077,8 +1145,8 @@ function UserNav({ onImport }: { onImport: () => void }) {
                       className={`workspace-list-title${looseCollapsed ? " closed" : ""}`}
                       aria-expanded={!looseCollapsed}
                       aria-label={looseLabel}
-                      data-tip={looseLabel}
-                      onClick={() => setLooseCollapsed((value) => !value)}
+                      data-tip={sectionDrag ? undefined : looseLabel}
+                      {...sectionTitleEvents("standalone", () => setLooseCollapsed((value) => !value))}
                     >
                       <i className="ph ph-chat section-icon" aria-hidden="true" />
                       <span className="lbl">{t("Standalone")}</span>
@@ -1094,6 +1162,9 @@ function UserNav({ onImport }: { onImport: () => void }) {
                         <i className="ph ph-note-pencil" aria-hidden="true" />
                       </button>
                     </div>
+                    {looseCollapsed && visibleIds === null ? (
+                      <span className="history-section-count">{countConversations(roots)}</span>
+                    ) : null}
                   </div>
                   {looseCollapsed && visibleIds === null ? null : (
                   <SessionRootList
@@ -1118,18 +1189,22 @@ function UserNav({ onImport }: { onImport: () => void }) {
                     emptyLabel={t("No standalone conversations")}
                   />
                   )}
+                  {visibleIds === null && !looseCollapsed && looseRoots.length > 0 ? (
+                    <Grab className="history-section-grab" folded={false} onFold={setLooseCollapsed} toward="up" fullEdge />
+                  ) : null}
                 </div>
               );
-            })()}
-            {/* Standalone conversations come first (owner 2026-09-25). */}
-            <div className="workspace-list-head">
+              })();
+              const projects = (
+                <div key="projects" className={`history-projects${sectionTarget === "projects" ? " section-reorder-target" : ""}`}>
+            <div className="workspace-list-head history-projects-head">
               <button
                 type="button"
                 className={`workspace-list-title${projectsCollapsed ? " closed" : ""}`}
                 aria-expanded={!projectsCollapsed}
                 aria-label={t("Projects")}
-                data-tip={t("Projects")}
-                onClick={() => setProjectsCollapsed((value) => !value)}
+                data-tip={sectionDrag ? undefined : t("Projects")}
+                {...sectionTitleEvents("projects", () => setProjectsCollapsed((value) => !value))}
               >
                 <i className="ph ph-stack section-icon" aria-hidden="true" />
                 <span className="lbl">{t("Projects")}</span>
@@ -1204,6 +1279,9 @@ function UserNav({ onImport }: { onImport: () => void }) {
                   </div>
                 </details>
               </div>
+              {projectsCollapsed && visibleIds === null ? (
+                <span className="history-section-count">{projectGroups.reduce((count, group) => count + countConversations(group.roots), 0)}</span>
+              ) : null}
             </div>
             {!projectsCollapsed && visibleIds === null && projectGroups.length === 0 ?
               <div className="rp-empty ws-empty">{t("No projects")}</div> : null}
@@ -1238,7 +1316,7 @@ function UserNav({ onImport }: { onImport: () => void }) {
             return (
               <div
                 key={group.dir}
-                className={dropTarget === group.dir ? "drop-target" : undefined}
+                className={`history-section${dropTarget === group.dir ? " drop-target" : ""}`}
                 onDragOver={
                   (e) => {
                         e.preventDefault();
@@ -1363,6 +1441,20 @@ function UserNav({ onImport }: { onImport: () => void }) {
               </div>
             );
           })}
+            {visibleIds === null && !projectsCollapsed && projectGroups.length > 0 ? (
+              <Grab className="history-section-grab" folded={false} onFold={setProjectsCollapsed} toward="up" fullEdge />
+            ) : null}
+                </div>
+              );
+              return projectsFirst ? [projects, standalone] : [standalone, projects];
+            })()}
+            {sectionDrag ? (
+              <div className="history-reorder-tip" role="status" style={{ top: sectionDrag.top, left: sectionDrag.left }}>
+                {sectionDrag.ready ? t(sectionIsFirst(sectionDrag.source) ? "Place after {section}" : "Place before {section}", {
+                  section: t(sectionTarget === "projects" ? "Projects" : "Standalone"),
+                }) : t("Drag to change section order")}
+              </div>
+            ) : null}
             {unlistedHits.length ? (
               <div className="search-related-hits">
                 <div className="files-section-title">{t("Related matches")}</div>
