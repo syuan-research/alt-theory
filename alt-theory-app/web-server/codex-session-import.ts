@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "crypto";
 import {
   closeSync,
+  createReadStream,
   existsSync,
   openSync,
   readFileSync,
@@ -11,7 +12,8 @@ import {
 import { homedir } from "os";
 import { basename, dirname, join, resolve } from "path";
 import { DatabaseSync } from "node:sqlite";
-import { constants, zstdDecompressSync } from "node:zlib";
+import { constants, createZstdDecompress, zstdDecompressSync } from "node:zlib";
+import { parse as parseToml } from "smol-toml";
 import {
   CURRENT_SESSION_VERSION,
   parseSessionEntries,
@@ -63,12 +65,14 @@ export function defaultCodexSessionsDir(): string {
   );
 }
 
-export function discoverCodexSessions(
+export async function discoverCodexSessions(
   sessionsDir = defaultCodexSessionsDir()
-): CodexDiscoveredSession[] {
+): Promise<CodexDiscoveredSession[]> {
   const root = resolve(sessionsDir);
-  const { threads, projectDirs } = readCodexStateIndex(root);
-  const desktopProjectDirs = readCodexDesktopProjectDirs(dirname(root));
+  const home = dirname(root);
+  const { threads, projectDirs } = readCodexStateIndex(home);
+  const desktopProjectDirs = readCodexDesktopProjectDirs(home);
+  const threadNames = readCodexThreadNames(home);
   const indexedPaths = new Map<string, string>();
   for (const [id, row] of threads) {
     const path = existingRollout(row.rollout_path);
@@ -88,15 +92,15 @@ export function discoverCodexSessions(
     try {
       const stat = statSync(path);
       if (!stat.isFile()) continue;
-      let head: Row[];
+      let meta: Row | undefined;
+      let previewRecords: Row[];
       try {
-        head = parseJsonl(readHead(path));
+        ({ meta, previewRecords } = await readDiscoveryHead(path));
       } catch (error) {
         // An indexed compressed file can still be opened by preflight's full reader.
         if (!indexedId || !path.endsWith(".zst")) throw error;
-        head = [];
+        previewRecords = [];
       }
-      const meta = head.find((record) => record.type === "session_meta")?.payload;
       const id = String(meta?.id ?? meta?.session_id ?? indexedId ?? "");
       if (!id || sessions.has(id)) continue;
       const row = threads.get(id);
@@ -111,15 +115,16 @@ export function discoverCodexSessions(
         sourceSessionId: id,
         sourceStore: path,
         sourceVersion: `${stat.size}:${stat.mtimeMs}`,
-        name: String(row?.name ?? "").trim() || String(row?.title ?? "").trim() || null,
+        name: String(row?.name ?? "").trim() || String(row?.title ?? "").trim() ||
+          threadNames.get(id) || null,
         cwd: String(row?.cwd || meta?.cwd || ""),
         ...(projectDir ? { projectDir } : {}),
         createdAt: timestamp(row?.created_at, meta?.timestamp, stat.birthtimeMs),
         updatedAt: timestamp(indexedId === id ? row?.updated_at : null, null, stat.mtimeMs),
-        messageCount: head.length ? head.filter((record) =>
+        messageCount: meta || previewRecords.length ? previewRecords.filter((record) =>
           record.type === "response_item" && record.payload?.type === "message"
         ).length : null,
-        preview: codexOpeningPreview(head) || String(row?.preview ?? "").slice(0, 240),
+        preview: codexOpeningPreview(previewRecords) || String(row?.preview ?? "").slice(0, 240),
       });
     } catch {
       // A missing or unreadable file does not prevent discovering other conversations.
@@ -128,13 +133,45 @@ export function discoverCodexSessions(
   return [...sessions.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
-function readCodexStateIndex(root: string) {
+function codexStateDbPath(home: string): string {
+  const override = process.env.CODEX_STATE_DB_PATH?.trim();
+  if (override) return resolve(override);
+  try {
+    const { sqlite_home: configured } = parseToml(readFileSync(join(home, "config.toml"), "utf-8"));
+    if (typeof configured === "string" && configured) {
+      return resolve(home, configured, "state_5.sqlite");
+    }
+  } catch {
+    // Discovery can proceed with the environment/default paths and the saved rollouts.
+  }
+  return resolve(process.env.CODEX_SQLITE_HOME?.trim() || home, "state_5.sqlite");
+}
+
+function readCodexThreadNames(home: string): Map<string, string> {
+  const names = new Map<string, string>();
+  let lines: string[];
+  try {
+    lines = readFileSync(join(home, "session_index.jsonl"), "utf-8").split("\n");
+  } catch {
+    return names;
+  }
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    try {
+      const { id, thread_name: name } = JSON.parse(line);
+      if (typeof id === "string" && typeof name === "string") names.set(id, name.trim());
+    } catch {
+      // The append-only index may be read while its final line is being written.
+    }
+  }
+  return names;
+}
+
+function readCodexStateIndex(home: string) {
   const threads = new Map<string, Row>();
   const projectDirs = new Map<string, string>();
   const index = { threads, projectDirs };
-  const dbPath = resolve(
-    process.env.CODEX_STATE_DB_PATH?.trim() || join(dirname(root), "state_5.sqlite")
-  );
+  const dbPath = codexStateDbPath(home);
   if (!existsSync(dbPath)) return index;
   let db: DatabaseSync | undefined;
   try {
@@ -363,10 +400,7 @@ function exportCodexChildContext(
 ): Array<{ filename: string; content: string }> {
   const sessionsRoot = namedAncestor(dirname(rootRolloutPath), "sessions");
   if (!sessionsRoot) return [];
-  const dbPath = resolve(
-    process.env.CODEX_STATE_DB_PATH?.trim() ||
-      join(dirname(sessionsRoot), "state_5.sqlite")
-  );
+  const dbPath = codexStateDbPath(dirname(sessionsRoot));
   const candidates = existsSync(dbPath)
     ? codexRelationsFromDb(dbPath)
     : codexRelationsFromRollouts(sessionsRoot);
@@ -543,6 +577,45 @@ function jsonlFiles(root: string): string[] {
     if (entry.isDirectory()) return jsonlFiles(path);
     return entry.isFile() && /\.jsonl(?:\.zst)?$/.test(entry.name) ? [path] : [];
   });
+}
+
+async function readDiscoveryHead(path: string): Promise<{ meta?: Row; previewRecords: Row[] }> {
+  const file = createReadStream(path);
+  const compressed = path.endsWith(".zst") ? createZstdDecompress() : null;
+  if (compressed) {
+    file.on("error", (error) => compressed.destroy(error));
+    file.pipe(compressed);
+  }
+  const header: Buffer[] = [];
+  const preview: Buffer[] = [];
+  let previewBytesLeft = 512 * 1024;
+  let foundHeader = false;
+  try {
+    for await (let chunk of compressed ?? file) {
+      if (!foundHeader) {
+        const end = chunk.indexOf(0x0a);
+        if (end < 0) {
+          header.push(chunk);
+          continue;
+        }
+        header.push(chunk.subarray(0, end));
+        chunk = chunk.subarray(end + 1);
+        foundHeader = true;
+      }
+      const bytes = chunk.subarray(0, previewBytesLeft);
+      preview.push(bytes);
+      previewBytesLeft -= bytes.length;
+      if (!previewBytesLeft) break;
+    }
+  } finally {
+    file.destroy();
+    compressed?.destroy();
+  }
+  const [first] = parseJsonl(Buffer.concat(header).toString("utf8"));
+  return {
+    meta: first?.type === "session_meta" ? first.payload : undefined,
+    previewRecords: parseJsonl(Buffer.concat(preview).toString("utf8")),
+  };
 }
 
 function readHead(path: string): string {

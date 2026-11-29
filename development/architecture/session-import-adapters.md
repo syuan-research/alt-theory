@@ -173,16 +173,22 @@ source records.
 
 ### Codex
 
-Discovery prefers `state_5.sqlite.threads` for root metadata and rollout paths,
-excluding archived, attached, and subagent threads; bounded rollout scanning is the
-fallback.
+Discovery combines saved rollout files with metadata and rollout paths from
+`state_5.sqlite.threads`. It excludes archived, attached, and subagent threads.
 
 The default session directory is `$CODEX_HOME/sessions` or `~/.codex/sessions`.
+For the state database, `CODEX_STATE_DB_PATH` takes precedence, followed by
+`sqlite_home` in the selected Codex home's `config.toml`, the inherited
+`CODEX_SQLITE_HOME`, and the selected home. A relative `sqlite_home` in that
+file resolves from its directory.
 Discovery accepts both JSONL and Zstandard-compressed JSONL. A state index
 path that still points to the uncompressed file can resolve to its compressed
 sibling. Discovery scans the session directory even when the read-only state
-index is available and lists the current saved rollout once per thread ID.
-The index supplies titles and visibility metadata. Import-list grouping uses
+index is available. It lists each thread ID once, taking the first candidate
+in descending rollout filename order. Discovery reads the complete initial
+metadata record and bounds the bytes read for the preview separately.
+The state index supplies titles and visibility metadata. Missing titles use
+the latest name in `session_index.jsonl` when available. Import-list grouping uses
 the Codex project root when available, including assignments in desktop state,
 and otherwise uses the recorded working folder. Discovery does not filter by
 Codex account.

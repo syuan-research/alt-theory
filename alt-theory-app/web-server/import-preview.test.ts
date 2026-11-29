@@ -49,7 +49,7 @@ test("Claude Code preview counts typed turns, not tool-result rows", () => {
   assert.doesNotMatch(session.preview, /TOOL_BODY/);
 });
 
-test("Codex preview skips injected context messages", () => {
+test("Codex preview skips injected context messages", async () => {
   const root = mkdtempSync(join(tmpdir(), "alt-theory-preview-codex-"));
   const sessions = join(root, "sessions");
   mkdirSync(sessions);
@@ -67,7 +67,7 @@ test("Codex preview skips injected context messages", () => {
     message("user", "SECOND_REAL"),
     message("user", "THIRD_REAL"),
   ]));
-  const [session] = discoverCodexSessions(sessions);
+  const [session] = await discoverCodexSessions(sessions);
   assert.equal(session.preview, "FIRST_REAL A1 SECOND_REAL THIRD_REAL");
 });
 

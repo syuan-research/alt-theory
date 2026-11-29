@@ -1669,7 +1669,7 @@ test("Codex uses the state index for roots and archives spawned descendants", as
   );
 });
 
-test("Codex discovery includes unindexed conversations and groups moved chats by their desktop project", async () => {
+test("Codex discovery combines a configured state DB with rollout and title indexes", async () => {
   const root = mkdtempSync(join(tmpdir(), "alt-theory-codex-discovery-"));
   const sessionsDir = join(root, "sessions");
   const workspace = join(root, "original-folder");
@@ -1700,12 +1700,17 @@ test("Codex discovery includes unindexed conversations and groups moved chats by
   );
   writeRollout("rollout-unindexed", "unindexed", "Unindexed conversation");
   const hiddenPath = writeRollout("rollout-attached", "attached", "Attached conversation");
-  const db = new DatabaseSync(join(root, "state_5.sqlite"));
+  mkdirSync(join(root, "codex-state"));
+  writeFileSync(join(root, "config.toml"), 'sqlite_home = "codex-state"\n');
+  const db = new DatabaseSync(join(root, "codex-state", "state_5.sqlite"));
   db.exec("CREATE TABLE threads (id TEXT PRIMARY KEY, rollout_path TEXT, title TEXT, attached_thread_parent_id TEXT)");
   const insert = db.prepare("INSERT INTO threads VALUES (?, ?, ?, ?)");
   insert.run(movedId, oldPath, "Moved chat", null);
   insert.run("attached", hiddenPath, "Attached chat", movedId);
   db.close();
+  writeFileSync(join(root, "session_index.jsonl"),
+    '{"id":"unindexed","thread_name":"Original name"}\n' +
+    '{"id":"unindexed","thread_name":"Renamed conversation"}\n');
   writeFileSync(join(root, ".codex-global-state.json"), JSON.stringify({
     "thread-project-assignments": { [movedId]: { projectKind: "local", projectId: "project" } },
     "local-projects": { project: { rootPaths: [projectDir] } },
@@ -1722,6 +1727,7 @@ test("Codex discovery includes unindexed conversations and groups moved chats by
   assert.equal(moved.projectDir, projectDir);
   assert.equal(moved.cwd, workspace);
   assert.equal(moved.sourceStore, currentPath);
+  assert.equal(unindexed.name, "Renamed conversation");
   assert.match(codexAdapter.preflight(moved).piSessionJsonl, /Current version/);
   assert.match(codexAdapter.preflight(unindexed).piSessionJsonl, /Unindexed conversation/);
 });

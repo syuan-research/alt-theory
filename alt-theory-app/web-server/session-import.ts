@@ -310,7 +310,7 @@ const codexImportAdapter: ImportAdapter = {
   harness: "codex",
   label: "Codex (ChatGPT)",
   discover(args) {
-    return Promise.resolve(discoverCodexSessions(args.codexSessionsDir));
+    return discoverCodexSessions(args.codexSessionsDir);
   },
   matchesPrior(record, source) {
     return record.sourceSessionId === source.sourceSessionId;
