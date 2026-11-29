@@ -773,7 +773,7 @@
   /* Flat light-blue block (owner 2026-11-26, prototype WsLight a): the chosen workspace one step deeper. */
   .workspaces-box { background: var(--blue-25); border-radius: var(--r-lg); padding: var(--space-hair); }
   /* Its icon lines up with the tool row's and the sections' below (16px in). */
-  .workspaces-box .workspace-list-head { margin: 0 0 var(--space-tight); min-height: var(--row-h); padding: var(--space-hair) var(--space-tight) 0 var(--space-hair); line-height: var(--row-lh); }
+  .workspaces-box .workspace-list-head, .desk-strip { margin: 0; min-height: calc(18px + var(--space-hair)); padding: var(--space-hair) var(--space-tight) 0 var(--space-hair); font-size: var(--fs-secondary); line-height: var(--row-lh); }
   .workspaces-box .workspace-list-title, .workspaces-box .section-icon { color: var(--blue-500); cursor: default; }
   .workspaces-box .ws-count { font-size: var(--fs-secondary); font-weight: 400; color: var(--blue-500); }
   .workspaces-box .session-row:is(:hover, :focus-within) .sess { background: color-mix(in srgb, var(--blue-100) 55%, var(--blue-25)); }
@@ -785,7 +785,6 @@
   .workspaces-box .workspace-list-title .section-icon { color: var(--blue-500); }
   /* The tool row and the desks block as one light-blue card (owner 2026-11-27, proto B),
      while nothing (search) sits between them; the desks part still folds alone. */
-  .user-nav.joined > .pad { margin-right: var(--space-hair); padding-bottom: 0; }
   .user-nav.joined .split-new { background: var(--blue-25); border-radius: var(--r-lg); }
   /* The search opens inside the card, under the tool row; the desks follow it (or the card ends with it while filtering hides them). */
   .user-nav.joined:is(.desks-in) .split-new, .user-nav.joined .pad:has(.inline-search) .split-new { border-radius: var(--r-lg) var(--r-lg) 0 0; }
@@ -801,7 +800,7 @@
   .user-nav.joined .workspaces-box { border-radius: 0 0 var(--r-lg) var(--r-lg); padding-top: 0; }
   .user-nav.joined .workspaces-box::before { content: ""; display: block; height: 1px; margin: 0 var(--space-tight) var(--space-hair); background: color-mix(in srgb, var(--blue-300) 35%, transparent); }
   /* Folded (owner 2026-11-26): a row of dots, one per desk, the current one drawn long; each opens its desk. */
-  .desk-strip { display: flex; align-items: center; gap: 2px; padding: var(--space-hair) var(--space-tight) 0 var(--space-hair); line-height: 1.4; cursor: pointer; }
+  .desk-strip { display: flex; align-items: center; gap: 2px; cursor: pointer; }
   .desk-strip .section-icon { color: var(--blue-500); margin-right: var(--space-tight); }
   .desk-strip .ws-count { margin-left: auto; }
   .desk-dot { width: 18px; height: 18px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-sm); background: none; cursor: pointer; }
@@ -1088,7 +1087,7 @@
   .split-new .ws-pick > .list-menu { left: 0; right: auto; width: min(320px, calc(100vw - 24px)); }
   /* The selector's outer border occupies 1px of the shared row inset. */
   .split-new .ws-pick > summary { width: 100%; height: 100%; padding: var(--space-tight) var(--space-tight); display: flex; align-items: center; gap: var(--space-tight); border-radius: var(--r-md) 0 0 var(--r-md); font-size: var(--fs-primary); color: var(--ink-soft); }
-  .left :is(.mini > button, .mini > .help-menu > summary, .ws-pick > summary, .split-new > button, .workspace-list-title, .group-label.ws, .set-item, .left-foot .gear, .left-foot .icon-btn, .left-foot .help-menu > summary) > i:first-child {
+  .left :is(.mini > button, .mini > .help-menu > summary, .ws-pick > summary, .split-new > button, .workspace-list-title, .desk-strip, .group-label.ws, .set-item, .left-foot .gear, .left-foot .icon-btn, .left-foot .help-menu > summary) > i:first-child {
     display: inline-flex; align-items: center; justify-content: center;
     flex: 0 0 var(--rail-icon-size); width: var(--rail-icon-size);
     font-size: var(--rail-icon-size); line-height: 1;
