@@ -36,7 +36,7 @@ export function WebPageView({ url, image, title, actions, onError, controlsHost 
           <button className="flat web-page-percent" title={t("Reset zoom")} onClick={() => setZoom(100)}>{zoom}%</button>
           <button className="flat" title={t("Zoom in")} aria-label={t("Zoom in")} disabled={zoom >= 200} onClick={() => setZoom(value => value + 10)}><i className="ph ph-plus" aria-hidden="true" /></button>
         </> : null}
-        {open || expanded ? <button className="flat" title={t(expanded ? "Exit expanded view" : "Expand view")} aria-label={t(expanded ? "Exit expanded view" : "Expand view")} onClick={() => setExpanded(value => !value)}><i className={"ph " + (expanded ? "ph-corners-in" : "ph-corners-out")} aria-hidden="true" /></button> : null}
+        <button className="flat" title={t(expanded ? "Exit expanded view" : "Expand view")} aria-label={t(expanded ? "Exit expanded view" : "Expand view")} onClick={() => setExpanded(value => !value)}><i className={"ph " + (expanded ? "ph-corners-in" : "ph-corners-out")} aria-hidden="true" /></button>
         <button className="flat" title={t("Page reading controls")} aria-label={t("Page reading controls")} aria-expanded={open} onClick={() => setOpen(value => !value)}><i className="ph ph-magnifying-glass" aria-hidden="true" /></button>
       </div>;
   return <div className={"web-page-view" + (expanded ? " web-page-expanded" : "")}>
