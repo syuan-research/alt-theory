@@ -1577,10 +1577,13 @@
   .center-icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 16; stroke-linecap: round; stroke-linejoin: round; }
   /* The center's one step back, and a file sent to the center. */
   .center-head { flex: 0 0 auto; display: flex; align-items: center; gap: var(--space-control); min-height: 40px; padding: var(--space-tight) var(--space-control) 0; }
-  .center-conversation-head { height: 32px; min-height: 0; padding-top: var(--space-hair); }
-  .center-session-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-secondary); color: var(--ink-soft); transition: color 0.2s ease; }
-  .center-session-title.dimmed { color: var(--text-3); }
-  @media (prefers-reduced-motion: reduce) { .center-session-title { transition-duration: 0s; } }
+  .with-conversation-head { position: relative; padding-top: var(--space-column); }
+  .center-conversation-head { position: absolute; inset: 0 0 auto; height: var(--space-column); min-height: 0; padding-top: 0; }
+  .center-conversation-head .center-back { height: 20px; }
+  .center-session-title-area { display: flex; align-items: center; min-width: 0; height: 100%; }
+  .center-session-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-secondary); color: var(--ink-soft); }
+  .center-session-title-area.title-hidden .center-session-title { visibility: hidden; }
+  .center-session-title-area.title-hidden:hover .center-session-title { visibility: visible; transition: visibility 0s 0.3s; }
   .center-back { display: inline-flex; align-items: center; gap: 6px; max-width: 40%; height: 28px; padding: 0 var(--space-control) 0 var(--space-tight); border: none; border-radius: var(--r-sm); background: var(--step-on-white); color: var(--text-2); font: inherit; font-size: var(--fs-secondary); cursor: pointer; white-space: nowrap; animation: pop-in 0.2s var(--ease-out); }
   .center-back span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .center-back:hover, .center-back:focus-visible { background: var(--row-active); color: var(--ink); outline: none; }

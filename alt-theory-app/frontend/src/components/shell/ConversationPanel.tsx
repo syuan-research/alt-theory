@@ -20,13 +20,13 @@ export function ConversationPanel() {
   const conv = useConversationContext();
   const shell = useShell();
   const main = useMainView();
-  const [titleDimmed, setTitleDimmed] = useState(!shell.leftCollapsed);
+  const [titleHidden, setTitleHidden] = useState(!shell.leftCollapsed);
   useEffect(() => {
     if (shell.leftCollapsed) {
-      setTitleDimmed(false);
+      setTitleHidden(false);
       return;
     }
-    const timer = window.setTimeout(() => setTitleDimmed(true), CONTEXT_DIM_DELAY_MS);
+    const timer = window.setTimeout(() => setTitleHidden(true), CONTEXT_DIM_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [shell.leftCollapsed]);
   const summary = conv.sessionId ? app.sessions.find((item) => item.sessionId === conv.sessionId) : undefined;
@@ -43,9 +43,11 @@ export function ConversationPanel() {
         ) : shell.armsComparisonId ? (
           <ArmSplit />
         ) : conv.sessionId ? (
-          <div className="live-state">
+          <div className="live-state with-conversation-head">
             <div className="center-head center-conversation-head">
-              <span className={`center-session-title${!shell.leftCollapsed && titleDimmed ? " dimmed" : ""}`} data-tip={title}>{title}</span>
+              <div className={`center-session-title-area${!shell.leftCollapsed && titleHidden ? " title-hidden" : ""}`}>
+                <span className="center-session-title" data-tip={title}>{title}</span>
+              </div>
               {main.centerBack ? <CenterBack /> : null}
             </div>
             <MessageList />
