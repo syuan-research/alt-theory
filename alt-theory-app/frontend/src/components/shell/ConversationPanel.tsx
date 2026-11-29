@@ -10,14 +10,28 @@ import { ApprovalNotice } from "@/components/shell/ApprovalNotice";
 import { OpenFileReader } from "@/components/inspector/OpenFilesPanel";
 import { useMainView } from "@/context/MainView";
 import { sessionTitle } from "@/lib/sessionList";
+import { shortId } from "@/lib/format";
+import { CONTEXT_DIM_DELAY_MS } from "@/lib/pane-layout";
 import { targetTitle, type OpenFile } from "@/lib/viewTarget";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 export function ConversationPanel() {
+  const app = useApp();
   const conv = useConversationContext();
   const shell = useShell();
   const main = useMainView();
-  const live = Boolean(conv.sessionId);
+  const [titleDimmed, setTitleDimmed] = useState(!shell.leftCollapsed);
+  useEffect(() => {
+    if (shell.leftCollapsed) {
+      setTitleDimmed(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setTitleDimmed(true), CONTEXT_DIM_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [shell.leftCollapsed]);
+  const summary = conv.sessionId ? app.sessions.find((item) => item.sessionId === conv.sessionId) : undefined;
+  const title = summary ? sessionTitle(summary, app.sessionDisplayNames, app.sessions)
+    : conv.sessionId ? shortId(conv.sessionId) : "";
 
   return (
     <main className="center">
@@ -28,9 +42,12 @@ export function ConversationPanel() {
           <CenterFile key={main.centerFile.key} file={main.centerFile} />
         ) : shell.armsComparisonId ? (
           <ArmSplit />
-        ) : live ? (
+        ) : conv.sessionId ? (
           <div className="live-state">
-            {main.centerBack ? <div className="center-head"><CenterBack /></div> : null}
+            <div className="center-head center-conversation-head">
+              <span className={`center-session-title${!shell.leftCollapsed && titleDimmed ? " dimmed" : ""}`} data-tip={title}>{title}</span>
+              {main.centerBack ? <CenterBack /> : null}
+            </div>
             <MessageList />
             <Composer variant="live" />
           </div>

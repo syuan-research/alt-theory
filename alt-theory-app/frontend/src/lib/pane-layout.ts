@@ -19,6 +19,7 @@ export const RIGHT_PANE = { initial: 0.4, min: 240, max: 1200, collapsed: 44 } a
 /** Drag floor for the center; window-driven squeezing may go below it. */
 export const CENTER_MIN = 320;
 export const WORK_FLOAT_AT = 700;
+export const CONTEXT_DIM_DELAY_MS = 30_000;
 /** Leave the narrow phase only this far above the threshold. */
 const NARROW_HYSTERESIS = 24;
 const SHARE_MIN = 0.1;

@@ -1082,7 +1082,7 @@ export function AssistantBubble({
   return (
     // A reply still streaming is not searchable yet; it counts once settled.
     <div className={`msg assistant${latest ? " latest" : ""}`} data-find-skip={streaming ? "" : undefined}>
-      <div className="who" data-find-skip="">{streaming ? t("Alt · typing…") : t("Alt")}</div>
+      {streaming ? <div className="who" data-find-skip="">{t("Alt · typing…")}</div> : null}
       <div className="bubble">
         <MarkdownBody
           text={body}

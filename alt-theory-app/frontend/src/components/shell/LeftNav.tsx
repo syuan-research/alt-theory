@@ -57,6 +57,7 @@ import { useFindTarget } from "@/lib/find";
 import { conversationState } from "@/lib/listActivity";
 import { ConversationState } from "@/components/conversation/ConversationState";
 import { usePaneMemory } from "@/lib/paneMemory";
+import { CONTEXT_DIM_DELAY_MS } from "@/lib/pane-layout";
 import { clearLocate, showInList, useListLocate } from "@/lib/listLocate";
 import { draggableSession, draggedSession } from "@/lib/sessionDrag";
 import { isPathQuery, quickFindScore, quickFindTerms } from "../../../../shared/quick-find";
@@ -517,7 +518,7 @@ function UserNav({ onImport }: { onImport: () => void }) {
 
   useEffect(() => {
     if (!canDimHistory) return;
-    const timer = window.setTimeout(() => setHistoryDimmed(!historyHovered), historyHovered ? 300 : 60_000);
+    const timer = window.setTimeout(() => setHistoryDimmed(!historyHovered), historyHovered ? 300 : CONTEXT_DIM_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [canDimHistory, historyHovered]);
   const navRef = useRef<HTMLDivElement>(null);
