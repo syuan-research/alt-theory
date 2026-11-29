@@ -7,7 +7,7 @@ import { folderLabel, sessionTitle } from "@/lib/sessionList";
 import { useContextMenu, type ContextMenuItem } from "@/components/shell/ContextMenu";
 import { targetTitle } from "@/lib/viewTarget";
 import { Grab } from "@/components/ui/Grab";
-import { draggedSession, SESSION_MIME } from "@/lib/sessionDrag";
+import { draggableSession, draggedSession, SESSION_MIME } from "@/lib/sessionDrag";
 
 /**
  * Desks (工作位, owner 2026-11-26): shown in the left list, as a card on the
@@ -54,13 +54,15 @@ export function useDeskRows() {
     return main.workspaces.map((desk) => {
       const summary = desk.sessionId ? byId.get(desk.sessionId) : undefined;
       const dir = summary?.workspacePrimaryDir;
+      const conversationTitle = summary ? sessionTitle(summary, app.sessionDisplayNames, app.sessions) : undefined;
       // A file sent to the center names the desk while it is there (owner 2026-11-27).
       const file = desk.file ? (desk.file.file ? targetTitle(desk.file.file) ?? desk.file.file.path : desk.file.change?.title ?? "").split(/[\\/]/).at(-1) : null;
       return {
         id: desk.id,
         active: desk.active,
         file: Boolean(file),
-        title: file || (summary ? sessionTitle(summary, app.sessionDisplayNames, app.sessions) : t("New conversation")),
+        title: file || conversationTitle || t("New conversation"),
+        drag: draggableSession(desk.sessionId ?? undefined, conversationTitle),
         place: dir ? projectByDir.get(dir)?.name ?? folderLabel(dir) : t("Standalone"),
       };
     });
@@ -130,6 +132,7 @@ export function DesksBlock() {
                 aria-label={row.title}
                 aria-current={row.active || undefined}
                 data-tip={`${row.title} · ${row.place}`}
+                {...row.drag}
                 onClick={() => open(row.id)}
               />
             ))}
@@ -140,7 +143,7 @@ export function DesksBlock() {
             <div className="workspace-list-head"><span className="workspace-list-title"><i className={`ph ${DESK_ICON} section-icon`} aria-hidden="true" /><span className="lbl">{t("Desks")}</span></span><span className="ws-count">{rows.length}</span></div>
             {rows.map((row) => (
               <div className="session-row workspace-row" key={row.id}>
-                <button type="button" className={`sess${row.active ? " active" : ""}`} data-tip={`${row.title} · ${row.place}`} onClick={() => open(row.id)}>
+                <button type="button" className={`sess${row.active ? " active" : ""}`} data-tip={`${row.title} · ${row.place}`} {...row.drag} onClick={() => open(row.id)}>
                   {row.file ? <i className="ph ph-file-text desk-file" aria-hidden="true" /> : null}
                   <span className="s-title">{row.title}</span>
                   <span className="workspace-place">{row.place}</span>
@@ -176,6 +179,7 @@ export function DeskChips({ chipsRef }: { chipsRef?: React.Ref<HTMLDivElement> }
             className={`steer-chip desk-chip${row.active ? " on" : ""}`}
             aria-current={row.active || undefined}
             data-tip={`${row.title} · ${row.place}`}
+            {...row.drag}
             onClick={() => { shell.openApp(); main.switchWorkspace(row.id); }}
           >
             {row.file ? <i className="ph ph-file-text" aria-hidden="true" /> : null}

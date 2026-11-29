@@ -16,6 +16,7 @@ import { PaneActions } from "@/components/shell/PaneActions";
 import { CenterIcon } from "@/components/ui/CenterIcon";
 import { fileNameDate } from "@/lib/format";
 import { targetTitle, type ChangeTarget, type FileTarget, type OpenFile } from "@/lib/viewTarget";
+import { WORKSPACE_PATH_MIME } from "@/lib/workspace";
 
 /** The display path of an open file: the file's, else the change's. */
 const displayPath = (file: OpenFile): string =>
@@ -196,6 +197,12 @@ function OpenFileTab({ file, active, menu, onRename }: { file: OpenFile; active:
         data-tab-key={file.key}
         data-tip={address}
         className={active ? "on" : ""}
+        draggable={Boolean(address)}
+        onDragStart={(event) => {
+          const changeEntry = change && findChange(paneMemory.get<ChangeGroup[] | null>(`${change.sessionId}:changes:groups`), change.path);
+          event.dataTransfer.setData(WORKSPACE_PATH_MIME, changeEntry?.resolvedPath ?? address);
+          event.dataTransfer.effectAllowed = "copy";
+        }}
         onClick={() => shell.activateFile(file.key)}
         onContextMenu={(event) => menu.open(event, items())}
         onKeyDown={openMenuFromKey}
