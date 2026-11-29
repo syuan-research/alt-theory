@@ -245,7 +245,7 @@ ipcMain.handle("alt:openPath", async (_event, target) => {
   if (error) throw new Error(error);
 });
 
-for (const method of ["locate", "read", "artifactUrl", "directory"]) {
+for (const method of ["locate", "read", "artifactUrl", "directory", "trashTarget"]) {
   ipcMain.handle(`alt:desktopFiles:${method}`, (event, ...args) => {
     const frame = event.senderFrame;
     const contents = mainWindow?.webContents;
@@ -253,7 +253,8 @@ for (const method of ["locate", "read", "artifactUrl", "directory"]) {
         !frame.url.startsWith(`http://127.0.0.1:${activePort}/`)) {
       throw new Error("Local files are available only in the desktop workspace.");
     }
-    return backendInstance.desktopFiles[method](...args);
+    const result = backendInstance.desktopFiles[method](...args);
+    return method === "trashTarget" ? shell.trashItem(result) : result;
   });
 }
 

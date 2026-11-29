@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld("altElectron", {
     read: (path, edit) => ipcRenderer.invoke("alt:desktopFiles:read", path, edit),
     artifactUrl: (path, source) => ipcRenderer.invoke("alt:desktopFiles:artifactUrl", path, source),
     directory: (owner, folderId, path) => ipcRenderer.invoke("alt:desktopFiles:directory", owner, folderId, path),
+    trash: (owner, root, path, expectedPath) => ipcRenderer.invoke("alt:desktopFiles:trashTarget", owner, root, path, expectedPath),
   },
   /** Absolute path for a File from a desktop drag-drop (not available in plain browsers). */
   getPathForFile: (file) => {

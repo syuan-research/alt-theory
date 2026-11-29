@@ -30,6 +30,7 @@ interface AltElectron {
     }>;
     artifactUrl(path: string, source?: FileRef & { owner: FileOwner }): Promise<string>;
     directory(owner: FileOwner, folderId: string, path: string): Promise<WorkingDirectoryResponse>;
+    trash?(owner: FileOwner, root: "working" | "workspace", path: string, expectedPath: string): Promise<void>;
   };
   /** Electron only — real absolute path for a dropped File. */
   getPathForFile?(file: File): string;

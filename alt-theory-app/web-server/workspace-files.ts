@@ -88,6 +88,7 @@ export interface WorkspaceFileEntry {
 }
 
 export interface WorkspaceFilesResponse {
+  directories: string[];
   files: WorkspaceFileEntry[];
   usage: WorkspaceUsage;
   workingFolders: WorkingFolderDescriptor[];
@@ -306,9 +307,12 @@ export function listWorkspaceFiles(
 ): WorkspaceFilesResponse {
   const workspaceDir = workspaceRoot(dataDir, sessionId);
   const entries: WorkspaceFileEntry[] = [];
+  const directories: string[] = [];
   let sessionBytes = 0;
   const visit = (dir: string, prefix: string) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const children = readdirSync(dir, { withFileTypes: true });
+    if (prefix && children.length === 0) directories.push(prefix);
+    for (const entry of children) {
       const full = join(dir, entry.name);
       const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
       if (entry.isDirectory()) {
@@ -345,6 +349,7 @@ export function listWorkspaceFiles(
   entries.sort((a, b) => a.path.localeCompare(b.path));
   return {
     files: entries,
+    directories,
     workingFolders: describeWorkingFolders(dataDir, sessionId),
     usage: {
       sessionBytes,
@@ -780,6 +785,20 @@ export function renameWorkingFolderFile(
   renameSync(from, to);
   const rel = relative(folder.path, to).replace(/\\/g, "/");
   return { root, path: root === "working" ? `${folder.id}/${rel}` : rel, absolutePath: to };
+}
+
+/** Resolve the exact entry shown in the confirmation, inside a listed folder. */
+export function resolveWorkingTrashTarget(dataDir: string, owner: WorkingFileOwner, root: string, path: string, expectedPath: string): string {
+  if (root !== "working" && root !== "workspace") throw new Error("Invalid folder path");
+  const folders = describeWorkingFolders(dataDir, owner);
+  const [folderId, ...parts] = path.split("/");
+  const folder = root === "workspace" ? folders.find((item) => item.managed) : folders.find((item) => item.id === folderId);
+  const relativePath = root === "workspace" ? path : parts.join("/");
+  if (!folder || !relativePath || isAbsolute(relativePath)) throw new Error("Invalid folder path");
+  const target = resolve(folder.path, relativePath);
+  if (!isAbsolute(expectedPath) || !samePath(target, resolve(expectedPath))) throw new Error("The file tree location changed. Refresh the tree and try again.");
+  writableInFolder(folder, target);
+  return target;
 }
 
 export function isWorkspaceDownloadAllowed(path: string): boolean {

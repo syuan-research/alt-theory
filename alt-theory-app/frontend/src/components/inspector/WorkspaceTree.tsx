@@ -29,16 +29,18 @@ import { usePaneMemory } from "@/lib/paneMemory";
 import { useFindTarget } from "@/lib/find";
 import { copyText } from "@/lib/clipboard";
 import { fileMenuItems } from "@/lib/fileMenu";
+import { desktopFiles } from "@/lib/native";
 import { useContextMenu, type ContextMenuItem } from "@/components/shell/ContextMenu";
 import { fileQueryScore, parseFileQuery } from "../../../../shared/quick-find";
 
 type ManagedTreeEntry = WorkspaceFileEntry | { path: string; isDirectory: true };
+type DeleteTreeEntry = (path: string, fullPath: string, isFolder: boolean) => void;
 
 export function WorkspaceTree() {
   const app = useApp();
   const conv = useConversationContext();
   const shell = useShell();
-  const [attachments, setAttachments] = useState<{ sessionId: string; entries: WorkspaceFileEntry[] } | null>(null);
+  const [attachments, setAttachments] = useState<{ sessionId: string; entries: WorkspaceFileEntry[]; directories: string[] } | null>(null);
   const [working, setWorking] = useState<{ scope: string; folders: WorkingFolderDescriptor[]; workspacePath?: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [expandSignal, setExpandSignal] = useState(0);
@@ -67,6 +69,7 @@ export function WorkspaceTree() {
   const workingFolders = working?.scope === folderScope ? working.folders : [];
   const workspacePath = working?.scope === folderScope ? working.workspacePath ?? "" : "";
   const entries = !sessionId ? [] : attachments?.sessionId === sessionId ? attachments.entries : null;
+  const directories = attachments?.sessionId === sessionId ? attachments.directories : undefined;
   // View state that outlives the pane (the tree unmounts on every collapse
   // or rail switch) lives in pane memory. A file opened here becomes an open
   // file (OpenFilesPanel), so the tree is never replaced by a preview.
@@ -93,7 +96,7 @@ export function WorkspaceTree() {
     }).catch((e) => !cancelled && setError(e?.message ?? "Failed to load files"));
     if (sessionId) {
       void listWorkspaceFiles(sessionId).then((res) => {
-        if (!cancelled) setAttachments({ sessionId, entries: res.entries ?? res.files });
+        if (!cancelled) setAttachments({ sessionId, entries: res.entries ?? res.files, directories: res.directories ?? [] });
       }).catch((e) => !cancelled && setError(e?.message ?? "Failed to load files"));
     }
     return () => { cancelled = true; };
@@ -122,7 +125,7 @@ export function WorkspaceTree() {
   );
   const fileQuery = parseFileQuery(normalizedQuery);
   const managedFolderPath = workspacePath || workingFolders.find((folder) => folder.managed)?.path || "";
-  const filterEntries = (items: WorkspaceFileEntry[]): ManagedTreeEntry[] =>
+  const filterEntries = (items: ManagedTreeEntry[]): ManagedTreeEntry[] =>
     normalizedQuery
       ? withFolderEntries(items).map((entry) => ({ entry, score: fileQueryScore(
           fileQuery,
@@ -140,8 +143,11 @@ export function WorkspaceTree() {
     [entries, normalizedQuery, managedFolderPath]
   );
   const conversationFolderEntries = useMemo(
-    () => filterEntries((entries ?? []).filter((entry) => !/^(uploads|extracted)\//.test(entry.path))),
-    [entries, normalizedQuery, managedFolderPath]
+    () => filterEntries([
+      ...(entries ?? []).filter((entry) => !/^(uploads|extracted)\//.test(entry.path)),
+      ...(directories ?? []).filter((path) => !/^(uploads|extracted)(\/|$)/.test(path)).map((path) => ({ path, isDirectory: true as const })),
+    ]),
+    [entries, directories, normalizedQuery, managedFolderPath]
   );
   const openFolderResult = (folderId: string, path: string) => {
     const group = [...(filterRef.current?.closest(".body")?.querySelectorAll<HTMLElement>("[data-folder-id]") ?? [])]
@@ -185,6 +191,23 @@ export function WorkspaceTree() {
     if (target) shell.openTarget(target);
   };
   const openWorkingFile = (entry: WorkingTreeEntry) => shell.openTarget(workingEntryTarget(entry));
+  const deleteEntry = (root: "working" | "workspace", path: string, fullPath: string, isFolder: boolean) => {
+    const trash = desktopFiles()?.trash;
+    if (!trash) {
+      window.alert(t("Use the desktop app to move files to the system Trash."));
+      return;
+    }
+    app.requestConfirm({
+      message: t(isFolder ? "Move this folder and its contents to the system Trash?" : "Move this file to the system Trash?"),
+      details: [fullPath],
+      confirmLabel: t("Delete"),
+      onConfirm: () => {
+        void trash(fileOwner, root, path, fullPath).then(() => setOwnChanges((value) => value + 1))
+          .catch((error) => window.alert(error instanceof Error ? error.message : String(error)));
+      },
+    });
+  };
+  const deleteManaged: DeleteTreeEntry = (path, fullPath, isFolder) => deleteEntry("workspace", path, fullPath, isFolder);
   const startRename = (target: FileTarget | null) => {
     if (target) setNaming({ from: target, name: target.path.split("/").at(-1) ?? target.path });
   };
@@ -308,6 +331,7 @@ export function WorkspaceTree() {
                   browsePath={browsing?.folderId === folder.id ? browsing.path : undefined}
                   onOpenFolder={(path) => openFolderResult(folder.id, path)}
                   onRename={(entry) => startRename(workingEntryTarget(entry))}
+                  onDelete={(path, fullPath, isFolder) => deleteEntry("working", `${folder.id}/${path}`, fullPath, isFolder)}
                   memoryKey={`${scopeKey}:files:${folder.id}`}
                 />
                 </div>
@@ -320,7 +344,7 @@ export function WorkspaceTree() {
         <div className="rp-empty">{error}</div>
       ) : !entries ? (
         <div className="rp-empty">{t("Loading…")}</div>
-      ) : entries.length === 0 ? null : (
+      ) : entries.length === 0 && !directories?.length ? null : (
         <>
           {recent ? (
             <RecentList
@@ -342,6 +366,7 @@ export function WorkspaceTree() {
                   expandSignal={expandSignal}
                   collapseSignal={collapseSignal}
                   label={t("Attachments")}
+                  onDelete={deleteManaged}
                   filterActive={Boolean(normalizedQuery)}
                   onOpenFolder={(entry) => openFolderResult("references", entry.path)}
                   revealPath={browsing?.folderId === "references" ? browsing.path : undefined}
@@ -365,6 +390,7 @@ export function WorkspaceTree() {
                   filterActive={Boolean(normalizedQuery)}
                   onOpenFolder={(entry) => openFolderResult("conversation", entry.path)}
                   onRename={(entry) => startRename(workspaceTarget(entry))}
+                  onDelete={deleteManaged}
                   revealPath={browsing?.folderId === "conversation" ? browsing.path : undefined}
                   memoryKey={`${sessionId}:files:conversation`}
                 />
@@ -445,6 +471,7 @@ function WorkingTree({
   browsePath,
   onOpenFolder,
   onRename,
+  onDelete,
   memoryKey,
 }: {
   owner: FileOwner;
@@ -459,6 +486,7 @@ function WorkingTree({
   browsePath?: string;
   onOpenFolder: (path: string) => void;
   onRename?: (entry: WorkingTreeEntry) => void;
+  onDelete: DeleteTreeEntry;
   memoryKey: string;
 }) {
   const [childrenByPath, setChildrenByPath] = useState(
@@ -467,7 +495,7 @@ function WorkingTree({
   const [resolvedExpandSignal, setResolvedExpandSignal] = useState(0);
   const [searchResult, setSearchResult] = useState<{ query: string; entries: WorkingTreeEntry[]; truncated: boolean } | null>(null);
   const [browseError, setBrowseError] = useState<string | null>(null);
-  const searchToken = useRef<string | null>(null);
+  const searchToken = useRef<{ refresh: number; token: string } | null>(null);
   const childrenRef = useRef(childrenByPath);
   const loadingPaths = useRef(new Set<string>());
   const previousRefreshSignal = useRef(refreshSignal);
@@ -527,11 +555,14 @@ function WorkingTree({
     }
     if (browseMode) return;
     // One token per search: refining the query reuses the server's walk.
-    searchToken.current ??= `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    if (searchToken.current?.refresh !== refreshSignal) {
+      searchToken.current = { refresh: refreshSignal, token: `${Date.now()}-${Math.random().toString(36).slice(2)}` };
+    }
+    const { token } = searchToken.current;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       void searchWorkingDirectory(owner, folderId, search, {
-        searchToken: searchToken.current!,
+        searchToken: token,
         signal: controller.signal,
       }).then((response) => {
         setSearchResult({ query: search, entries: response.entries, truncated: Boolean(response.truncated) });
@@ -543,7 +574,7 @@ function WorkingTree({
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [browseMode, folderId, query, owner]);
+  }, [browseMode, folderId, query, owner, refreshSignal]);
 
   useEffect(() => {
     if (browsePath === undefined) return;
@@ -561,13 +592,13 @@ function WorkingTree({
   useEffect(() => {
     if (refreshSignal === previousRefreshSignal.current) return;
     previousRefreshSignal.current = refreshSignal;
-    searchToken.current = null; // files changed: the next search walks again
-    const loadedPaths = [...childrenRef.current.keys()];
-    void Promise.all(
-      (loadedPaths.length ? loadedPaths : [""]).map((path) =>
-        loadDirectory(path, true),
-      ),
-    );
+    const loadedPaths = new Set(childrenRef.current.keys());
+    // Refresh a directory only if its parent still lists it after the change.
+    const refresh = async (path: string): Promise<void> => {
+      const entries = await loadDirectory(path, true);
+      await Promise.all(entries.filter((entry) => entry.isDirectory && loadedPaths.has(entry.path)).map((entry) => refresh(entry.path)));
+    };
+    void refresh("");
   }, [loadDirectory, refreshSignal]);
 
   useEffect(() => {
@@ -619,6 +650,7 @@ function WorkingTree({
         filterActive={searching}
         onOpenFolder={(entry) => onOpenFolder(entry.path)}
         onRename={onRename}
+        onDelete={onDelete}
         revealPath={browsePath}
         memoryKey={memoryKey}
       />
@@ -644,6 +676,7 @@ function FileTree<T extends { path: string; isDirectory?: boolean }>({
   revealPath,
   memoryKey,
   onRename,
+  onDelete,
 }: {
   entries: T[];
   onOpenFile: (entry: T) => void;
@@ -663,6 +696,7 @@ function FileTree<T extends { path: string; isDirectory?: boolean }>({
   memoryKey: string;
   /** Offered on a file's menu where the user may rename it. */
   onRename?: (entry: T) => void;
+  onDelete: DeleteTreeEntry;
 }) {
   const menu = useContextMenu();
   const model = useMemo(() => buildFileTreeModel(entries, basePath, filterActive), [basePath, entries, filterActive]);
@@ -779,6 +813,7 @@ function FileTree<T extends { path: string; isDirectory?: boolean }>({
         const contextItems: ContextMenuItem[] = [
           ...fileMenuItems(node.fullPath),
           ...(onRename && entry && !node.isFolder ? [{ label: t("Rename"), icon: "ph-pencil-simple", onSelect: () => onRename(entry) }] : []),
+          { label: t("Delete"), icon: "ph-trash", danger: true, separator: true, onSelect: () => onDelete(node.path, node.fullPath, isFolder) },
         ];
         return (
           <div

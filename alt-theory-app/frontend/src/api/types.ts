@@ -614,6 +614,7 @@ export interface SessionFilesResponse {
 }
 
 export interface WorkspaceFilesResponse {
+  directories?: string[];
   files: WorkspaceFileEntry[];
   entries?: WorkspaceFileEntry[];
   usage: WorkspaceUsage;

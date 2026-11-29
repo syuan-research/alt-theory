@@ -84,6 +84,7 @@ import {
   uploadWorkspaceFile,
   createWorkingFolderTextFile,
   renameWorkingFolderFile,
+  resolveWorkingTrashTarget,
   writeWorkingFolderTextFile,
 } from "./workspace-files.js";
 import { FileConflictError, readTextPreview, type WriteTextFileOptions } from "./text-file-policy.js";
@@ -3377,6 +3378,9 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
       artifactUrl: artifactPreview.desktopUrl,
       directory(owner: WorkingFileOwner, folderId: string, path: string) {
         return listWorkingFolderChildren(dataDir, owner, folderId, path, true);
+      },
+      trashTarget(owner: WorkingFileOwner, root: string, path: string, expectedPath: string) {
+        return resolveWorkingTrashTarget(dataDir, owner, root, path, expectedPath);
       },
     },
     config: {

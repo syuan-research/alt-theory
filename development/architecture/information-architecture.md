@@ -352,6 +352,7 @@ surfaces remain designation-gated and absent for everyone else.
     show the center conversation. The rail is one global view for now (Owner
     2026-09-24); the target type does not name it, so a tab or a split could
     show the same targets.
+  - In the Files tree, Delete on a file or folder asks for confirmation with its full path. The desktop app moves the confirmed item to the system Trash and refreshes the tree. Folder confirmation includes its contents. The conversation folder also shows empty subfolders.
   - Open files (Owner 2026-11-25): a file opened from Changes, from Files or
     from a link in a conversation becomes an open file instead of replacing
     the entry's list, which keeps its position, filter and expansion. Open
