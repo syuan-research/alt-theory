@@ -539,7 +539,15 @@ export function Composer({ variant }: { variant: "empty" | "live" }) {
           </div>
         ) : null}
 
-        <div className={`composer${folded ? " folded" : ""}${dragOver ? " file-drag-over" : ""}`} {...dropHandlers}>
+        <div
+          className={`composer${folded ? " folded" : ""}${dragOver ? " file-drag-over" : ""}`}
+          {...dropHandlers}
+          onDoubleClick={(event) => {
+            if (event.target !== rowRef.current && !(folded && event.target === event.currentTarget)) return;
+            window.getSelection()?.removeAllRanges();
+            setFolded(!folded);
+          }}
+        >
           <Grab className="composer-grab" folded={folded} onFold={setFolded} toward="down" fullEdge />
           <textarea
             ref={textareaRef}
