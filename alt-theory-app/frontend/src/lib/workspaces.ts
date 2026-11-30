@@ -46,33 +46,31 @@ export interface Place {
 
 export type SlotChoice = { kind: "here" } | { kind: "switch"; id: number } | { kind: "new" };
 
+export function opensNewDeskForDraft(mode: AutoWorkspace, currentProject: string, targetProject: string): boolean {
+  return mode === "always" || mode === "family" || (mode === "project" && currentProject !== targetProject);
+}
+
 export function chooseSlot(
   slots: Slot[],
   activeId: number,
   activeSessionId: string | null,
-  target: string | { project: string },
+  target: string,
   placeOf: (sessionId: string) => Place | null,
   mode: AutoWorkspace,
   forceNew: boolean,
 ): SlotChoice {
   const others = slots.filter((slot) => slot.id !== activeId);
-  if (typeof target === "string" && forceNew) {
+  if (forceNew) {
     const showing = others.find((slot) => slot.sessionId === target);
     return showing ? { kind: "switch", id: showing.id } : { kind: "new" };
   }
   if (mode === "never" || activeSessionId === null || target === activeSessionId) return { kind: "here" };
-  if (typeof target !== "string") {
-    // All workspaces use the same unsent draft, so bring its desk forward if it is already open.
-    const draftDesk = others.find((slot) => slot.sessionId === null);
-    if (draftDesk) return { kind: "switch", id: draftDesk.id };
-    if (mode !== "project") return { kind: "new" };
-  }
   if (mode === "always") {
     const showing = others.find((slot) => slot.sessionId === target);
     return showing ? { kind: "switch", id: showing.id } : { kind: "new" };
   }
   const here = placeOf(activeSessionId);
-  const there = typeof target === "string" ? placeOf(target) : { project: target.project, family: "" };
+  const there = placeOf(target);
   if (!here || !there || here[mode] === there[mode]) return { kind: "here" };
   const holder = others.find((slot) => slot.sessionId !== null && placeOf(slot.sessionId)?.[mode] === there[mode]);
   return holder ? { kind: "switch", id: holder.id } : { kind: "new" };

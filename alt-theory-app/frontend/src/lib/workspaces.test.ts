@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chooseSlot, type Place, type Slot } from "./workspaces.ts";
+import { chooseSlot, opensNewDeskForDraft, type Place, type Slot } from "./workspaces.ts";
 
 const places: Record<string, Place> = {
   a1: { project: "/paper", family: "a1" },
@@ -22,12 +22,12 @@ test("project mode: same project stays here, another project opens or reuses its
   assert.deepEqual(chooseSlot(one, 1, "a1", "s1", placeOf, "project", false), { kind: "new" });
 });
 
-test("a new conversation goes to the selected project's desk", () => {
-  const paper = { project: "/paper" };
-  const interviews = { project: "/interviews" };
-  assert.deepEqual(chooseSlot(one, 1, "a1", paper, placeOf, "project", false), { kind: "here" });
-  assert.deepEqual(chooseSlot(one, 1, "a1", interviews, placeOf, "project", false), { kind: "new" });
-  assert.deepEqual(chooseSlot(two, 1, "a1", interviews, placeOf, "project", false), { kind: "switch", id: 2 });
+test("starting a new conversation keeps the occupied desk when the setting calls for a new one", () => {
+  assert.equal(opensNewDeskForDraft("project", "/paper", "/paper"), false);
+  assert.equal(opensNewDeskForDraft("project", "/paper", "/interviews"), true);
+  assert.equal(opensNewDeskForDraft("family", "/paper", "/paper"), true);
+  assert.equal(opensNewDeskForDraft("always", "/paper", "/paper"), true);
+  assert.equal(opensNewDeskForDraft("never", "/paper", "/interviews"), false);
 });
 
 test("family, always and never; a draft and Cmd+click", () => {

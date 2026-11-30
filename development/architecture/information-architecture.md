@@ -272,9 +272,10 @@ surfaces remain designation-gated and absent for everyone else.
     projects (default; standalone conversations are one place), across
     families, every conversation, or never — and then goes to the workspace
     already holding that place, else a new one. Cmd/Ctrl+click and the row
-    menu's Open on a new desk always open one. New conversations follow
-    the same desk setting using the selected project. An already open
-    draft desk is reused across these entry points. Nothing restricts which
+    menu's Open on a new desk always open one. When starting a conversation
+    from an occupied desk, the same setting decides whether to open a new
+    desk for the draft, leaving the current conversation in its desk.
+    Nothing restricts which
     conversation a workspace holds. Desks show in the list, as a card on
     the composer's deck, or both — never neither; right-click on either
     chooses (`components/shell/Desks.tsx`, kept per device). The list's block

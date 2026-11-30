@@ -25,7 +25,7 @@ import { t } from "@/i18n";
 import { notifyBackground } from "@/lib/notify";
 import { discardDraft, NEW_DRAFT, updateDraft } from "@/lib/draft";
 import { familyKeyOf } from "@/lib/sessionList";
-import { chooseSlot, EMPTY_CENTER, type CenterState, type Place, type Slot } from "@/lib/workspaces";
+import { chooseSlot, EMPTY_CENTER, opensNewDeskForDraft, type CenterState, type Place, type Slot } from "@/lib/workspaces";
 import type { OpenFile } from "@/lib/viewTarget";
 
 /**
@@ -311,20 +311,22 @@ export function MainViewProvider({ children }: { children: ReactNode }) {
   }, [center, conv, liveSessionId]);
 
   const startNewSession = useCallback((projectDir = conv.workspacePrimaryDir ?? null) => {
-    const choice = chooseSlot(slots, activeSlot, liveSessionId, { project: projectDir ?? "" }, placeOf, app.autoWorkspace, false);
+    const openDesk = liveSessionId !== null && opensNewDeskForDraft(
+      app.autoWorkspace,
+      placeOf(liveSessionId)?.project ?? conv.workspacePrimaryDir ?? "",
+      projectDir ?? "",
+    );
     if (!conv.startNew()) return;
     conv.setDraftWorkspace(projectDir);
     setCenter(EMPTY_CENTER);
-    if (choice.kind === "here") return;
+    if (!openDesk) return;
 
     leaveSlot();
-    const slot = choice.kind === "switch"
-      ? slots.find((item) => item.id === choice.id)!
-      : { id: nextSlot.current++, sessionId: null, pane: null };
-    if (choice.kind === "new") setSlots((current) => [...current, slot]);
-    shell.restorePane(slot.pane);
+    const slot: Slot = { id: nextSlot.current++, sessionId: null, pane: null };
+    setSlots((current) => [...current, slot]);
+    shell.restorePane(null);
     setActiveSlot(slot.id);
-  }, [conv, slots, activeSlot, liveSessionId, placeOf, app.autoWorkspace, leaveSlot, shell.restorePane]);
+  }, [conv, liveSessionId, placeOf, app.autoWorkspace, leaveSlot, shell.restorePane]);
 
   const compactCurrentSession = useCallback(() => {
     if (!sessionId || conv.isRunning) return;
