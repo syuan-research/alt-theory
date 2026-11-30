@@ -420,7 +420,24 @@ export function createSecurityExtension(
 
       const input = event.input as Record<string, unknown>;
       const path = typeof input.path === "string" ? input.path : undefined;
-      const isWrite = event.toolName === "edit" || event.toolName === "write";
+      const createsFile = event.toolName === "write" || event.toolName === "imagegen";
+      const isWrite = event.toolName === "edit" || createsFile;
+      const reviewRead = (path: string) => {
+        const resolved = toolPath(sessionCwd, path);
+        // A symlinked read reaches the same physical target as a write.
+        const check = verdict(resolved, "read", { readable: getReadableRoots() });
+        if (check.outcome === "sensitive") {
+          return blocked("sensitive_path", `Access to credential path denied: ${check.sensitiveRoot}`);
+        }
+        if (check.outcome === "outside") {
+          return reviewOne(
+            "read_outside_workspace",
+            `read:${canonicalPathKey(dirname(resolved))}`,
+            `Read outside your workspace: ${summarize(path)}`
+          );
+        }
+        return undefined;
+      };
       // Only the writable roots that live inside the data folder (this
       // conversation's workspace) are exempt: a project root that happens
       // to contain the data folder does not open it up.
@@ -564,6 +581,13 @@ export function createSecurityExtension(
       }
 
       const full = isFullAccess?.() === true;
+      if (!full && event.toolName === "imagegen" && Array.isArray(input.referenced_image_paths)) {
+        for (const path of input.referenced_image_paths) {
+          if (typeof path !== "string") continue;
+          const outcome = await reviewRead(path);
+          if (outcome) return outcome;
+        }
+      }
       if (isWrite) {
         if (!path) return undefined;
         const resolved = toolPath(sessionCwd, path);
@@ -594,7 +618,7 @@ export function createSecurityExtension(
         if (isSettingsFile(resolved)) {
           const outcome = await review("app_settings", [settingsNeed], `${verb} Alt Theory settings: ${summarize(resolved)}`);
           if (outcome) return outcome;
-          if (event.toolName === "write") allowWriteOnce?.(canonicalPathKey(resolved));
+          if (createsFile) allowWriteOnce?.(canonicalPathKey(resolved));
           return undefined;
         }
         if (isReadOnly?.()) {
@@ -604,7 +628,7 @@ export function createSecurityExtension(
           const outcome = await reviewOne("read_only_write", null, `${verb} file: ${summarize(target)}`);
           if (outcome) return outcome;
           // Only write is guarded by roots; an approved edit needs no pass.
-          if (check.outcome === "outside" && event.toolName === "write") {
+          if (check.outcome === "outside" && createsFile) {
             allowWriteOnce?.(target);
           }
           return undefined;
@@ -614,7 +638,7 @@ export function createSecurityExtension(
           const target = canonicalPathKey(resolved);
           const outcome = await reviewOne("path_boundary", null, `${verb} file: ${summarize(target)}`);
           if (outcome) return outcome;
-          if (event.toolName === "write") allowWriteOnce?.(target);
+          if (createsFile) allowWriteOnce?.(target);
           return undefined;
         }
         if (check.outcome === "outside") {
@@ -622,7 +646,7 @@ export function createSecurityExtension(
           const outcome = await review("path_boundary", [outsideWrite(resolved)], `${verb} file: ${summarize(resolved)}`);
           if (outcome) return outcome;
           const still = verdict(resolved, "write", { writable: getWritableRoots() }).outcome === "outside";
-          if (still && event.toolName === "write") allowWriteOnce?.(canonicalPathKey(resolved));
+          if (still && createsFile) allowWriteOnce?.(canonicalPathKey(resolved));
           return undefined;
         }
         // Guardrail ③: a database file is looked at even inside the roots.
@@ -635,30 +659,7 @@ export function createSecurityExtension(
       if (full) return undefined;
 
       if (["read", "grep", "find", "ls", "convert_document"].includes(event.toolName)) {
-        if (!path) return undefined;
-        const resolved = toolPath(sessionCwd, path);
-        // Reads reaching outside the readable roots escalate to approval
-        // (OpenCode external_directory convention). Reading is not itself the
-        // security boundary — that is write, spec §5.3 — but reaching outside
-        // the workspace is worth a prompt. The verdict's realpath policy makes
-        // a symlinked read reach count as outside, the same as a write.
-        const check = verdict(resolved, "read", {
-          readable: getReadableRoots(),
-        });
-        if (check.outcome === "sensitive") {
-          return blocked(
-            "sensitive_path",
-            `Access to credential path denied: ${check.sensitiveRoot}`
-          );
-        }
-        if (check.outcome === "outside") {
-          return reviewOne(
-            "read_outside_workspace",
-            `read:${canonicalPathKey(dirname(resolved))}`,
-            `Read outside your workspace: ${summarize(path)}`
-          );
-        }
-        return undefined;
+        return path ? reviewRead(path) : undefined;
       }
 
       // Custom tools: SSRF check on URL-shaped inputs.

@@ -147,7 +147,8 @@ async function runLogin(agentDir: string, job: ProviderAuthJob): Promise<void> {
 
 export function startProviderAuth(
   agentDir: string,
-  provider: ProviderAuthId
+  provider: ProviderAuthId,
+  onConnected?: () => void,
 ): ProviderAuthFlowView {
   const previousId = currentByProvider.get(provider);
   if (previousId) {
@@ -167,7 +168,9 @@ export function startProviderAuth(
   };
   jobs.set(job.view.flowId, job);
   currentByProvider.set(provider, job.view.flowId);
-  void runLogin(agentDir, job);
+  void runLogin(agentDir, job).then(() => {
+    if (job.view.status === "connected") onConnected?.();
+  });
   return snapshot(job);
 }
 

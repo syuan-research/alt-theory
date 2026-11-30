@@ -31,6 +31,7 @@ import { tmpdir } from "os";
 import { mkdir, writeFile } from "fs/promises";
 import { dirname, join, resolve, sep } from "path";
 import { createApprover } from "./approval-ask.js";
+import { CODEX_IMAGE_TOOL, createCodexImageTool, hasCodexImageLogin } from "./codex-image.js";
 import {
   createSecurityExtension,
   type SecurityAuditEntry,
@@ -375,6 +376,18 @@ export async function createAltTheorySession(config: AltTheoryConfig) {
     originalManifest: null,
     initialWarnings: [],
   });
+}
+
+export function setCodexImageToolAvailable(
+  session: Pick<Awaited<ReturnType<typeof createAgentSession>>["session"], "getActiveToolNames" | "getAllTools" | "setActiveToolsByName">,
+  connected: boolean,
+): void {
+  if (!session.getAllTools().some(tool => tool.name === CODEX_IMAGE_TOOL)) return;
+  const active = session.getActiveToolNames();
+  if (active.includes(CODEX_IMAGE_TOOL) === connected) return;
+  session.setActiveToolsByName(connected
+    ? [...active, CODEX_IMAGE_TOOL]
+    : active.filter(name => name !== CODEX_IMAGE_TOOL));
 }
 
 export async function openAltTheorySession(
@@ -803,19 +816,24 @@ async function createAltTheorySessionWithManager(
   // applied below via setActiveToolsByName. The guarded write tool is always
   // registered so it shadows Pi's builtin write in every mode.
   await Promise.all(altWritableRoots.map((root) => mkdir(root, { recursive: true })));
+  const guardedWrites = createGuardedWriteOperations(
+    writableRootsForMode, isFullAccessEffective, onceWritablePaths,
+  );
+  const imageAuthPath = config.authPath && resolve(config.authPath);
+  const imageTool = imageAuthPath ? createCodexImageTool(imageAuthPath, async (path, bytes) => {
+    await guardedWrites.mkdir(dirname(path));
+    await guardedWrites.writeImage(path, bytes);
+  }) : undefined;
   sessionOpts.customTools = [
     createWriteToolDefinition(cwd, {
-      operations: createGuardedWriteOperations(
-        writableRootsForMode,
-        isFullAccessEffective,
-        onceWritablePaths,
-      ),
+      operations: guardedWrites,
     }),
     // Web-access tools ship DISABLED: registered here so the plumbing and
     // security-extension SSRF coverage exist, but absent from every mode's
     // active set (activeToolsForMode). Enablement is a post-1.3 decision.
     ...createWebAccessToolDefinitions(),
     ...(config.extraTools ?? []),
+    ...(imageTool ? [imageTool] : []),
   ];
 
   // Extra tools (agent team) are shared application infrastructure.
@@ -823,6 +841,7 @@ async function createAltTheorySessionWithManager(
   const activeTools = () => [
     ...activeToolsForMode(isReadOnly()),
     ...extraToolNames,
+    ...(imageAuthPath && hasCodexImageLogin(imageAuthPath) ? [CODEX_IMAGE_TOOL] : []),
   ];
 
   const { session } = await createAgentSession(sessionOpts);
@@ -1092,7 +1111,7 @@ function createGuardedWriteOperations(
   getWritableRoots: () => Root[],
   skipBoundaryCheck?: () => boolean,
   oncePaths?: Set<string>,
-): WriteOperations {
+): WriteOperations & { writeImage(path: string, content: Buffer): Promise<void> } {
   const roots = () => getWritableRoots();
   // A read-only "Allow once" names one physical file (canonicalPathKey, so
   // a symlinked parent cannot redirect it): the file write must be exactly
@@ -1119,6 +1138,11 @@ function createGuardedWriteOperations(
       await assertWritable(path, false);
       oncePaths?.delete(canonicalPathKey(path));
       await writeFile(path, content, "utf-8");
+    },
+    async writeImage(path, content): Promise<void> {
+      await assertWritable(path, false);
+      oncePaths?.delete(canonicalPathKey(path));
+      await writeFile(path, content, { flag: "wx" });
     },
   };
 }

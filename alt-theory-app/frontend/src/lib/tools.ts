@@ -85,7 +85,7 @@ export function toolLabel(
       pending: named ? t("Listing did not complete for {name}", { name: named }) : t("Listing did not complete"),
     });
   }
-  if (name === "write") {
+  if (name === "write" || name === "imagegen") {
     return lines({
       running: named ? t("Writing {name}…", { name: named }) : t("Writing notes…"),
       finished: named ? t("Wrote {name}", { name: named }) : t("Wrote notes"),

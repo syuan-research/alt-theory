@@ -32,6 +32,7 @@ import {
   KB_DISABLED_DOMAIN,
   openAltTheorySession,
   readConversationApprovals,
+  setCodexImageToolAvailable,
   toAltMode,
   type AssemblyManifest,
   type AltMode,
@@ -564,6 +565,12 @@ function isUserQueueText(text: string): boolean {
 
 export class SessionService implements AgentTeamBridge, HistoryBridge {
   private readonly sessions = new Map<string, ManagedSession>();
+
+  setCodexImageLogin(connected: boolean): void {
+    for (const { session } of this.sessions.values()) {
+      setCodexImageToolAvailable(session, connected);
+    }
+  }
   /**
    * Subscribers per logical conversation id, not per managed instance: an
    * instance swap (asset switch, deferred switch at settle, folder re-point)

@@ -22,6 +22,11 @@ reach other paths.
 
 ## Workspace ownership and selection
 
+The `imagegen` tool uses the signed-in ChatGPT (Codex) account. The agent names
+the PNG destination using the existing workspace conventions. Reference paths
+follow the read policy and the destination follows the write policy. The tool
+writes one file at the requested path and refuses to replace an existing file.
+
 A session persists at most one main folder. That folder is Pi's
 session `cwd`; when none is selected, the session uses its data-directory
 `workspace/`. A user-selected main folder stays in place rather than being

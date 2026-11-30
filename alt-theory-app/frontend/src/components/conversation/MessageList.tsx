@@ -1144,7 +1144,7 @@ function StaleWorkspaceNotice({ warning }: { warning: string }) {
 }
 
 function toolFilePath(toolName: string | null | undefined, path: string | null | undefined) {
-  return toolName && ["read", "edit", "write"].includes(toolName) ? path ?? undefined : undefined;
+  return toolName && ["read", "edit", "write", "imagegen"].includes(toolName) ? path ?? undefined : undefined;
 }
 
 type ToolInput = {

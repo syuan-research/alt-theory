@@ -67,6 +67,7 @@
     "files": [
       "electron/**",
       "alt-theory-app/web-server/public-v6/**",
+      "alt-theory-app/core/codex-image.LICENSE",
       "dist-bundle/**",
       "package.json",
       "node_modules/**",

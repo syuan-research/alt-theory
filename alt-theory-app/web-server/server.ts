@@ -874,9 +874,10 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
       res.status(400).json({ error: "Unsupported OAuth provider" });
       return;
     }
-    res
-      .status(202)
-      .json(startProviderAuth(agentConfigDir(), req.params.provider));
+    const onConnected = req.params.provider === "openai-codex"
+      ? () => sessionService.setCodexImageLogin(true)
+      : undefined;
+    res.status(202).json(startProviderAuth(agentConfigDir(), req.params.provider, onConnected));
   });
   app.post("/api/config/auth/providers/:provider/logout", async (req, res) => {
     if (!isProviderAuthId(req.params.provider)) {
@@ -885,6 +886,7 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
     }
     try {
       await logoutProviderAuth(agentConfigDir(), req.params.provider);
+      if (req.params.provider === "openai-codex") sessionService.setCodexImageLogin(false);
       res.json({ ok: true });
     } catch (error) {
       res.status(500).json({
