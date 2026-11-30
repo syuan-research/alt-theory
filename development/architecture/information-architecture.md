@@ -295,6 +295,10 @@ surfaces remain designation-gated and absent for everyone else.
   - The highlighted row is the conversation the user opened or created, and
     nothing else: a fresh app launch or a new-conversation draft highlights
     no row (Owner 2026-09-24); a list refresh never picks one.
+  - The top project picker sets the destination for the adjacent New
+    conversation button. An open conversation keeps its current project and
+    the picker header continues to show that project. The menu checkmark
+    and the New button's tooltip show the selected destination.
   - The Projects header owns project-only collapse all, expand all, add, and
     sorting. Conversation files and Search sit in the new-conversation row's
     control group, left of the new-conversation button (Owner 2026-11-27:

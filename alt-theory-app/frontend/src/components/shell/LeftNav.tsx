@@ -510,6 +510,8 @@ const SECTION_ORDER_KEY = "alt-history-projects-first";
 function UserNav({ onImport }: { onImport: () => void }) {
   const app = useApp();
   const conv = useConversationContext();
+  const [projectForNew, setProjectForNew] = useState<{ sessionId: string; dir: string | null } | null>(null);
+  const nextProject = projectForNew?.sessionId === conv.sessionId ? projectForNew.dir : conv.workspacePrimaryDir ?? null;
   const main = useMainView();
   const shell = useShell();
   const [historyHovered, setHistoryHovered] = useState(false);
@@ -768,38 +770,14 @@ function UserNav({ onImport }: { onImport: () => void }) {
   };
 
   const startConversationIn = (dir: string | null) => {
+    setProjectForNew(null);
     shell.openApp();
     main.startNewSession(dir);
   };
 
-  // Header folder selector. With a conversation open this must MOVE that
-  // conversation (server re-point: permissions + file tree rebuild in the new
-  // folder) — a draft-only change would leave the UI claiming a workspace the
-  // session never got. Without a session it stays the draft picker for the
-  // next conversation.
-  const chooseFolder = (dir: string | null) => {
-    if (!conv.sessionId) {
-      conv.setDraftWorkspace(dir);
-      return;
-    }
-    if ((dir ?? "") === (conv.workspacePrimaryDir ?? "")) return;
-    const label = dir ? folderLabel(dir) : t("Standalone conversations");
-    app.requestConfirm({
-      message: t("Move this conversation to work in \"{label}\"?", { label }),
-      details: [
-        t("Its whole family moves with it — branches and attached conversations always share one main folder."),
-        t("Alt will ask for permissions again in the new folder."),
-        t("Files already on disk are not moved."),
-      ],
-      confirmLabel: t("Move"),
-      onConfirm: () => {
-        void app
-          .repointSession(conv.sessionId as string, dir)
-          .catch((error) =>
-            window.alert(error instanceof Error ? error.message : String(error)),
-          );
-      },
-    });
+  const chooseProjectForNew = (dir: string | null) => {
+    if (conv.sessionId) setProjectForNew({ sessionId: conv.sessionId, dir });
+    else conv.setDraftWorkspace(dir);
   };
 
   const addFolder = async () => {
@@ -983,12 +961,12 @@ function UserNav({ onImport }: { onImport: () => void }) {
                 <button
                   onClick={(e) => {
                     e.currentTarget.closest("details")?.removeAttribute("open");
-                    chooseFolder(null);
+                    chooseProjectForNew(null);
                   }}
                 >
                   <i className="ph ph-note" />
                   {t("Standalone conversations")}
-                  {!conv.workspacePrimaryDir ? (
+                  {!nextProject ? (
                     <i className="ph ph-check check" />
                   ) : null}
                 </button>
@@ -1000,12 +978,12 @@ function UserNav({ onImport }: { onImport: () => void }) {
                       e.currentTarget
                         .closest("details")
                         ?.removeAttribute("open");
-                      chooseFolder(dir);
+                      chooseProjectForNew(dir);
                     }}
                   >
                     <i className="ph ph-stack" />
                     {folderLabel(dir)}
-                    {conv.workspacePrimaryDir === dir ? (
+                    {nextProject === dir ? (
                       <i className="ph ph-check check" />
                     ) : null}
                   </button>
@@ -1036,11 +1014,9 @@ function UserNav({ onImport }: { onImport: () => void }) {
             </button>
             <button
               className="btn-new split-plus"
-              data-tip={t("New conversation")}
+              data-tip={t("New conversation in {project}", { project: nextProject ? folderLabel(nextProject) : t("Standalone conversations") })}
               aria-label={t("New conversation")}
-              onClick={() =>
-                startConversationIn(conv.workspacePrimaryDir || null)
-              }
+              onClick={() => startConversationIn(nextProject)}
             >
               <i className="ph ph-note-pencil" />
             </button>

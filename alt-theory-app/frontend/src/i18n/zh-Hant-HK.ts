@@ -1112,6 +1112,7 @@ const catalog: Record<string, string> = {
   "Unpin": "取消置頂",
   "Open on a new desk": "在新工作位開啟",
   "Close desk": "關閉工作位",
+  "New conversation in {project}": "新增對話 · {project}",
   "New desk": "新工作位",
   "Cmd/Ctrl+click always opens one.": "⌘/Ctrl+點擊總是新開一個。",
   "Across projects": "跨項目時",
