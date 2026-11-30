@@ -768,9 +768,8 @@ function UserNav({ onImport }: { onImport: () => void }) {
   };
 
   const startConversationIn = (dir: string | null) => {
-    conv.setDraftWorkspace(dir);
     shell.openApp();
-    main.startNewSession();
+    main.startNewSession(dir);
   };
 
   // Header folder selector. With a conversation open this must MOVE that

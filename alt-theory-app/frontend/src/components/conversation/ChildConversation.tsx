@@ -24,6 +24,8 @@ import { QueuedCards } from "@/components/conversation/QueuedCards";
 import { hasRunNotes, NoticeLine, RunStatusSlot } from "@/components/conversation/RunNotes";
 import { SlashPalette, SkillDraftChip, useSlashCommands, useSlashPalette } from "@/components/conversation/SlashPalette";
 import { KB_OFF_VALUE } from "@/lib/constants";
+import { promptWithSessionReferences } from "@/lib/sessionDrag";
+import { ConversationReferences } from "./ConversationReferences";
 import { useComposerAttachments } from "./useComposerAttachments";
 
 /**
@@ -148,7 +150,8 @@ function ChildPane({ sessionId }: { sessionId: string }) {
 
   // Same rule as the main composer: with nothing to send after a stopped or
   // failed turn, the send button (and Enter) continues that turn.
-  const canContinue = conversation.sessionReady && !running && !(draft.trim() || conversation.stagedWorkspacePaths.length) && Boolean(conversation.recovery?.canContinue);
+  const canSend = conversation.sessionReady && Boolean(draft.trim() || conversation.stagedWorkspacePaths.length || conversation.stagedSessions.length);
+  const canContinue = conversation.sessionReady && !running && !canSend && Boolean(conversation.recovery?.canContinue);
   const send = () => {
     // Nothing goes out before this conversation is open (or re-opened after
     // a reconnect): the socket would be on its draft and create a new one.
@@ -159,11 +162,12 @@ function ChildPane({ sessionId }: { sessionId: string }) {
     }
     if (palette.runImmediate()) return;
     const text = palette.prompt.trim();
+    const body = promptWithSessionReferences(text, conversation.stagedSessions);
     // Files handed back to this draft (Stop) go out with the text.
     const attachments = [...conversation.stagedWorkspacePaths];
     // While a turn runs the text joins Pi's steer queue (card 11): delivered
     // at the next API call, a bubble when Pi hands it to the model.
-    if ((text || attachments.length) && conversation.prompt(text, attachments)) {
+    if ((body || attachments.length) && conversation.prompt(body, attachments, text)) {
       conversation.clearDraft(attachments);
     }
   };
@@ -236,6 +240,7 @@ function ChildPane({ sessionId }: { sessionId: string }) {
         </div>
       ) : null}
       <SkillDraftChip palette={palette} />
+      <ConversationReferences />
       {conversation.stagedWorkspacePaths.length > 0 ? (
         <div className="staged-attachments" aria-label={t("Attached files")}>
           {conversation.stagedWorkspacePaths.map((path) => (
@@ -395,7 +400,7 @@ function ChildPane({ sessionId }: { sessionId: string }) {
           ) : (
             <button
               className="send"
-              disabled={!(draft.trim() || conversation.stagedWorkspacePaths.length) || !conversation.sessionReady}
+              disabled={!canSend}
               onClick={send}
               data-tip={running ? runPhaseLabels().queued : t("Send")}
             >

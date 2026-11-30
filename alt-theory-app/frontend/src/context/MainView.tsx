@@ -57,7 +57,7 @@ export interface MainViewValue {
   backFromCenter: () => void;
   switchWorkspace: (id: number) => void;
   closeWorkspace: (id: number) => void;
-  startNewSession: () => void;
+  startNewSession: (projectDir?: string | null) => void;
   compactCurrentSession: () => void;
   forkCurrentSession: (purpose: "fork" | "side" | "ab-arm", seedPrompt?: string) => void;
   askAboutAlt: () => void;
@@ -310,10 +310,21 @@ export function MainViewProvider({ children }: { children: ReactNode }) {
     if (back && back.to === liveSessionId) conv.open(back.from);
   }, [center, conv, liveSessionId]);
 
-  const startNewSession = useCallback(() => {
+  const startNewSession = useCallback((projectDir = conv.workspacePrimaryDir ?? null) => {
+    const choice = chooseSlot(slots, activeSlot, liveSessionId, { project: projectDir ?? "" }, placeOf, app.autoWorkspace, false);
+    if (!conv.startNew()) return;
+    conv.setDraftWorkspace(projectDir);
     setCenter(EMPTY_CENTER);
-    conv.startNew();
-  }, [conv]);
+    if (choice.kind === "here") return;
+
+    leaveSlot();
+    const slot = choice.kind === "switch"
+      ? slots.find((item) => item.id === choice.id)!
+      : { id: nextSlot.current++, sessionId: null, pane: null };
+    if (choice.kind === "new") setSlots((current) => [...current, slot]);
+    shell.restorePane(slot.pane);
+    setActiveSlot(slot.id);
+  }, [conv, slots, activeSlot, liveSessionId, placeOf, app.autoWorkspace, leaveSlot, shell.restorePane]);
 
   const compactCurrentSession = useCallback(() => {
     if (!sessionId || conv.isRunning) return;

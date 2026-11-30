@@ -50,23 +50,29 @@ export function chooseSlot(
   slots: Slot[],
   activeId: number,
   activeSessionId: string | null,
-  target: string,
+  target: string | { project: string },
   placeOf: (sessionId: string) => Place | null,
   mode: AutoWorkspace,
   forceNew: boolean,
 ): SlotChoice {
   const others = slots.filter((slot) => slot.id !== activeId);
-  if (forceNew) {
+  if (typeof target === "string" && forceNew) {
     const showing = others.find((slot) => slot.sessionId === target);
     return showing ? { kind: "switch", id: showing.id } : { kind: "new" };
   }
   if (mode === "never" || activeSessionId === null || target === activeSessionId) return { kind: "here" };
+  if (typeof target !== "string") {
+    // All workspaces use the same unsent draft, so bring its desk forward if it is already open.
+    const draftDesk = others.find((slot) => slot.sessionId === null);
+    if (draftDesk) return { kind: "switch", id: draftDesk.id };
+    if (mode !== "project") return { kind: "new" };
+  }
   if (mode === "always") {
     const showing = others.find((slot) => slot.sessionId === target);
     return showing ? { kind: "switch", id: showing.id } : { kind: "new" };
   }
   const here = placeOf(activeSessionId);
-  const there = placeOf(target);
+  const there = typeof target === "string" ? placeOf(target) : { project: target.project, family: "" };
   if (!here || !there || here[mode] === there[mode]) return { kind: "here" };
   const holder = others.find((slot) => slot.sessionId !== null && placeOf(slot.sessionId)?.[mode] === there[mode]);
   return holder ? { kind: "switch", id: holder.id } : { kind: "new" };

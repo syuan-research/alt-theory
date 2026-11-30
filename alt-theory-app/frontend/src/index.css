@@ -732,7 +732,7 @@
   .history-section-grab .grab-indicator::before { width: 18px; }
   .history-section-grab .grab-indicator:hover::before, .history-section-grab:focus-visible .grab-indicator::before { width: 24px; }
   :is(.section-reorder-target, .drop-target) { position: relative; }
-  :is(.section-reorder-target, .drop-target)::after { content: ""; position: absolute; inset: 0; z-index: 3; border: 1px solid var(--blue-500); border-radius: var(--r-sm); pointer-events: none; }
+  :is(.section-reorder-target, .drop-target, .composer.file-drag-over)::after { content: ""; position: absolute; inset: 0; z-index: 3; border: 1px solid var(--blue-500); border-radius: var(--r-sm); pointer-events: none; }
   .history-reorder-tip { position: fixed; z-index: 80; pointer-events: none; white-space: nowrap; padding: var(--space-hair) var(--space-tight); border-radius: var(--r-sm); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-popup); font-size: var(--fs-secondary); }
   .sessions :is(.history-section .workspace-list-title > :is(.lbl, .section-icon), .history-projects-head :is(.lbl, .section-icon), .history-section .sess .s-title) { transition: color 0.2s ease; }
   .sessions.history-dimmed:not(:has(:focus-visible, details[open])) :is(.history-section .workspace-list-title > :is(.lbl, .section-icon), .history-projects-head :is(.lbl, .section-icon), .history-section .sess .s-title) { color: var(--text-3); }
@@ -1385,7 +1385,7 @@
   .slash-item .desc { font-size: var(--fs-secondary); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   .composer { background: var(--surface); border: none; border-radius: var(--r-lg); padding: var(--space-control) var(--space-control) var(--space-hair); box-shadow: var(--shadow-rest); }
-  .composer.file-drag-over { outline: 1.5px dashed var(--color-warning); outline-offset: -2px; }
+  .composer.file-drag-over::after { border-radius: inherit; }
   /* The hit area stays in the composer's non-editable top padding. */
   .composer { position: relative; }
   .composer-grab { position: absolute; inset: 0 8px auto; height: 10px; display: flex; justify-content: flex-end; cursor: grab; touch-action: none; border-radius: var(--r-sm); }

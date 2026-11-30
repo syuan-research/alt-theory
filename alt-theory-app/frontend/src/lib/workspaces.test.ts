@@ -22,6 +22,14 @@ test("project mode: same project stays here, another project opens or reuses its
   assert.deepEqual(chooseSlot(one, 1, "a1", "s1", placeOf, "project", false), { kind: "new" });
 });
 
+test("a new conversation goes to the selected project's desk", () => {
+  const paper = { project: "/paper" };
+  const interviews = { project: "/interviews" };
+  assert.deepEqual(chooseSlot(one, 1, "a1", paper, placeOf, "project", false), { kind: "here" });
+  assert.deepEqual(chooseSlot(one, 1, "a1", interviews, placeOf, "project", false), { kind: "new" });
+  assert.deepEqual(chooseSlot(two, 1, "a1", interviews, placeOf, "project", false), { kind: "switch", id: 2 });
+});
+
 test("family, always and never; a draft and Cmd+click", () => {
   assert.deepEqual(chooseSlot(one, 1, "a1", "a1br", placeOf, "family", false), { kind: "here" });
   assert.deepEqual(chooseSlot(one, 1, "a1", "a2", placeOf, "family", false), { kind: "new" });

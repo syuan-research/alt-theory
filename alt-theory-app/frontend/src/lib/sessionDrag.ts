@@ -1,4 +1,10 @@
 import type { DragEvent } from "react";
+import { t } from "@/i18n";
+
+export function promptWithSessionReferences(text: string, sessions: string[]): string {
+  const references = sessions.map((id) => t("Session ID: {id}", { id })).join("\n");
+  return [text, references].filter(Boolean).join("\n\n");
+}
 
 /** A dragged conversation carries its session ID under this type. */
 export const SESSION_MIME = "text/alt-theory-session";

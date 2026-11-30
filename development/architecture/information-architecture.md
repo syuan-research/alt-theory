@@ -272,7 +272,9 @@ surfaces remain designation-gated and absent for everyone else.
     projects (default; standalone conversations are one place), across
     families, every conversation, or never — and then goes to the workspace
     already holding that place, else a new one. Cmd/Ctrl+click and the row
-    menu's Open on a new desk always open one. Nothing restricts which
+    menu's Open on a new desk always open one. New conversations follow
+    the same desk setting using the selected project. An already open
+    draft desk is reused across these entry points. Nothing restricts which
     conversation a workspace holds. Desks show in the list, as a card on
     the composer's deck, or both — never neither; right-click on either
     chooses (`components/shell/Desks.tsx`, kept per device). The list's block
@@ -402,7 +404,7 @@ surfaces remain designation-gated and absent for everyone else.
     Deleting conversations drops their targets from the view (it shows the
     rail's list), from each rail's memory and from the way back.
   - A Related conversation uses the same history, live thinking/tool rendering,
-    approvals, skills, and slash commands as the center. Role stays above the
+    approvals, skills, slash commands, and conversation-reference chips as the center. Role stays above the
     composer; model and permission sit in its bottom toolbar. Both panes share
     edit/compare and retry actions. Comparisons created from either pane open in
     the right pane. Show in the center changes the display position without
