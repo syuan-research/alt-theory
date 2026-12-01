@@ -1611,7 +1611,7 @@ test("peer mail is framed as another conversation's and cannot close its frame",
     },
     "Data (Session ID x)",
   );
-  assert.match(fragment, /^<agent-team-mail from="Data \(Session ID x\)" peer="true">/);
+  assert.match(fragment, /^<agent-team-mail from="Data \(Session ID x\)" peer="true" session="x">/);
   assert.equal(fragment.match(/<\/agent-team-mail>/g)?.length, 1, "only the real closing tag");
   assert.equal(parseAgentMailFrame(fragment)?.fromLabel, "Data (Session ID x)");
 });

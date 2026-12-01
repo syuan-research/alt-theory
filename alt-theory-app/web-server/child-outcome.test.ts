@@ -57,6 +57,7 @@ test("the cause travels in the mail envelope and round-trips through the context
     event: "interrupted",
     cause: "user_abort",
     peer: false,
+    fromSessionId: "child",
     body: "The user stopped this subagent.",
   });
   assert.equal(
