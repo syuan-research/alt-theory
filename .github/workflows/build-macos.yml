@@ -1,0 +1,126 @@
+name: Build macOS
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag, for example v2.0.0"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Validate release tag and runner
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$(uname -m)" == arm64 ]]
+
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Build the tagged source
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          [[ "$(node -p "require('./package.json').version")" == "${RELEASE_TAG#v}" ]]
+          npx pnpm@10.34.5 install --frozen-lockfile
+          npm --prefix alt-theory-app/frontend ci
+          npm run build:electron
+
+      - name: Archive and verify the Mac bundle
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          version="${RELEASE_TAG#v}"
+          output="$RUNNER_TEMP/alt-theory-release"
+          stage="$RUNNER_TEMP/stage/AltTheory"
+          extracted="$RUNNER_TEMP/extracted"
+          mkdir -p "$stage" "$output" "$extracted"
+          ditto dist/mac-arm64/AltTheory.app "$stage/AltTheory.app"
+          cp scripts/release/Fix-Open.command "$stage/"
+          cp scripts/release/README-How-to-Install-安装指南-macOS.md "$stage/"
+          chmod +x "$stage/Fix-Open.command"
+          archive="$output/AltTheory-$version-mac.zip"
+          ditto -c -k --sequesterRsrc --keepParent "$stage" "$archive"
+          ditto -x -k "$archive" "$extracted"
+
+          app="$extracted/AltTheory/AltTheory.app"
+          plist="$app/Contents/Info.plist"
+          resources="$app/Contents/Resources"
+          [[ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$plist")" == "$version" ]]
+          executable="$app/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$plist")"
+          [[ "$(lipo -archs "$executable")" == arm64 ]]
+          test -x "$extracted/AltTheory/Fix-Open.command"
+          test -f "$extracted/AltTheory/README-How-to-Install-安装指南-macOS.md"
+          test -f "$resources/agent-assets/ALTTHEORY.md"
+          test -f "$resources/docs/zh-Hans/major-updates.md"
+          node - "$resources/app.asar" <<'NODE'
+          const assert = require("node:assert/strict");
+          const entries = require("@electron/asar").listPackage(process.argv[2]);
+          for (const path of [
+            "/electron/main.cjs",
+            "/dist-bundle/alt-theory-app/web-server/server.js",
+            "/alt-theory-app/web-server/public-v6/index.html",
+            "/package.json",
+            "/node_modules",
+          ]) assert(entries.includes(path), `Missing ${path}`);
+          assert(!entries.some(path => path.includes("/@mistralai/") ||
+            /\/node_modules\/@earendil-works\/[^/]+\/node_modules\/@earendil-works\//.test(path)));
+          NODE
+
+          {
+            echo "Alt Theory $version (macOS Apple Silicon)"
+            echo "Commit: $(git rev-parse HEAD)"
+            echo "Archive: $(basename "$archive")"
+            echo "Bytes: $(stat -f %z "$archive")"
+            echo "Entries: $(zipinfo -1 "$archive" | wc -l | tr -d ' ')"
+            echo "SHA-256: $(shasum -a 256 "$archive" | cut -d ' ' -f 1)"
+            echo "Executable version: $version"
+            echo "Built: $(date -u +%F)"
+          } | tee "$output/BUILD-INFO-mac.txt"
+
+          export ALT_THEORY_DATA_DIR="$RUNNER_TEMP/smoke-data"
+          export PI_CODING_AGENT_DIR="$RUNNER_TEMP/smoke-agent"
+          export ALT_THEORY_PORT=43117
+          log="$RUNNER_TEMP/alt-theory-smoke.log"
+          "$executable" --remote-debugging-port=43118 > "$log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; cat "$log"' EXIT
+          for attempt in {1..30}; do
+            kill -0 "$pid"
+            if curl -fsS "http://127.0.0.1:$ALT_THEORY_PORT/" -o "$RUNNER_TEMP/smoke-index.html" 2>/dev/null &&
+              grep -q 'id="root"' "$RUNNER_TEMP/smoke-index.html" &&
+              curl -fsS http://127.0.0.1:43118/json/list 2>/dev/null |
+                jq -e --arg origin "http://127.0.0.1:$ALT_THEORY_PORT/" 'any(.[]; .type == "page" and .url == $origin)' >/dev/null; then
+              echo "The extracted Mac bundle started and opened the Electron window."
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "The extracted Mac bundle did not open in time." >&2
+          exit 1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AltTheory-${{ inputs.tag }}-mac
+          path: ${{ runner.temp }}/alt-theory-release/*
+          compression-level: 0
+          if-no-files-found: error
