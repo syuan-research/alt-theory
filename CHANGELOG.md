@@ -5,6 +5,63 @@
 
 ---
 
+## v2.0.0 — 2026-12-02
+
+2.0.0 Beta is the first major release on the way to Alt Theory V2.
+
+### Alt Theory V2: Compounding experience and an ADHD-friendly interface
+
+Shuai’s years of using Obsidian and Zotero inspired the first theme. Both help us build on what we have already read and thought through.
+
+An agent might suggest several statistical methods or introduce specialized concepts. We can try the analysis, but we still need to understand the method before deciding whether to use it. We may ask follow-up questions in a main or side conversation or make an HTML page with illustrations. Later, when we make the final decision or use the same method in a new project, how do we find that explanation again?
+
+Early in a project, we often discuss the options before writing an outline or a first draft. When a new agent takes over the draft, it may guess why we wrote it that way and bring back ideas we already ruled out. How can it read the reasoning that led to the draft? And when lessons about writing or drawing are spread across projects and agent apps, how can we find them and turn them into reusable guidance, such as skills?
+
+The work should build on what we have already learned. That means finding prompts, options, plans, and outlines again through search, bookmarks, annotations, and conversation references. A new agent could also consult one that has already worked through the problem. The transition releases starting with 2.0.0 Beta will develop these capabilities and improve the planning and record-keeping skills.
+
+The second theme comes from Shuai and friends finding the interface crowded. Much of what we need before starting a conversation becomes familiar background once we are working in it. In V2, that information recedes during the conversation, while information we need across conversations stays within reach. Starting with 2.0.0 Beta, we will keep refining the visual hierarchy and interactions as we add ways to recover and reuse material.
+
+### Conversation and coordination
+
+- Subagents now appear by name and status in the conversation that started them. Click a name to read its replies or continue the conversation. Hover over the name to highlight its conversation family in the left sidebar.
+- Keep conversations you need to follow together in Desks and switch between them like browser or Obsidian tabs. Drag conversations into Desks to keep them in view as the rest of the list fades after 30 seconds. Set when Desks open automatically under Settings → General → New desk.
+- Drag an agent from the sidebar, a desk, a right-side tab, or its name in a conversation into another composer. The receiving agent can use the reference for a handoff or consultation.
+- Type part of a command name after `/` to find it.
+
+### Bookmarks and files
+
+- The Bookmarks panel in the right sidebar collects message bookmarks and text annotations. Add notes and click an entry to return to the original text. View bookmarks from a conversation family, a project, or all conversations.
+- Drag a bookmark card into the composer to include the quote, note, and source. You can also drag bookmarks from several conversations into one note, or gather the bookmarks you are viewing into a Markdown note with links to the original messages.
+- Agents can read saved excerpts and notes directly through a dedicated tool.
+- The Open files tab in the right sidebar collects files opened from the file tree, the Changes list, or conversation links. Switch between files, bring one to the center to read it, or drag its tab into the composer to reference it.
+
+### Interface
+
+- The top of the left sidebar groups conversation tools, search, and Desks in one card. The open conversation stands out, and Desks can be collapsed into a compact row.
+- Above the composer, switch between role and knowledge base settings, Steer presets, and Desks. The controls can collapse into a floating tray to leave more room for the conversation.
+- Double-click an empty area of the composer to fold it into one line or expand it again. The side panels also support double-clicking blank space to collapse and expand them.
+- Some buttons in lists and messages appear on hover. After 30 seconds in a conversation, the left conversation list fades to a lighter gray. Hover over it to restore the normal text color.
+
+### Imports
+
+- Alt Theory can now import OpenCode V2 conversations.
+- The Codex importer finds and groups conversations by project more accurately. It also fixes an issue where one conversation appeared as multiple conversations.
+- Clarified the pre-import checks and results.
+
+### Permissions and safety
+
+- New branches inherit the original conversation’s permission settings.
+
+### Models
+
+- When signing in with another subscription, the app copies the authorization link instead of immediately opening the browser.
+- Added a configuration option for models that do not support thinking levels.
+- Agents can generate images using a ChatGPT subscription.
+
+### Other new and fixed
+
+- Updated the underlying agent runtime to Pi 1.6.0.
+
 ## v1.13.0 — 2026-11-20
 
 This update helps the agent recover useful material from earlier conversations and lets you bookmark messages with notes. Updated model guidance helps supported models stay focused on your goal.

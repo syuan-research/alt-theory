@@ -1,3 +1,14 @@
+**v2.0.0 Beta · 2026-12**
+- [Interface] The interface changes what stands out as you settle into a conversation. After 30 seconds, other conversations in the sidebar fade. Drag conversations you need to follow together into Desks. Double-click blank areas in the composer controls or side panels to collapse them, then reopen them as needed.
+- [Conversation] The Bookmarks panel brings together message bookmarks and text annotations. Filter by conversation family or project, add notes, and jump to the original text. Drag a bookmark into the composer to include its quote, note, and source, or gather bookmarks in a linked Markdown note. Agents can read bookmarks and notes using a dedicated tool that saves context.
+- [Files] Open Files collects files opened from the file tree, Changes, or conversation links in a tab strip. Switch between files, bring one to the center to read it, or drag its tab into the composer to reference it.
+- [Coordination] Subagents appear by name and status in the conversation that started them. Click a name to read replies or follow up. Drag an agent from the list, a desk, a tab, or a conversation into another composer to refer the receiving agent to it for consultation or a handoff.
+
+**v1.13.0 · 2026-11**
+- [Conversation] Agents can search, read, and export past conversations. In a long conversation they can also read the original messages from before context compaction.
+- [Conversation] Bookmark messages and model replies and add a note to each bookmark.
+- [Models] Updated guidance for GPT, DeepSeek, and MiniMax to reduce defensive replies and excessive verification where they occur.
+
 **v1.12.0 · 2026-11**
 - [Domain knowledge] A new knowledge-base skill condenses literature while retaining substantive findings and contributions, builds shareable knowledge bases for a project or field, and leaves the agent more context for discussion, writing and revision
 
