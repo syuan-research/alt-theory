@@ -226,8 +226,10 @@ every release onward (Windows ZIP gets the `-win` file; macOS ZIP gets the
    release source before building; a failed fetch must not silently count as a
    refreshed snapshot. Updating Pi itself is a separate dependency decision.
 3. Build and verify the bundles (Build, Archive and naming, Required
-   verification).
-4. Tag `vX.Y.Z` at the commit that matches the built source.
+   verification). For the GitHub Actions macOS build, complete step 4 and
+   push the tag first so the runner can check it out.
+4. Tag `vX.Y.Z` at the finalized release commit. Both platform bundles
+   must come from that commit.
 5. Create the GitHub Release on that tag, publish it as a full release
    (not a prerelease), put the tag-pinned Chinese changelog links first,
    then the platform installation blocks and three-language guide pointer,
@@ -344,6 +346,41 @@ Electron Builder for the current platform's unpacked directory:
 `compile-bundle` currently prints known TypeScript diagnostics but succeeds
 when it produces `dist-bundle/alt-theory-app/web-server/server.js`. Do not call
 the bundle successful merely because that script continued.
+
+### macOS via GitHub Actions
+
+Prefer [Build macOS](../../.github/workflows/build-macos.yml) from
+2026-12-02 through 2027-01-02. The workflow runs on a GitHub-hosted Apple
+Silicon runner and builds the source at the supplied release tag. The
+workflow stays on `main`, so it can also build an already published tag
+that predates it.
+
+- **GitHub UI:** Open **Actions → Build macOS → Run workflow**, select
+  `main`, enter the release tag in `tag`, and run it. Download the
+  artifact from the completed run.
+- **GitHub CLI:** The commands below trigger the same workflow, wait for
+  it to pass, and download its artifact.
+
+```text
+gh workflow run build-macos.yml --ref main -f tag=v2.0.0
+gh run watch RUN_ID --exit-status
+gh run download RUN_ID --name AltTheory-v2.0.0-mac
+```
+
+For an ordinary release, replace `v2.0.0` with the new `vX.Y.Z` tag
+and use the new run ID. The tagged source must already carry the matching
+version and lockfiles. The runner installs from those lockfiles, builds
+the app, creates and extracts the ZIP, checks its contents, and verifies
+that Electron opens a window. The workflow stays the same unless the
+tagged release changes the build toolchain or bundle layout that these
+steps expect.
+
+The artifact contains `AltTheory-X.Y.Z-mac.zip` and
+`BUILD-INFO-mac.txt`. Confirm that the commit matches the release tag
+and that the ZIP matches the listed SHA-256, then upload both files to the
+corresponding GitHub Release. The workflow leaves publication to the
+release operator. Its automatic launch check does not cover first-open
+Gatekeeper prompts or hands-on desktop acceptance.
 
 ## Archive and naming
 
