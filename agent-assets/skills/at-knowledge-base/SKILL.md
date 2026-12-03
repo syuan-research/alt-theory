@@ -152,10 +152,13 @@ framework named in the title.
    and may be kept, next to the results it qualifies.
    Not required and not forbidden, surfacing naturally when present:
    reported uncertainties; page-level pointers to the original.
-5. **Length.** Hard targets, not soft: a summary over its target has failed
-   its purpose. A summary stays within 1200 words; a review starts at 1500.
-   A larger paper adds to that, at most two steps of each kind, the words
-   going to the part they add:
+5. **Length (upper limits).** Hard targets, not soft: a summary over its target has failed
+   its purpose. The upper limit keys to the source: 1200 for an ordinary
+   paper, 1500 for a review, 2000 for a whole book (not a chapter).
+   These are starting values of an upper-limit ladder:
+   a larger paper adds to its starting upper limit, at most two steps of
+   each kind. The cases below may need a higher limit; the added words go
+   to the parts they add:
    - each study beyond the first: 300 — a study counts when the paper
      presents its own data and results for it;
    - each analysis in a review beyond the first, such as a meta-analysis or
@@ -165,9 +168,9 @@ framework named in the title.
      framework and the specific theories built on it count separately.
 
    Each category beyond the first adds up to 200 (at most two), to the
-   sections that carry it. A whole book (not a chapter) stays within 2000.
+   sections that carry it.
    The count is the whole file. The summary's substance is worth the
-   fewest tokens and the least time: one write under the limit the ladder
+   fewest tokens and the least time: one write under the upper limit the ladder
    gives; if it runs over, one cut, deep enough to finish — about 100
    words below the original limit usually does it — and anything under
    the original limit is done. At most two writes reach the file, the
