@@ -14,11 +14,6 @@ export type DeckCard = {
   dropHandlers?: { onDragOver: DragEventHandler<HTMLElement>; onDrop: DragEventHandler<HTMLElement> };
 };
 
-const AWAY_KEY = "alt-deck-away";
-const readAway = () => {
-  try { return window.localStorage.getItem(AWAY_KEY) === "1"; } catch { return false; }
-};
-
 /**
  * The cards above the composer (owner 2026-11-26, prototype "Composer Card
  * Deck"): one card in front, the others' spines on the right showing their
@@ -26,12 +21,15 @@ const readAway = () => {
  * the front card's left end puts the deck away to the right — click it or
  * drag it right — leaving a small tray with each card's icon.
  */
-export function ComposerDeck({ cards, front, onFront }: {
+export function ComposerDeck({ cards, front, onFront, awayKey }: {
   cards: DeckCard[];
   front: string;
   onFront: (key: string) => void;
+  awayKey: string;
 }) {
-  const [away, setAwayState] = useState(readAway);
+  const [away, setAwayState] = useState(() => {
+    try { return window.localStorage.getItem(awayKey) === "1"; } catch { return false; }
+  });
   const [moving, setMoving] = useState(false);
   const deckRef = useRef<HTMLDivElement>(null);
   const frontRef = useRef<HTMLDivElement>(null);
@@ -40,7 +38,7 @@ export function ComposerDeck({ cards, front, onFront }: {
 
   const setAway = (next: boolean) => {
     setAwayState(next);
-    try { window.localStorage.setItem(AWAY_KEY, next ? "1" : "0"); } catch { /* per-device convenience only */ }
+    try { window.localStorage.setItem(awayKey, next ? "1" : "0"); } catch { /* per-device convenience only */ }
   };
   const foldOnBlank = useFoldOnBlankDoubleClick(!away, () => setAway(true), ".deck, .deck-front, .deck-content, .steer-chips");
   // Clip the front card's contents only while it travels, so its menus can open above it at rest.
@@ -80,6 +78,7 @@ export function ComposerDeck({ cards, front, onFront }: {
           className={`deck-spine${card.tone ? ` ${card.tone}` : ""}${card.live ? " live" : ""}`}
           style={{ "--k": k } as CSSProperties}
           aria-label={card.name}
+          inert={away}
           onClick={() => onFront(card.key)}
           {...card.dropHandlers}
         >
@@ -90,7 +89,7 @@ export function ComposerDeck({ cards, front, onFront }: {
           {card.live ? <span className="deck-dot" aria-hidden="true" /> : null}
         </button>
       ))}
-      <div ref={frontRef} className={`deck-front${shown.tone ? ` ${shown.tone}` : ""}`} {...shown.dropHandlers}>
+      <div ref={frontRef} className={`deck-front${shown.tone ? ` ${shown.tone}` : ""}`} inert={away} {...shown.dropHandlers}>
         <span
           className="deck-handle"
           role="button"

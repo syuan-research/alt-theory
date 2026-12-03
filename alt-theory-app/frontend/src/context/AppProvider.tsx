@@ -121,13 +121,12 @@ export interface AppContextValue {
   /** Situational preset buttons (v1.4 round 1 experiment). */
   presetButtons: string[];
   setPresetButtons: (names: string[]) => void;
-  presetState: {
-    sessionId: string;
+  presetStates: Record<string, {
     name: string;
     ordinal: number;
     turnsLeft: number;
     locked: boolean;
-  } | null;
+  } | undefined>;
   /** Click state machine: inactive → press, active → lock, locked → unlock. */
   pressPreset: (sessionId: string, name: string) => void;
   /** What an armed preset adds to the next message of this conversation. */
@@ -422,38 +421,30 @@ export function AppProvider({ children }: { children: ReactNode }) {
       /* private mode */
     }
   }, []);
-  const [presetState, setPresetState] = useState<
-    AppContextValue["presetState"]
-  >(null);
+  const [presetStates, setPresetStates] = useState<AppContextValue["presetStates"]>({});
   // Stage semantics (owner 2026-08-04): press/lock/release NEVER spend a
   // turn of their own — announcements ride the user's next message, and the
   // press rides it as the actual /skill: invoke. Keyed by session so an
   // armed preset never leaks into another conversation (opus B2).
-  const pendingPresetRef = useRef<{
-    sessionId: string | null;
-    invoke: string | null;
-    texts: string[];
-  }>({ sessionId: null, invoke: null, texts: [] });
+  const pendingPresets = useRef(new Map<string, PendingPreset>());
 
   const pendingPreset = useCallback((sessionId: string | null) => {
-    const pending = pendingPresetRef.current;
-    return pending.sessionId === sessionId && (pending.invoke || pending.texts.length)
+    const pending = sessionId ? pendingPresets.current.get(sessionId) : undefined;
+    return pending && (pending.invoke || pending.texts.length)
       ? { invoke: pending.invoke, texts: [...pending.texts] }
       : null;
   }, []);
 
   const presetSent = useCallback((forSessionId: string | null) => {
-    const pending = pendingPresetRef.current;
-    if (pending.sessionId === forSessionId) {
-      pending.sessionId = null;
-      pending.invoke = null;
-      pending.texts = [];
-    }
-    setPresetState((current) => {
-      if (!current || current.locked) return current;
-      if (!forSessionId || current.sessionId !== forSessionId) return current;
-      const turnsLeft = current.turnsLeft - 1;
-      return turnsLeft <= 0 ? null : { ...current, turnsLeft };
+    if (!forSessionId) return;
+    pendingPresets.current.delete(forSessionId);
+    setPresetStates((states) => {
+      const current = states[forSessionId];
+      if (!current || current.locked) return states;
+      const next = { ...states };
+      if (current.turnsLeft > 1) next[forSessionId] = { ...current, turnsLeft: current.turnsLeft - 1 };
+      else delete next[forSessionId];
+      return next;
     });
   }, []);
 
@@ -461,26 +452,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     (sessionId: string, name: string) => {
       const ordinal = presetButtons.indexOf(name) + 1;
       if (ordinal === 0) return;
-      const active =
-        presetState &&
-        presetState.sessionId === sessionId &&
-        presetState.name === name
-          ? presetState
-          : null;
-      const pending = pendingPresetRef.current;
-      // Leftover pending state from another conversation is dead weight.
-      if (pending.sessionId !== sessionId) {
-        pending.sessionId = sessionId;
-        pending.invoke = null;
-        pending.texts = [];
-      }
+      const prior = presetStates[sessionId];
+      const active = prior?.name === name ? prior : undefined;
+      const pending = pendingPresets.current.get(sessionId) ?? { invoke: null, texts: [] };
+      pendingPresets.current.set(sessionId, pending);
       if (!active) {
         // Switching from a different, already-announced preset: release it
         // in the same ride-along.
-        const prior =
-          presetState && presetState.sessionId === sessionId
-            ? presetState
-            : null;
         const priorAnnounced = prior && pending.invoke !== prior.name;
         pending.invoke = name;
         pending.texts = priorAnnounced
@@ -491,36 +469,35 @@ export function AppProvider({ children }: { children: ReactNode }) {
         pending.texts.push(
           `[IMPORTANT] The user pressed preset command #${ordinal} (${name}) — a manual trigger that signals what they expect right now. It normally applies for the next 3-5 turns. Fit its requirements into the current situation rather than restarting from scratch; only set it aside where it truly contradicts the immediate need, and say so if you do.`,
         );
-        setPresetState({
-          sessionId,
-          name,
-          ordinal,
-          turnsLeft: PRESET_TURNS,
-          locked: false,
-        });
+        setPresetStates((states) => ({
+          ...states,
+          [sessionId]: { name, ordinal, turnsLeft: PRESET_TURNS, locked: false },
+        }));
         return;
       }
       if (!active.locked) {
         pending.texts.push(
           `[IMPORTANT] The user locked preset command #${ordinal} (${name}): it now applies to every turn until you are told it is released.`,
         );
-        setPresetState({ ...active, locked: true });
+        setPresetStates((states) => ({ ...states, [sessionId]: { ...active, locked: true } }));
         return;
       }
       // Unlock. Nothing announced yet (armed + locked without a message in
       // between) → just clear; otherwise the release rides the next message.
       if (pending.invoke === name) {
-        pending.sessionId = null;
-        pending.invoke = null;
-        pending.texts = [];
+        pendingPresets.current.delete(sessionId);
       } else {
         pending.texts.push(
           `Preset command #${ordinal} (${name}) is released; stop applying it.`,
         );
       }
-      setPresetState(null);
+      setPresetStates((states) => {
+        const next = { ...states };
+        delete next[sessionId];
+        return next;
+      });
     },
-    [presetButtons, presetState],
+    [presetButtons, presetStates],
   );
 
   const value = useMemo<AppContextValue>(
@@ -559,7 +536,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setAutoWorkspace,
       presetButtons,
       setPresetButtons,
-      presetState,
+      presetStates,
       pressPreset,
       pendingPreset,
       presetSent,
@@ -599,7 +576,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setAutoWorkspace,
       presetButtons,
       setPresetButtons,
-      presetState,
+      presetStates,
       pressPreset,
       pendingPreset,
       presetSent,

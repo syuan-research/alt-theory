@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import type { ServerMessage } from "@/api/types";
 import { useApp } from "@/context/AppProvider";
 import { useShell } from "@/context/ShellContext";
@@ -9,24 +9,9 @@ import { useStickToBottom } from "@/hooks/useStickToBottom";
 import { useEarlierRows } from "@/hooks/useEarlierRows";
 import { useFindTarget } from "@/lib/find";
 import { useMarks } from "@/components/conversation/useMarks";
-import { runPhaseLabels } from "@/lib/runState";
-import { useAutosizeTextarea } from "@/lib/autosizeTextarea";
-import { t } from "@/i18n";
-import { ApprovalDock } from "@/components/conversation/ApprovalDock";
 import { SettledMessages, StreamPartsView, useTranscriptActions } from "@/components/conversation/MessageList";
 import { updateDraft } from "@/lib/draft";
-import { ModelChip } from "@/components/conversation/ModelChip";
-import { ContextRing } from "@/components/conversation/ContextRing";
-import { CtxPicker } from "@/components/conversation/CtxPicker";
-import { PermissionChip } from "@/components/conversation/PermissionChip";
-import { useComposerRow } from "@/components/conversation/useComposerRow";
-import { QueuedCards } from "@/components/conversation/QueuedCards";
-import { hasRunNotes, NoticeLine, RunStatusSlot } from "@/components/conversation/RunNotes";
-import { SlashPalette, SkillDraftChip, useSlashCommands, useSlashPalette } from "@/components/conversation/SlashPalette";
-import { KB_OFF_VALUE } from "@/lib/constants";
-import { promptWithSessionReferences } from "@/lib/sessionDrag";
-import { ConversationReferences } from "./ConversationReferences";
-import { useComposerAttachments } from "./useComposerAttachments";
+import { Composer } from "./Composer";
 
 /**
  * A conversation other than the one in the center: a branch shown beside it for
@@ -75,57 +60,15 @@ export function ChildConversation({ sessionId }: { sessionId: string }) {
 }
 
 function ChildPane({ sessionId }: { sessionId: string }) {
-  const app = useApp();
   const main = useMainView();
   const conversation = useConversationContext();
   const actions = useTranscriptActions();
   const parts = useTurnParts();
-  // This child's own draft (lib/draft): closing and reopening keeps it.
-  const draft = conversation.draftText;
-  const setDraft = conversation.setDraftText;
-  // Grow with content like the main composer (CSS max-height caps it).
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  useAutosizeTextarea(textareaRef, draft);
-  const [menu, setMenu] = useState<"role" | "kb" | "model" | "perm" | null>(null);
-  const ctxLineRef = useRef<HTMLDivElement>(null);
-  const rowRef = useRef<HTMLDivElement>(null);
-  const fileInput = useRef<HTMLInputElement>(null);
-  const rowClassName = useComposerRow(rowRef);
   const { messages, isRunning: running } = conversation;
-  // A role or knowledge base chosen mid-run renders the new value with the
-  // same pending mark as the main composer.
-  const childRoleSlug = conversation.selectors.rolePresetSlug;
-  const pendingChildRole = conversation.pendingChanges.rolePresetSlug !== undefined;
-  const kbDomain = conversation.selectors.currentDomain;
-  const pendingChildKb = conversation.pendingChanges.kbDomain !== undefined;
-  const kbOff = kbDomain === KB_OFF_VALUE;
-  const altControlsDisabled = app.runtimeMode === "native-pi";
-  const approval = conversation.approvals.find((request) => request.sessionId === sessionId);
   const { containerRef: messagesRef, onScroll } = useStickToBottom([messages, parts]);
   const earlier = useEarlierRows(messagesRef, messages, conversation);
   useFindTarget(messagesRef, earlier.findSpec);
   const marks = useMarks(messagesRef, sessionId, (reason) => reportError(reason));
-
-  // The role lives above the editor; model and permission live in its toolbar.
-  useEffect(() => {
-    if (!menu) return;
-    const onDoc = (event: MouseEvent) => {
-      const anchor = menu === "role" || menu === "kb" ? ctxLineRef.current : rowRef.current;
-      if (!anchor?.contains(event.target as Node)) setMenu(null);
-    };
-    document.addEventListener("click", onDoc);
-    return () => document.removeEventListener("click", onDoc);
-  }, [menu]);
-  useEffect(() => {
-    if (!menu) return;
-    const onEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      setMenu(null);
-    };
-    document.addEventListener("keydown", onEscape);
-    return () => document.removeEventListener("keydown", onEscape);
-  }, [menu]);
 
   const reportError = (reason: unknown) =>
     conversation.notify({
@@ -145,46 +88,8 @@ function ChildPane({ sessionId }: { sessionId: string }) {
     seedSentRef.current = true;
     main.clearChildSeed();
     if (seed.autoSend) conversation.prompt(seed.text);
-    else setDraft(seed.text);
+    else conversation.setDraftText(seed.text);
   }, [conversation, main, seed, sessionId]);
-
-  // Same rule as the main composer: with nothing to send after a stopped or
-  // failed turn, the send button (and Enter) continues that turn.
-  const canSend = conversation.sessionReady && Boolean(draft.trim() || conversation.stagedWorkspacePaths.length || conversation.stagedSessions.length);
-  const canContinue = conversation.sessionReady && !running && !canSend && Boolean(conversation.recovery?.canContinue);
-  const send = () => {
-    // Nothing goes out before this conversation is open (or re-opened after
-    // a reconnect): the socket would be on its draft and create a new one.
-    if (!conversation.sessionReady) return;
-    if (canContinue) {
-      conversation.continueLatest();
-      return;
-    }
-    if (palette.runImmediate()) return;
-    const text = palette.prompt.trim();
-    const body = promptWithSessionReferences(text, conversation.stagedSessions);
-    // Files handed back to this draft (Stop) go out with the text.
-    const attachments = [...conversation.stagedWorkspacePaths];
-    // While a turn runs the text joins Pi's steer queue (card 11): delivered
-    // at the next API call, a bubble when Pi hands it to the model.
-    if ((body || attachments.length) && conversation.prompt(body, attachments, text)) {
-      conversation.clearDraft(attachments);
-    }
-  };
-
-  const commands = useSlashCommands({ live: true });
-  const palette = useSlashPalette({ draft, commands, setDraft });
-
-  const roleLabel = childRoleSlug
-    ? (app.discovery?.rolePresets.find((role) => role.slug === childRoleSlug)?.userLabel ??
-      app.discovery?.rolePresets.find((role) => role.slug === childRoleSlug)?.displayName ??
-      childRoleSlug)
-    : t("No role");
-  const kbLabel = kbOff
-    ? t("No knowledge base")
-    : t(app.discovery?.kbDomains.find((domain) => domain.slug === kbDomain)?.displayName ??
-      "Knowledge base");
-  const { attachCopies, dragOver, dropHandlers, onPaste } = useComposerAttachments();
 
   const latestUserIndex = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i -= 1) {
@@ -198,8 +103,6 @@ function ChildPane({ sessionId }: { sessionId: string }) {
     }
     return -1;
   }, [messages]);
-
-  const abort = () => conversation.abort();
 
   return (
     <div className="child-conv panel">
@@ -226,198 +129,7 @@ function ChildPane({ sessionId }: { sessionId: string }) {
         {marks.menu}
       </div>
 
-      {approval ? (
-        <ApprovalDock
-          request={approval}
-          onRespond={conversation.respondApproval}
-        />
-      ) : null}
-
-      {hasRunNotes(conversation, true) ? (
-        <div className="composer-notes">
-          <RunStatusSlot />
-          <NoticeLine />
-        </div>
-      ) : null}
-      <SkillDraftChip palette={palette} />
-      <ConversationReferences />
-      {conversation.stagedWorkspacePaths.length > 0 ? (
-        <div className="staged-attachments" aria-label={t("Attached files")}>
-          {conversation.stagedWorkspacePaths.map((path) => (
-            <span className="attachment-chip" key={path} data-tip={path}>
-              <i className="ph ph-paperclip" aria-hidden="true" />
-              <span>{path.split(/[\\/]/).pop() || path}</span>
-              <button
-                type="button"
-                onClick={() => conversation.unstage([path])}
-                data-tip={t("Remove attached file")}
-                aria-label={t("Remove attached file")}
-              >
-                <i className="ph ph-x" aria-hidden="true" />
-              </button>
-            </span>
-          ))}
-        </div>
-      ) : null}
-      <QueuedCards />
-
-      <div className="ctx-line child-ctx-line" ref={ctxLineRef}>
-        <CtxPicker
-          className="role-picker"
-          icon="ph-user-circle"
-          label={roleLabel}
-          open={menu === "role"}
-          onToggle={() => setMenu(menu === "role" ? null : "role")}
-          disabled={altControlsDisabled}
-          pending={pendingChildRole}
-        >
-          {(app.discovery?.rolePresets ?? []).map((role) => (
-            <button
-              type="button"
-              key={role.slug}
-              className="mi"
-              onClick={() => (conversation.switchRolePreset(role.slug), setMenu(null))}
-            >
-              <span>{role.userLabel || role.displayName}</span>
-              {childRoleSlug === role.slug ? <i className="ph ph-check check" /> : null}
-            </button>
-          ))}
-          {app.discovery?.rolePresets.length ? <div className="sep" /> : null}
-          <button
-            type="button"
-            className="mi"
-            onClick={() => (conversation.switchRolePreset(null), setMenu(null))}
-          >
-            <span>{t("No role")}</span>
-            {!childRoleSlug ? <i className="ph ph-check check" /> : null}
-          </button>
-        </CtxPicker>
-        <CtxPicker
-          className="kb-picker"
-          icon="ph-book-open"
-          label={kbLabel}
-          open={menu === "kb"}
-          onToggle={() => setMenu(menu === "kb" ? null : "kb")}
-          disabled={altControlsDisabled}
-          pending={pendingChildKb}
-        >
-          {(app.discovery?.kbDomains ?? [])
-            .filter((domain) => domain.slug !== KB_OFF_VALUE)
-            .map((domain) => (
-              <button
-                type="button"
-                key={domain.slug}
-                className="mi"
-                onClick={() => (conversation.switchKb(domain.slug), setMenu(null))}
-              >
-                <span>{t(domain.displayName)}</span>
-                {kbDomain === domain.slug ? <i className="ph ph-check check" /> : null}
-              </button>
-            ))}
-          <div className="sep" />
-          <button
-            type="button"
-            className="mi"
-            onClick={() => (conversation.switchKb(KB_OFF_VALUE), setMenu(null))}
-          >
-            <span>{t("No knowledge base")}</span>
-            {kbOff ? <i className="ph ph-check check" /> : null}
-          </button>
-        </CtxPicker>
-      </div>
-      <SlashPalette palette={palette} className="slash-palette child-slash-palette" />
-      <div className={`composer child-composer${dragOver ? " file-drag-over" : ""}`} {...dropHandlers}>
-        <textarea
-          ref={textareaRef}
-          rows={1}
-          onPaste={onPaste}
-          value={palette.text}
-          disabled={!conversation.sessionReady}
-          placeholder={conversation.sessionReady ? t("Reply here") : t("Connecting…")}
-          onChange={(event) => {
-            palette.setText(event.target.value);
-            palette.reset();
-          }}
-          onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return;
-            if (event.key === "Escape") {
-              event.preventDefault();
-              if (menu) setMenu(null);
-              else if (palette.open) palette.dismiss();
-              else if (running) abort();
-              return;
-            }
-            if (palette.onKeyDown(event)) return;
-            if (event.key === "Enter" && !event.shiftKey) {
-              event.preventDefault();
-              send();
-            }
-          }}
-        />
-        <div className={rowClassName} ref={rowRef}>
-          <button
-            className="flat"
-            data-tip={t("Commands and skills…")}
-            onClick={(event) => {
-              event.stopPropagation();
-              setMenu(null);
-              palette.browse();
-              textareaRef.current?.focus();
-            }}
-          >
-            <i className="ph ph-magic-wand" />
-          </button>
-          <button
-            className="flat"
-            data-tip={t("Add a file: copied into this conversation's folder and converted to text")}
-            aria-label={t("Add a file")}
-            disabled={!conversation.sessionReady}
-            onClick={() => fileInput.current?.click()}
-          >
-            <i className="ph ph-paperclip" />
-          </button>
-          <input
-            ref={fileInput}
-            type="file"
-            multiple
-            hidden
-            onChange={(event) => {
-              attachCopies([...(event.target.files ?? [])]);
-              event.target.value = "";
-            }}
-          />
-          <PermissionChip
-            open={menu === "perm"}
-            onToggle={() => setMenu(menu === "perm" ? null : "perm")}
-            onClose={() => setMenu(null)}
-          />
-          <ModelChip open={menu === "model"} onToggle={() => setMenu(menu === "model" ? null : "model")} />
-          <ContextRing />
-          {canContinue ? (
-            <button className="send continue" onClick={send} data-tip={t("Continue the last answer from where it stopped")}>
-              <span>{t("Continue")}</span>
-            </button>
-          ) : (
-            <button
-              className="send"
-              disabled={!canSend}
-              onClick={send}
-              data-tip={running ? runPhaseLabels().queued : t("Send")}
-            >
-              <i className="ph ph-arrow-up" aria-hidden="true" />
-            </button>
-          )}
-          {running ? (
-            <button
-              className="send stop"
-              onClick={abort}
-              data-tip={t("Stop")}
-            >
-              <i className="ph ph-square" aria-hidden="true" />
-            </button>
-          ) : null}
-        </div>
-      </div>
+      <Composer variant="live" placement="right" />
     </div>
   );
 }

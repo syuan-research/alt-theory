@@ -31,10 +31,17 @@ type MenuKey = "model" | "role" | "kb" | "presetcfg" | "perm" | null;
 const SHOW_HELP_STARTERS = false;
 
 /** Composer variant: `empty` = new-conversation (mode via cards, no switch). */
-export function Composer({ variant }: { variant: "empty" | "live" }) {
+export function Composer({ variant, placement = "center" }: {
+  variant: "empty" | "live";
+  placement?: "center" | "right";
+}) {
   const app = useApp();
   const conv = useConversationContext();
   const shell = useShell();
+  const right = placement === "right";
+  const prefPrefix = right ? "alt-right-" : "alt-";
+  const frontKey = `${prefPrefix}deck-front`;
+  const foldedKey = `${prefPrefix}composer-folded`;
   // The editor shows this conversation's draft (lib/draft, kept on this device).
   const draft = conv.draftText;
   const setDraft = conv.setDraftText;
@@ -43,12 +50,15 @@ export function Composer({ variant }: { variant: "empty" | "live" }) {
   // press/lock state lives in AppProvider so it survives pane switches.
   // The deck's front card (set / steer / desk) survives reloads; "alt-preset-open" was its first form.
   const [deckFront, setDeckFront] = useState<string>(() => {
-    try { return window.localStorage.getItem("alt-deck-front") ?? (window.localStorage.getItem("alt-preset-open") === "1" ? "steer" : "set"); }
+    try {
+      return window.localStorage.getItem(frontKey)
+        ?? (!right && window.localStorage.getItem("alt-preset-open") === "1" ? "steer" : "set");
+    }
     catch { return "set"; }
   });
   const presetOpen = deckFront === "steer";
   // Folded, the composer keeps only the message and the send button (owner 2026-11-27).
-  const [folded, setFoldedState] = useState(() => { try { return window.localStorage.getItem("alt-composer-folded") === "1"; } catch { return false; } });
+  const [folded, setFoldedState] = useState(() => { try { return window.localStorage.getItem(foldedKey) === "1"; } catch { return false; } });
   const setFolded = (next: boolean) => {
     setFoldedState(next);
     setMenu(null);
@@ -56,18 +66,18 @@ export function Composer({ variant }: { variant: "empty" | "live" }) {
     // the spines wait for the pointer to move before they answer hover.
     document.body.classList.add("deck-hover-hold");
     window.addEventListener("pointermove", () => document.body.classList.remove("deck-hover-hold"), { once: true });
-    try { window.localStorage.setItem("alt-composer-folded", next ? "1" : "0"); } catch { /* per-device convenience */ }
+    try { window.localStorage.setItem(foldedKey, next ? "1" : "0"); } catch { /* per-device convenience */ }
   };
   const [moreHelpStarters, setMoreHelpStarters] = useState(false);
   const [helpQuestionArmed, setHelpQuestionArmed] = useState(false);
   const bringFront = (key: string) => {
     setDeckFront(key);
-    try { window.localStorage.setItem("alt-deck-front", key); } catch { /* per-device convenience */ }
+    try { window.localStorage.setItem(frontKey, key); } catch { /* per-device convenience */ }
   };
   const main = useMainView();
   const deskPlaces = useDeskPlaces();
   const deskDrop = useDeskDrop();
-  const showDesks = deskPlaces.includes("deck") && main.workspaces.length > 0;
+  const showDesks = !right && deskPlaces.includes("deck") && main.workspaces.length > 0;
   const deskChipsRef = useRef<HTMLDivElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
   const steerChipsRef = useRef<HTMLDivElement>(null);
@@ -121,7 +131,8 @@ export function Composer({ variant }: { variant: "empty" | "live" }) {
   const canSend =
     interactive &&
     (hasText || conv.stagedWorkspacePaths.length > 0 || conv.stagedSessions.length > 0);
-  const showVisibility = app.viewMode === "researcher";
+  const showVisibility = !right && app.viewMode === "researcher";
+  const presetState = conv.sessionId ? app.presetStates[conv.sessionId] : undefined;
   const withheld = isWithheld(conv.selectors.visibility);
 
   /**
@@ -218,7 +229,7 @@ export function Composer({ variant }: { variant: "empty" | "live" }) {
 
   const toggle = (key: MenuKey) =>
     setMenu((prev) => (prev === key ? null : key));
-  const needsModel =
+  const needsModel = !right &&
     app.localConfig !== null &&
     !app.localConfig.activeUsable &&
     !conv.modelOverride &&
@@ -226,11 +237,11 @@ export function Composer({ variant }: { variant: "empty" | "live" }) {
   // Smart approval on auto: say which model reviews, until the user picks
   // one or turns the hint off for good (ruling G).
   const reviewer = useApprovalReviewer();
-  const reviewerHint =
+  const reviewerHint = !right &&
     (conv.permission === "smart" || conv.permission === "smart-strict") && reviewer !== null && reviewer.reviewer === null && !reviewer.hintDismissed;
 
   return (
-    <div className="composer-wrap">
+    <div className={right ? "composer-wrap right-composer-wrap" : "composer-wrap"}>
       <div className="composer-col">
         {approval ? (
           <ApprovalDock
@@ -241,7 +252,7 @@ export function Composer({ variant }: { variant: "empty" | "live" }) {
 
         {hasRunNotes(conv, true) || reviewerHint || needsModel ? (
           <div className="composer-notes">
-            <RunStatusSlot tips />
+            <RunStatusSlot tips={!right} />
             <NoticeLine />
             {needsModel ? (
               <span className="danger">
@@ -312,6 +323,7 @@ export function Composer({ variant }: { variant: "empty" | "live" }) {
         <QueuedCards onEdit={() => window.setTimeout(() => textareaRef.current?.focus(), 0)} />
 
         <ComposerDeck
+          awayKey={`${prefPrefix}deck-away`}
           front={(deckFront === "steer" && variant !== "live") || (deckFront === "desk" && !showDesks) ? "set" : deckFront}
           onFront={bringFront}
           cards={[
@@ -385,7 +397,7 @@ export function Composer({ variant }: { variant: "empty" | "live" }) {
                   name: t("Steer"),
                   icon: "ph-lightning",
                   tone: "blue" as const,
-                  live: Boolean(app.presetState && app.presetState.sessionId === conv.sessionId),
+                  live: Boolean(presetState),
                   content: (
                     <>
                       {/* The gear takes the card's left end (owner 2026-11-27): the card's own icon is on its spine. */}
@@ -427,10 +439,7 @@ export function Composer({ variant }: { variant: "empty" | "live" }) {
                       </CtxPicker>
                       <div className="steer-chips" ref={steerChipsRef}>
                         {app.presetButtons.map((name) => {
-                          const active =
-                            app.presetState && app.presetState.sessionId === conv.sessionId && app.presetState.name === name
-                              ? app.presetState
-                              : null;
+                          const active = presetState?.name === name ? presetState : null;
                           // Tooltip = this skill's own job (owner 2026-08-05); what
                           // "steer" means lives on the card's lead icon.
                           const skill = (app.discovery?.skills ?? []).find((item) => item.name === name);
@@ -536,7 +545,7 @@ export function Composer({ variant }: { variant: "empty" | "live" }) {
               palette.setText(e.target.value);
               palette.reset();
             }}
-            placeholder={!interactive ? t("Connecting…") : t("Message Alt. Type / for commands.")}
+            placeholder={!interactive ? t("Connecting…") : right ? t("Reply here") : t("Message Alt. Type / for commands.")}
             disabled={!interactive}
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing) return;

@@ -181,7 +181,11 @@ surfaces remain designation-gated and absent for everyone else.
     deck's spines wait for the pointer to move before they answer hover. Folded, it is
     one line: the message and the send / stop / continue button; the tool
     row waits until it is unfolded. The text still grows to several lines.
-    The deck folds on its own; the state is kept per device.
+    The deck folds on its own. The center and right composer each remember
+    their fold state and the deck state on this device across conversations.
+    Both panes use the same composer layout: run status and notices, queue,
+    card slot and editor, from top to bottom. The right slot carries
+    role/knowledge and Steer. Desks can appear in the center slot.
   - The chips on a blue card (Steer, Desks) sit one step lighter than the
     card, hover a step lighter still, and the one switched on a step darker
     (Owner 2026-11-27).

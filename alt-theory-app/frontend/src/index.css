@@ -26,6 +26,7 @@
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 12px;
+  --radius-composer-card: 10px;
 }
 
 /* Dark appearance (v1.2.1 #6): override the @theme color tokens so both
@@ -784,7 +785,7 @@
   /* Above the scrolling list (owner 2026-11-27), so the list's scrollbar starts below the card. */
   .workspaces-pinned { padding-bottom: var(--space-hair); }
   /* Flat light-blue block (owner 2026-11-26, prototype WsLight a): the chosen workspace one step deeper. */
-  .workspaces-box { background: var(--blue-25); border-radius: var(--r-lg); padding: var(--space-hair); }
+  .workspaces-box { background: var(--blue-25); border-radius: var(--radius-composer-card); padding: var(--space-hair); }
   /* Its icon lines up with the tool row's and the sections' below (16px in). */
   .workspaces-box .workspace-list-head, .desk-strip { margin: 0; min-height: calc(18px + var(--space-hair)); padding: var(--space-hair) var(--space-tight) 0 var(--space-hair); color: var(--blue-700); font-size: var(--fs-secondary); font-weight: 400; line-height: var(--row-lh); }
   .workspaces-box .workspace-list-title { color: inherit; cursor: default; }
@@ -802,6 +803,7 @@
   .user-nav.joined:is(.desks-in) .split-new, .user-nav.joined .pad:has(.inline-search) .split-new { border-radius: var(--r-lg) var(--r-lg) 0 0; }
   .user-nav.joined .inline-search { margin: 0; padding: var(--space-hair) var(--space-tight) var(--space-tight); background: var(--blue-25); border-radius: 0 0 var(--r-lg) var(--r-lg); }
   .user-nav.joined.desks-in .inline-search { border-radius: 0; }
+  .user-nav.joined.desks-in .split-new { border-radius: var(--radius-composer-card) var(--radius-composer-card) 0 0; }
   .user-nav.joined .inline-search .files-search { background: var(--surface); }
   .user-nav.joined .inline-search select { color: var(--blue-700); }
   .user-nav.joined .split-new .ws-pick > summary, .user-nav.joined .split-new > button { color: var(--blue-700); box-shadow: none; }
@@ -809,7 +811,7 @@
   .user-nav.joined .split-new > button:last-child { border-radius: 0 var(--r-lg) 0 0; }
   .user-nav.joined .split-new .ws-pick > summary:hover, .user-nav.joined .split-new > button:hover, .user-nav.joined .split-new > button.on { background: var(--blue-100); }
   .user-nav.joined .split-new .caret { color: var(--blue-300); }
-  .user-nav.joined .workspaces-box { border-radius: 0 0 var(--r-lg) var(--r-lg); padding-top: 0; }
+  .user-nav.joined .workspaces-box { border-radius: 0 0 var(--radius-composer-card) var(--radius-composer-card); padding-top: 0; }
   .user-nav.joined .workspaces-box::before { content: ""; display: block; height: 1px; margin: 0 var(--space-tight) var(--space-hair); background: color-mix(in srgb, var(--blue-300) 35%, transparent); }
   /* Folded (owner 2026-11-26): a row of dots, one per desk, the current one drawn long; each opens its desk. */
   .desk-strip { display: flex; align-items: center; gap: 2px; cursor: pointer; }
@@ -1266,7 +1268,7 @@
     transition: height 0.3s var(--ease-out), margin-bottom 0.3s var(--ease-out); }
   /* Put away, the deck gives its row back: it folds to no height and its tray floats over the composer's top right corner (owner 2026-11-26). */
   .deck.away { height: 0; margin-bottom: 0; }
-  .composer-col:has(.deck.away) :is(.composer-notes, .staged-attachments, .queued-prompts) { padding-right: calc(var(--pill, 118px) + var(--space-tight)); }
+  .composer-col:has(.deck.away) :is(.composer-notes, .staged-attachments, .queued-prompts) { padding-right: calc(var(--deck-tray-gutter, 118px) + var(--space-tight)); }
   .deck:has(.deck-spine:hover) { --we: 74px; }
   /* Hover intent (owner 2026-11-27): the spines open only after the pointer rests;
      a pass-through cancels the pending transition, leaving closes at once. */
@@ -1275,19 +1277,19 @@
   .deck:has(.deck-spine:hover) .deck-spine-label { transition-delay: 0.2s; }
   .deck-spine:hover :is(.deck-spine-name, .deck-dot) { transition-delay: 0.2s; }
   .deck-front { position: absolute; inset: 0 calc((var(--n) - 1) * var(--we)) 0 0; z-index: 20; display: flex; align-items: center; gap: var(--space-hair);
-    padding-right: var(--space-tight); border-radius: 14px; background: var(--deck-card);
+    padding-right: var(--space-tight); border-radius: var(--radius-composer-card); background: var(--deck-card);
     transition: left 0.3s var(--ease-out), right 0.3s var(--ease-out), opacity 0.2s, background 0.2s; touch-action: none; }
   .deck-front.blue { background: var(--deck-blue); }
   .deck-front.dragging { transition: none; }
   .deck.moving .deck-front { overflow: hidden; }
   .deck-content { display: flex; align-items: center; gap: var(--space-control); min-width: 0; flex: 1; animation: deck-in 0.26s var(--ease-out); }
   @keyframes deck-in { from { opacity: 0; transform: translateX(10px); } to { opacity: 1; transform: none; } }
-  .deck-handle { flex: none; width: 22px; align-self: stretch; display: grid; place-items: center; cursor: grab; touch-action: none; border-radius: 14px 0 0 14px; }
+  .deck-handle { flex: none; width: 22px; align-self: stretch; display: grid; place-items: center; cursor: grab; touch-action: none; border-radius: var(--radius-composer-card) 0 0 var(--radius-composer-card); }
   .deck-handle::before { content: ""; width: 4px; height: 18px; border-radius: 2px; background: color-mix(in srgb, var(--text-3) 45%, transparent); transition: background 0.15s, height 0.15s; }
   .deck-handle:hover::before, .deck-handle:focus-visible::before { background: var(--text-3); height: 22px; }
   .deck-front.dragging .deck-handle { cursor: grabbing; }
   .deck-spine { position: absolute; top: 0; bottom: 0; right: calc((var(--n) - 2 - var(--k)) * var(--we)); z-index: calc(10 - var(--k)); width: calc(var(--we) + 18px);
-    padding: 0; border: none; border-radius: 0 14px 14px 0; background: var(--deck-spine); color: var(--text-3); cursor: pointer;
+    padding: 0; border: none; border-radius: 0 var(--radius-composer-card) var(--radius-composer-card) 0; background: var(--deck-spine); color: var(--text-3); cursor: pointer;
     transition: right 0.28s var(--ease-out), width 0.28s var(--ease-out), opacity 0.2s, background 0.2s; }
   .deck-spine.blue { background: var(--deck-blue-spine); }
   .deck-spine.live { color: var(--blue-500); }
@@ -1301,9 +1303,9 @@
   .deck.away .deck-front { left: calc(100% - var(--pill)); right: 0; opacity: 0; pointer-events: none; }
   .deck.away .deck-spine { opacity: 0; pointer-events: none; }
   .deck-tray { position: absolute; bottom: 0; right: 0; height: 44px; width: var(--pill); z-index: 30; display: flex; align-items: center; justify-content: center; gap: 2px;
-    border-radius: 14px; background: var(--deck-card); opacity: 0; pointer-events: none; transform: scale(0.96);
+    border-radius: var(--radius-composer-card); background: var(--deck-card); opacity: 0; pointer-events: none; transform: scale(0.96);
     transition: opacity 0.2s 0.1s, transform 0.2s 0.1s var(--ease-out); }
-  .deck.away .deck-tray { opacity: 1; pointer-events: auto; transform: none; bottom: var(--space-tight); height: 36px; border-radius: 12px; box-shadow: 0 1px 2px rgba(24, 24, 30, 0.06), 0 6px 18px -6px rgba(24, 24, 30, 0.18); }
+  .deck.away .deck-tray { opacity: 1; pointer-events: auto; transform: none; bottom: var(--space-tight); height: 36px; box-shadow: 0 1px 2px rgba(24, 24, 30, 0.06), 0 6px 18px -6px rgba(24, 24, 30, 0.18); }
   .deck-tray button { position: relative; width: 34px; height: 32px; display: grid; place-items: center; border: none; border-radius: 10px; background: none; color: var(--text-2); cursor: pointer; font-size: 1rem; transition: background 0.15s, color 0.15s; }
   .deck-tray button:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); }
   .deck-tray button.live { color: var(--blue-500); }
@@ -1372,7 +1374,7 @@
   .default-model-picker { position: relative; }
   .default-model-picker .model-picker { left: auto; right: 0; bottom: auto; top: 100%; width: min(360px, calc(100vw - 32px)); max-height: min(480px, 65vh); }
   .queued-prompts { display: flex; flex-direction: column; gap: var(--space-hair); margin: 0 var(--space-hair) var(--space-tight); }
-  .queued-prompt { display: flex; align-items: center; gap: var(--space-tight); min-width: 0; padding: var(--space-tight) var(--space-tight); background: var(--step-on-white); border: 0; border-radius: var(--r-sm); color: var(--text-2); font-size: var(--fs-secondary); }
+  .queued-prompt { display: flex; align-items: center; gap: var(--space-tight); min-width: 0; padding: var(--space-tight) var(--space-tight); background: var(--step-on-white); border: 0; border-radius: var(--radius-composer-card); color: var(--text-2); font-size: var(--fs-secondary); }
   .queued-prompt-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
   .queued-prompt > span { display: inline-flex; align-items: center; gap: var(--space-hair); flex: 0 0 auto; }
   .queued-prompt > .queued-prompt-text { flex: 1 1 auto; }
@@ -1386,7 +1388,7 @@
   .slash-item .cmd { font-family: var(--mono); font-size: var(--fs-primary); color: var(--ink); flex-shrink: 0; }
   .slash-item .desc { font-size: var(--fs-secondary); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-  .composer { background: var(--surface); border: none; border-radius: var(--r-lg); padding: var(--space-control) var(--space-control) var(--space-hair); box-shadow: var(--shadow-rest); }
+  .composer { background: var(--surface); border: none; border-radius: var(--radius-composer-card); padding: var(--space-control) var(--space-control) var(--space-hair); box-shadow: var(--shadow-rest); }
   .composer.file-drag-over::after { border-radius: inherit; }
   /* The hit area stays in the composer's non-editable top padding. */
   .composer { position: relative; }
@@ -1721,8 +1723,6 @@
   }
 
   @container (max-width: 360px) {
-    .child-ctx-line .ctx-label { display: none; }
-    .child-ctx-line .ctx-picker { max-width: none; }
   }
   .tree-copy { position: relative; margin-left: auto; padding: 0; height: 18px; min-width: 18px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-3); cursor: pointer; opacity: 0; }
   .ti:hover .tree-copy, .ti:focus-within .tree-copy { opacity: 1; }
@@ -1902,34 +1902,17 @@
   .child-conv .child-msgs { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: var(--space-tight); }
   .child-conv .approval-dock { margin: var(--space-tight) 0 0; }
   .related-error { color: var(--danger); font-size: var(--fs-secondary); padding: var(--space-tight) var(--space-hair) 0; }
-  /* Same card geometry as main .composer (do not stretch with flex:1 — that
-     made the child taller with empty air under "Reply here"). */
-  .composer,
-  .child-composer {
+  .composer {
     box-sizing: border-box;
     min-height: 94px;
   }
-  .child-composer {
-    margin-top: var(--space-tight);
-    /* Flush to the pane's bottom edge (owner 2026-11-26): no gray band below
-       the card, so the same height stands lower and the message area gains
-       the space. Only the top corners stay round. */
-    margin-bottom: 0;
-    border-radius: var(--r-lg) var(--r-lg) 0 0;
-  }
-  /* +8 from the card edge, same line as the status band's spinner and the
-     main composer's ctx-line (owner 2026-10-29, option B): the rows share
-     one content edge instead of the role row sitting 10px deeper. */
-  .child-ctx-line { padding: var(--space-hair) 8px 0; gap: var(--space-control); }
-  .child-slash-palette { margin: var(--space-hair) var(--space-block) -4px; position: relative; }
-  .child-composer textarea {
-    min-height: 42px;
-  }
-  .child-composer .row {
-    margin-top: var(--space-hair);
-    justify-content: flex-end;
-    min-height: 30px;
-  }
+  .right-composer-wrap { flex: none; padding: 0; --deck-tray-gutter: 84px; }
+  .right-composer-wrap .composer-col { max-width: none; }
+  /* Anchor the deck's menus to the card so they fit beside the right pane's edge. */
+  .right-composer-wrap .deck .ctx-picker { position: static; }
+  .right-composer-wrap .deck .menu { box-sizing: border-box; width: min(320px, 100%); min-width: 0; }
+  /* The right composer meets the pane's bottom edge (owner 2026-11-26). */
+  .right-composer-wrap .composer { border-radius: var(--radius-composer-card) var(--radius-composer-card) 0 0; }
 
 
   /* ------- full pages (review / settings) ------- */
