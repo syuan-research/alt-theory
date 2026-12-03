@@ -1712,7 +1712,9 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     });
   }
 
-  runPrompt(sessionId: string, text: string, attachments?: string[],): RunHandle {
+  runPrompt(
+    sessionId: string, text: string, attachments?: string[], userSubagentAction?: "user-guidance",
+  ): RunHandle {
     const managed = this.requireSession(sessionId);
     this.flushSubagentNotices(sessionId);
     // Imported sessions (session-import-source.json in the records dir) get
@@ -1727,7 +1729,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     ) {
       return this.invokeSkill(sessionId, "at-imported-session-context", text);
     }
-    return this.runPromptWithLineage(managed, text, { attachments, userSubagentAction: "user-guidance" });
+    return this.runPromptWithLineage(managed, text, { attachments, userSubagentAction });
   }
 
   reviseLatest(sessionId: string, text: string): RunHandle {
@@ -2541,8 +2543,8 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     this.emitRunPhase(managed, "connecting");
 
     const notifyParent = managed.subagentParentId && (options.notifyParent || options.userSubagentAction);
-    if (options.userSubagentAction && managed.pendingInterruptSendText !== text) {
-      this.notifyUserSubagentAction(managed, options.userSubagentAction);
+    if (options.userSubagentAction === "user-retry") {
+      this.notifyUserSubagentAction(managed, "user-retry");
     }
 
     let outcome: RunOutcomeEvent = null;
@@ -2948,7 +2950,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       // A deferred selector switch may have replaced the managed runtime at
       // settle(); mark the instance that will actually receive message_start.
       this.requireSession(sessionId).pendingInterruptSendText = text;
-      this.runPrompt(sessionId, text, selectedAttachments);
+      this.runPrompt(sessionId, text, selectedAttachments, "user-guidance");
     } catch (error) {
       managed.pendingInterruptSendText = null;
       // Nothing taken out may be lost: if the stop or the selected
@@ -5837,7 +5839,6 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         } else if (managed.queuedAttachments.has(text)) {
           managed.queuedAttachments.delete(text);
           this.emit(managed, { type: "user_steered", payload: { text } });
-          this.notifyUserSubagentAction(managed, "user-guidance");
         }
         break;
       }

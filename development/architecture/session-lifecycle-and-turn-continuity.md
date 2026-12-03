@@ -516,10 +516,10 @@ reopen mails its lead once, at that reopen. Status lines derive from the same
 function, so an interrupted child reads "interrupted (…)", never idle
 (`child-outcome.test.ts`; `agent-team.test.ts` interrupt cases).
 
-When a user message reaches a subagent or a retry starts, the lead gets a
+When the user uses Interrupt-and-send or retries a subagent, the lead gets a
 notice to await the result. Interrupt-and-send records the action when the
-queued message is selected. The notice describes the action without including
-the user's message. If the action replaces a running turn, that turn's
+queued message is selected. Ordinary messages to the subagent stay in its
+conversation. If the action replaces a running turn, that turn's
 `user_continuation` interruption stays in the run record. The replacement
 reports its own outcome to the same lead.
 

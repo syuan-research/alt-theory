@@ -1883,8 +1883,10 @@
   .related-open { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
   .child-switch-row { display: flex; align-items: center; min-width: 0; flex-shrink: 0; }
   .child-switch-row > .child-switch { flex: 1 !important; min-width: 0; }
-  .child-tab { display: inline-flex; flex: none; align-items: stretch; border-radius: var(--r-sm); background: var(--step-on-panel); }
-  .child-tab:has(.related-stop) > [data-tab-key] { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+  .child-tab { position: relative; display: inline-flex; flex: none; --tab-fill: var(--step-on-panel); --tab-action-ink: var(--text-2); }
+  .child-tab:hover { --tab-fill: var(--row-active); }
+  .child-tab:has(> .on) { --tab-fill: var(--sel-strong); --tab-action-ink: var(--on-ink); }
+  .child-tab:has(.related-stop) > [data-tab-key] { padding-right: calc(var(--space-tight) + 20px); }
   .related-stop-family, .related-stop, .child-switch .related-stop {
     display: inline-grid; place-items: center; flex: none; width: 26px; height: 26px;
     padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; cursor: pointer;
@@ -1893,7 +1895,17 @@
   .related-stop-family,
   .related-stop:is(:hover, :focus-visible),
   .child-switch .related-stop:is(:hover, :focus-visible) { background: var(--ink); color: var(--on-ink); }
-  .child-switch .related-stop { height: auto; }
+  .child-tab > .related-stop {
+    position: absolute; inset: 1px 1px 1px auto; height: auto; width: 22px;
+    color: var(--tab-action-ink); border-radius: 0 var(--r-sm) var(--r-sm) 0;
+  }
+  .child-tab > .related-stop::before {
+    content: ""; position: absolute; inset: 0 100% 0 auto; width: 8px; pointer-events: none;
+    background: linear-gradient(90deg, transparent, var(--tab-fill));
+  }
+  .child-tab > .related-stop:is(:hover, :focus-visible)::before {
+    background: linear-gradient(90deg, transparent, var(--ink));
+  }
   .rpanel .body:has(.local-page) { display: flex; flex-direction: column; overflow: hidden; }
   .local-page { display: flex; flex-direction: column; flex: 1; min-height: 0; }
   .local-page-actions { padding-bottom: var(--space-tight); }

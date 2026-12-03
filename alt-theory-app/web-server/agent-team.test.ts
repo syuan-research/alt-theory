@@ -1233,6 +1233,32 @@ for (const action of ["user-guidance", "user-retry"] as const) {
   });
 }
 
+test("ordinary user messages to a subagent stay in that conversation", async () => {
+  const service = createTestService(setupFixture());
+  try {
+    const parent = await service.createSession(SELECTORS);
+    const child = await service.createSession(SELECTORS, {
+      forkedFrom: { sessionId: parent.sessionId, purpose: "subagent" },
+    });
+    const lead = managedOf(service, parent.sessionId);
+    const childManaged = managedOf(service, child.sessionId);
+    const leadPrompts = stubEchoPrompt(lead, "noted");
+    stubEchoPrompt(childManaged, "private reply");
+    await service.runPrompt(child.sessionId, "ordinary message").completion;
+
+    await service.queuePrompt(child.sessionId, "ordinary queued message", undefined, "steer");
+    (service as unknown as { handleAgentEvent(managed: unknown, event: unknown): void }).handleAgentEvent(childManaged, {
+      type: "message_start",
+      message: { role: "user", content: [{ type: "text", text: "ordinary queued message" }] },
+    });
+    await service.runPrompt(parent.sessionId, "next lead request").completion;
+    assert.deepEqual(leadPrompts, ["next lead request"]);
+    assert.deepEqual(readAgentMail(lead.manifest.recordsDir), []);
+  } finally {
+    await service.disposeAll();
+  }
+});
+
 test("consecutive user stops produce one notice without waking the lead", async () => {
   const fixture = setupFixture();
   const service = createTestService(fixture);
