@@ -33,6 +33,7 @@ import { OpenFilesPanel } from "@/components/inspector/OpenFilesPanel";
 import { MarksPanel } from "@/components/inspector/MarksPanel";
 import { MenuButton, NameForm } from "@/components/inspector/FolderList";
 import { useContextMenu, type ContextMenuItem } from "@/components/shell/ContextMenu";
+import { agentStopActions } from "@/components/shell/agentStopActions";
 import { TabStrip } from "@/components/shell/TabStrip";
 import { SlideMark } from "@/components/ui/SlideMark";
 import { CenterIcon } from "@/components/ui/CenterIcon";
@@ -397,6 +398,7 @@ function RelatedConversations({ list }: { list: ReturnType<typeof useRelatedList
       ))
       .catch((error) => window.alert(error instanceof Error ? error.message : String(error)));
     return [
+      ...agentStopActions(child.sessionId).items,
       ...(!isListMember(child) ? [{
         label: t("Show in conversation list"), icon: "ph-list-plus", onSelect: () => void main.setRelatedSessionListed(child.sessionId, true),
       }] : child.forkedFrom && child.forkedFrom.purpose !== "fork" ? [{
@@ -469,6 +471,9 @@ function RelatedConversations({ list }: { list: ReturnType<typeof useRelatedList
     menu.openAt(rect.left + 18, rect.bottom, sessionMenuItems(child), event.currentTarget);
   };
 
+  const subagentTab = visible.find((row) => row.kind === "subagent")?.session
+    ?? (activeChild?.forkedFrom?.purpose === "subagent" ? activeChild : undefined);
+  const stopFamily = subagentTab && agentStopActions(subagentTab.sessionId).family;
   const switcher =
     visible.length > 0 || activeChildId ? (
       <div className="child-switch-row">
@@ -495,6 +500,17 @@ function RelatedConversations({ list }: { list: ReturnType<typeof useRelatedList
           </button>
         ))}
       </TabStrip>
+      {stopFamily && (
+        <button
+          type="button"
+          className="flat"
+          aria-label={stopFamily.label}
+          data-tip={stopFamily.label}
+          onClick={stopFamily.onSelect}
+        >
+          <i className="ph ph-stop" aria-hidden="true" />
+        </button>
+      )}
       {activeChildId ? <button type="button" className="flat" aria-label={t("Sort and filter")}
         data-tip={t("Sort and filter")} aria-expanded={controlsOpen}
         onClick={() => setControlsOpen((open) => !open)}>

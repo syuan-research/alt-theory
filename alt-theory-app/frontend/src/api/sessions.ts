@@ -75,6 +75,18 @@ export async function fetchSessionList(): Promise<SessionSummary[]> {
   return Array.isArray(data.sessions) ? data.sessions : [];
 }
 
+export async function stopAgents(scope: "current" | "family" | "all", sessionId?: string): Promise<void> {
+  const res = await fetch("/api/agents/stop", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ scope, sessionId }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error || `Could not stop agents (${res.status})`);
+  }
+}
+
 export async function searchSessionContent(query: string, signal: AbortSignal): Promise<string[]> {
   const params = new URLSearchParams({ query });
   const res = await fetch(`/api/sessions/search-content?${params}`, { signal });

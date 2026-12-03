@@ -34,6 +34,7 @@ import { autosizeTextarea } from "@/lib/autosizeTextarea";
 import { useStickToBottom } from "@/hooks/useStickToBottom";
 import { useEarlierRows } from "@/hooks/useEarlierRows";
 import { useContextMenu, type ContextMenuItem } from "@/components/shell/ContextMenu";
+import { agentStopActions } from "@/components/shell/agentStopActions";
 import { fileMenuItems } from "@/lib/fileMenu";
 import { useFindTarget } from "@/lib/find";
 import { useMarks } from "@/components/conversation/useMarks";
@@ -533,6 +534,7 @@ function AgentReferenceLink({ agent }: { agent: AgentReference }) {
   const items = (): ContextMenuItem[] => {
     if (!agent.sessionId) return [];
     return [
+      ...agentStopActions(agent.sessionId).items,
       ...(listed && !isListMember(listed) ? [{
         label: t("Show in conversation list"), icon: "ph-list-plus",
         onSelect: () => void main.setRelatedSessionListed(agent.sessionId!, true),
@@ -570,6 +572,13 @@ function AgentReferenceLink({ agent }: { agent: AgentReference }) {
       void open();
     }}
       onContextMenu={(event) => { if (agent.sessionId) menu.open(event, items()); }}
+      onKeyDown={(event) => {
+        if (!agent.sessionId || (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10"))) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const rect = event.currentTarget.getBoundingClientRect();
+        menu.openAt(rect.left, rect.bottom, items(), event.currentTarget);
+      }}
       {...draggableSession(agent.sessionId, agentDisplay(app, agent).alias)}
       onMouseEnter={() => {
         if (!agent.sessionId) return;

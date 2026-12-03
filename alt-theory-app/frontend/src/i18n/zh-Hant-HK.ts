@@ -4,6 +4,10 @@
  * hand-edit policy as zh-Hans.ts.
  */
 const catalog: Record<string, string> = {
+  "Stop this agent": "停止目前代理",
+  "Stop all subagents in this family": "停止家族內的所有子代理",
+  "Stop all agents": "停止所有代理",
+  "Could not stop agents: {error}": "停止代理失敗：{error}",
   "Start sign-in": "開始登入",
   "Complete sign-in in your browser, or paste the authorization code or redirect URL below.": "請在瀏覽器中完成登入，或在下方貼上授權碼或跳轉後的完整網址。",
   "Sign-in link copied. Paste it into your preferred browser.": "登入連結已複製，可貼到你選擇的瀏覽器中。",

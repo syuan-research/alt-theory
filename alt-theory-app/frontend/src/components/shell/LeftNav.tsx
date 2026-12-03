@@ -32,6 +32,7 @@ import { useFoldOnBlankDoubleClick } from "@/lib/blankDoubleClick";
 const LEFT_BLANK = ".left, .left .full, .left-head, .user-nav, .sessions, .workspaces, .left-foot, .left-foot-tools, .set-rail";
 import { VersionsEntry } from "@/components/shell/VersionsDialog";
 import { scrollAffectsAnchor, useContextMenu, type ContextMenuItem } from "@/components/shell/ContextMenu";
+import { agentStopActions } from "@/components/shell/agentStopActions";
 import { DesksBlock, useDeskPlaces } from "@/components/shell/Desks";
 import { promoteToMainline as promoteToMainlineRequest, searchSessionContent } from "@/api/sessions";
 import { getWorkingFolders, saveWorkingFolders, type ProjectFolder } from "@/api/config";
@@ -1552,6 +1553,7 @@ function SessionNode({
   });
   const pinned = app.pinnedSessions.includes(session.sessionId);
   const contextItems = (): ContextMenuItem[] => [
+    ...agentStopActions(session.sessionId).items,
     { label: t("Open on a new desk"), icon: "ph-squares-four", onSelect: () => onOpen(session.sessionId, true) },
     { label: pinned ? t("Unpin") : t("Pin"), icon: pinned ? "ph-push-pin-slash" : "ph-push-pin", onSelect: () => app.togglePin(session.sessionId) },
     ...(session.forkedFrom && session.forkedFrom.purpose !== "fork" && isListMember(session) ? [{

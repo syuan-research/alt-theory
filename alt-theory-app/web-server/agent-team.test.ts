@@ -1019,6 +1019,50 @@ test("the preset fallback chain exists only until the subagent first produces wo
   }
 });
 
+test("user stop scopes reach background agents across conversation families", async () => {
+  const service = createTestService(setupFixture());
+  try {
+    const lead = await service.createSession(SELECTORS);
+    const otherLead = await service.createSession(SELECTORS);
+    const first = await service.createSession(SELECTORS, {
+      forkedFrom: { sessionId: lead.sessionId, purpose: "subagent" },
+    });
+    const nested = await service.createSession(SELECTORS, {
+      forkedFrom: { sessionId: first.sessionId, purpose: "subagent" },
+    });
+    const other = await service.createSession(SELECTORS, {
+      forkedFrom: { sessionId: otherLead.sessionId, purpose: "subagent" },
+    });
+
+    const start = async (id: string) => {
+      const managed = managedOf(service, id);
+      let rejectPrompt: (error: Error) => void;
+      const started = new Promise<void>((resolve) => {
+        managed.session.prompt = () => new Promise<void>((_unused, reject) => {
+          rejectPrompt = reject;
+          resolve();
+        });
+      });
+      Object.assign(managed.session, {
+        abort: async () => rejectPrompt(new DOMException("Stopped", "AbortError")),
+      });
+      service.runPrompt(id, "work");
+      await started;
+    };
+    const idle = (id: string) => managedOf(service, id).runState.isIdle();
+    await Promise.all([lead, first, nested, other].map(({ sessionId }) => start(sessionId)));
+
+    await service.stopAgents("current", first.sessionId);
+    assert.ok(idle(first.sessionId) && !idle(nested.sessionId));
+    await service.stopAgents("family", first.sessionId);
+    assert.ok(idle(nested.sessionId) && !idle(lead.sessionId) && !idle(other.sessionId));
+    await service.stopAgents("all");
+    assert.ok(idle(lead.sessionId) && idle(other.sessionId));
+  } finally {
+    await service.disposeAll();
+  }
+});
+
 test("explicit interrupt sends exactly one interrupted outcome and the child stays usable", async () => {
   const fixture = setupFixture();
   const service = createTestService(fixture);

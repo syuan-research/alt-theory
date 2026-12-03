@@ -1581,6 +1581,23 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
       });
     }
   });
+  app.post("/api/agents/stop", async (req, res) => {
+    const { scope, sessionId } = req.body ?? {};
+    if (scope !== "all") {
+      if ((scope !== "current" && scope !== "family") || typeof sessionId !== "string") {
+        res.status(400).json({ error: "A stop scope and session ID are required." });
+        return;
+      }
+      if (!requireSessionRestContentAccess(req, res, sessionId)) return;
+    }
+    try {
+      await sessionService.stopAgents(scope, scope === "all" ? undefined : sessionId);
+      res.sendStatus(204);
+    } catch (error) {
+      res.status(409).json({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
   // Card 11 follow-up: recall one queued message (edit or delete) without
   // interrupting the run. `not_found` = Pi already delivered it. The staged
   // attachment paths it was queued with come back for the editor.
@@ -2847,7 +2864,7 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
           case "abort":
             if (!attachedSessionId) break;
             try {
-              await sessionService.abort(attachedSessionId, "user_stop", "user_abort");
+              await sessionService.stopAgents("current", attachedSessionId);
             } catch (error) {
               fail(error);
             }

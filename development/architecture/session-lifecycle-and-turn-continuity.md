@@ -533,6 +533,12 @@ assistant entries on completion or failure
 (`session-service.ts`, `runPromptWithLineage`).
 
 The current terminal statuses are `completed`, `failed`, and `interrupted`.
+`SessionService.stopAgents` uses the normal user stop for one conversation,
+all subagents in a conversation family, or every active conversation. It
+removes matching queued dispatches before releasing any running slot, and
+cancels matching subagent spawns still being created. Mail to a conversation
+in a batch being stopped does not wake a new turn.
+
 `interruptionCause` identifies an explicit Alt stop or typed abort:
 `user_abort` (the Stop button), `lead_abort` (a lead's `interrupt_agent`),
 `user_continuation` (interrupt-and-send or retry),

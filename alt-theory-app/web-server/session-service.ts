@@ -591,6 +591,8 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
   private readonly subagentQueue: Array<{ childId: string; start: () => void }> =
     [];
   private readonly queuedSubagentIds = new Set<string>();
+  private readonly pendingSubagentSpawns = new Set<{ parentId: string; controller: AbortController }>();
+  private readonly stoppingAgentGroups = new Set<Set<string>>();
   /** Cold opens in flight: concurrent opens of one id share one runtime. */
   private readonly opening = new Map<string, Promise<ManagedSession>>();
   /** Conversations whose runtime was released while idle (WP 2.1). */
@@ -2812,6 +2814,40 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     return { text, attachments };
   }
 
+  async stopAgents(scope: "current" | "family" | "all", sessionId = ""): Promise<void> {
+    const family = scope === "family" ? new Set(familyMemberIds(this.config.dataDir, sessionId)) : null;
+    const targets = new Set<string>();
+    for (const [id, managed] of this.sessions) {
+      if (scope === "all" || (family ? managed.subagentParentId && family.has(id) : id === sessionId)) {
+        targets.add(id);
+      }
+    }
+    for (const spawn of this.pendingSubagentSpawns) {
+      if (scope === "all" || (family ? family.has(spawn.parentId) : spawn.parentId === sessionId)) {
+        spawn.controller.abort();
+      }
+    }
+
+    if (scope !== "current") this.stoppingAgentGroups.add(targets);
+    try {
+      // Remove queued work before any of the running subagents can free a slot.
+      for (const id of targets) this.cancelQueuedSubagent(id);
+      const results = await Promise.allSettled([...targets].map(async (id) => {
+        const managed = this.sessions.get(id);
+        if (!managed || managed.runState.isIdle()) return;
+        const settlement = managed.runSettlement;
+        if (managed.runState.state() !== "stopping") {
+          await this.abort(id, "user_stop", "user_abort");
+        }
+        await settlement;
+      }));
+      const failed = results.find((result) => result.status === "rejected");
+      if (failed) throw failed.reason;
+    } finally {
+      this.stoppingAgentGroups.delete(targets);
+    }
+  }
+
   async abort(
     sessionId: string,
     reason?: string,
@@ -3964,17 +4000,25 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       throw new Error(`No model in subagent preset "${agentType}" could be resolved.`);
     }
 
-    const child = await this.createSession(selectors, {
-      visibility: header?.visibility ?? this.fallbackVisibility,
-      consentSnapshot: header?.consentSnapshot ?? null,
-      workspace: header?.workspace ?? null,
-      studyTag: header?.studyTag ?? null,
-      modelOverride: modelOverride ?? null,
-      subagentExecution: { agentType, modelChain },
-      forkedFrom: { sessionId: parentSessionId, purpose: "subagent" },
-      mode,
-      smartApproval: inheritsSmartApproval(parent, mode),
-    });
+    const spawn = { parentId: parentSessionId, controller: new AbortController() };
+    this.pendingSubagentSpawns.add(spawn);
+    let child: SessionSnapshot;
+    try {
+      child = await this.createSession(selectors, {
+        visibility: header?.visibility ?? this.fallbackVisibility,
+        consentSnapshot: header?.consentSnapshot ?? null,
+        workspace: header?.workspace ?? null,
+        studyTag: header?.studyTag ?? null,
+        modelOverride: modelOverride ?? null,
+        subagentExecution: { agentType, modelChain },
+        forkedFrom: { sessionId: parentSessionId, purpose: "subagent" },
+        mode,
+        smartApproval: inheritsSmartApproval(parent, mode),
+      });
+    } finally {
+      this.pendingSubagentSpawns.delete(spawn);
+    }
+    spawn.controller.signal.throwIfAborted();
     const childManaged = this.requireSession(child.sessionId);
     // Prefer a human name when given. Default is English "Subagent N" (space),
     // not "subagent-N". List UI still prefixes siblings as "Subagent N · …".
@@ -4472,19 +4516,21 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     return lines.join("\n");
   }
 
+  private cancelQueuedSubagent(childId: string): boolean {
+    if (!this.queuedSubagentIds.delete(childId)) return false;
+    const queued = this.subagentQueue.findIndex((entry) => entry.childId === childId);
+    if (queued >= 0) this.subagentQueue.splice(queued, 1);
+    const dispatch = this.activeSubagentDispatches.get(childId);
+    if (dispatch) this.endSubagentDispatch(childId, dispatch.id, "stopped");
+    return true;
+  }
+
   async interruptSubagent(
     parentSessionId: string,
     agent: string,
   ): Promise<string> {
     const childId = this.resolveSubagentId(parentSessionId, agent);
-    if (this.queuedSubagentIds.has(childId)) {
-      this.queuedSubagentIds.delete(childId);
-      const queued = this.subagentQueue.findIndex(
-        (entry) => entry.childId === childId,
-      );
-      if (queued >= 0) this.subagentQueue.splice(queued, 1);
-      const dispatch = this.activeSubagentDispatches.get(childId);
-      if (dispatch) this.endSubagentDispatch(childId, dispatch.id, "stopped");
+    if (this.cancelQueuedSubagent(childId)) {
       return "Removed from the queue before it started. Use send_to_agent to give it a task later.";
     }
     const child = this.sessions.get(childId);
@@ -4840,9 +4886,12 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       { ...envelope, delivered: true },
       this.agentMailLabel(envelope, target),
     );
-    // A queued subagent already has a run waiting for a slot; starting
-    // another would bypass the queue, so the mail joins its context instead.
-    if (this.queuedSubagentIds.has(targetSessionId)) {
+    // A queued subagent or an idle member of a group being stopped can
+    // receive its mail without starting another turn.
+    if (this.queuedSubagentIds.has(targetSessionId) || (
+      target.runState.isIdle() &&
+      [...this.stoppingAgentGroups].some((group) => group.has(targetSessionId))
+    )) {
       void target.session
         .sendCustomMessage(
           { customType: "agent-team", content: fragment, display: true, details: { from: envelope.from } },

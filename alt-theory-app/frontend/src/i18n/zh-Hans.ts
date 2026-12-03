@@ -5,6 +5,10 @@
  * wording here AND noting it in the glossary so regeneration keeps it.
  */
 const catalog: Record<string, string> = {
+  "Stop this agent": "停止当前代理",
+  "Stop all subagents in this family": "停止家族内的所有子代理",
+  "Stop all agents": "停止所有代理",
+  "Could not stop agents: {error}": "停止代理失败：{error}",
   "Start sign-in": "开始登录",
   "Complete sign-in in your browser, or paste the authorization code or redirect URL below.": "请在浏览器中完成登录，或在下方粘贴授权码或跳转后的完整网址。",
   "Sign-in link copied. Paste it into your preferred browser.": "登录链接已复制，可粘贴到你选择的浏览器中。",
