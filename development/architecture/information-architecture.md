@@ -65,6 +65,9 @@ surfaces remain designation-gated and absent for everyone else.
 ## Surface map
 
 - The left wordmark follows the history list's automatic dimming and recovery.
+- The center title appears for 30 seconds when opening a conversation and
+  stays visible when the left rail is collapsed. Its single line has a width
+  cap and shows the full title on hover.
 - Conversation list rows, transcript agent references, and right-pane Related
   tabs and rows share three stop actions: this agent, all subagents in its
   conversation family, and all agents in the app. The Related tab strip
@@ -282,12 +285,14 @@ surfaces remain designation-gated and absent for everyone else.
     Settings › General "New desk" choice says it crosses — across
     projects (default; standalone conversations are one place), across
     families, every conversation, or never — and then goes to the workspace
-    already holding that place, else a new one. Cmd/Ctrl+click and the row
-    menu's Open on a new desk always open one. When starting a conversation
+    already holding that place, else a new one. A conversation already shown in
+    a desk always reuses that desk, including when opened from the right pane.
+    Cmd/Ctrl+click and Open on a new desk create a desk for a conversation
+    that has no desk yet. When starting a conversation
     from an occupied desk, the same setting decides whether to open a new
     desk for the draft, leaving the current conversation in its desk.
-    Nothing restricts which
-    conversation a workspace holds. Desks show in the list, as a card on
+    Hovering a desk highlights its conversation in the left list and restores
+    the list's scroll position on exit. Desks show in the list, as a card on
     the composer's deck, or both — never neither; right-click on either
     chooses (`components/shell/Desks.tsx`, kept per device). The list's block
     folds upward by its bottom grabber (click, or drag up) into a row of

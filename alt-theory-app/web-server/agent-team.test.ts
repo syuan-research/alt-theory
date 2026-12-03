@@ -1211,10 +1211,13 @@ for (const action of ["user-guidance", "user-retry"] as const) {
       const notices = () => readAgentMail(parentManaged.manifest.recordsDir)
         .filter((envelope) => envelope.from === child.sessionId);
       await waitFor(() => notices().some((envelope) => envelope.event === "completed"));
-      assert.deepEqual(notices().map((envelope) => envelope.event), [action, "completed"]);
-      assert.match(notices()[0].body, /Normally no action is needed from you\. Await its subsequent result\./);
-      assert.doesNotMatch(notices()[0].body, /interrupt|user correction/i);
-      assert.equal(notices()[1].body, "replacement result");
+      await waitFor(() => parentManaged.runState.isIdle());
+      await service.runPrompt(parent.sessionId, "Continue with the result").completion;
+      const operations = notices().filter((envelope) => envelope.event !== "completed");
+      assert.deepEqual(operations.map((envelope) => envelope.event), [action]);
+      assert.match(operations[0].body, /Normally no action is needed from you\. Await its subsequent result\./);
+      assert.doesNotMatch(operations[0].body, /interrupt|user correction/i);
+      assert.equal(notices().find((envelope) => envelope.event === "completed")?.body, "replacement result");
       assert.deepEqual(dispatchDuringReplacement, [dispatch]);
       await waitFor(() => !service.subagentDispatches().has(child.sessionId));
       assert.deepEqual(
@@ -1230,53 +1233,45 @@ for (const action of ["user-guidance", "user-retry"] as const) {
   });
 }
 
-test("a user stop tells the lead the user stopped the child, and the status line is not idle", async () => {
+test("consecutive user stops produce one notice without waking the lead", async () => {
   const fixture = setupFixture();
   const service = createTestService(fixture);
   try {
     const parent = await service.createSession(SELECTORS);
     const parentManaged = managedOf(service, parent.sessionId);
-    stubEchoPrompt(parentManaged, "noted");
-    const child = await service.createSession(SELECTORS, {
+    const leadPrompts = stubEchoPrompt(parentManaged, "noted");
+    const children = await Promise.all([1, 2].map(() => service.createSession(SELECTORS, {
       forkedFrom: { sessionId: parent.sessionId, purpose: "subagent" },
-    });
-    const childManaged = managedOf(service, child.sessionId);
-    let rejectPrompt!: (error: Error) => void;
-    childManaged.session.prompt = (text: string) =>
-      new Promise<void>((_resolve, reject) => {
-        childManaged.session.sessionManager.appendMessage({
-          role: "user",
-          content: [{ type: "text", text }],
-          timestamp: Date.now(),
+    })));
+    for (const child of children) {
+      const childManaged = managedOf(service, child.sessionId);
+      let rejectPrompt!: (error: Error) => void;
+      const started = new Promise<void>((resolve) => {
+        childManaged.session.prompt = () => new Promise<void>((_unused, reject) => {
+          rejectPrompt = reject;
+          resolve();
         });
-        rejectPrompt = reject;
       });
-    childManaged.session.abort = async () => {
-      const abortError = new Error("Operation aborted");
-      abortError.name = "AbortError";
-      rejectPrompt(abortError);
-    };
-    (
-      service as unknown as {
-        startSubagentRun(id: string, prompt: string, notify: boolean): { id: string; status: string };
-      }
-    ).startSubagentRun(child.sessionId, "the bounded task", true);
-    await waitFor(() => !childManaged.runState.isIdle());
-    // The UI's Stop button on the child conversation.
-    await service.abort(child.sessionId, "user_stop", "user_abort");
+      childManaged.session.abort = async () => rejectPrompt(new DOMException("Stopped", "AbortError"));
+      await service.sendToAgent(parent.sessionId, child.sessionId, "the bounded task");
+      await started;
+    }
+    for (const child of children) await service.stopAgents("current", child.sessionId);
     const outcomes = () =>
       readAgentMail(parentManaged.manifest.recordsDir).filter(
-        (envelope) => envelope.kind === "lifecycle" && envelope.event === "interrupted",
+        (envelope) => envelope.kind === "lifecycle",
       );
-    await waitFor(() => outcomes().length === 1);
-    assert.equal(outcomes()[0]!.cause, "user_abort");
-    assert.match(outcomes()[0]!.body, /The user stopped this subagent/);
-    assert.match(outcomes()[0]!.body, /Do not restart or continue it unless the user asks/);
-    await waitFor(() => childManaged.runState.isIdle());
-    assert.match(
-      await service.checkAgent(parent.sessionId, child.sessionId, false),
-      /interrupted \(stopped by the user\)/,
-    );
+    assert.deepEqual(outcomes(), []);
+    await waitFor(() => outcomes().length > 0, 6500);
+    const [batch] = outcomes();
+    assert.equal(outcomes().length, 1);
+    assert.equal(batch.event, "user-operations");
+    assert.match(batch.body, /Do not restart or continue it unless the user asks/);
+    assert.deepEqual(leadPrompts, []);
+    for (const child of children) {
+      assert.ok(batch.body.includes(child.sessionId));
+      assert.match(await service.checkAgent(parent.sessionId, child.sessionId, false), /interrupted \(stopped by the user\)/);
+    }
   } finally {
     await service.disposeAll();
   }

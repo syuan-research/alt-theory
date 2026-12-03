@@ -441,7 +441,7 @@ function RelatedConversations({ list }: { list: ReturnType<typeof useRelatedList
         className="rp-act rp-center"
         aria-label={t("Show in the center")}
         data-tip={t("Show in the center")}
-        onClick={() => { main.toCenter({ kind: "conversation", sessionId: activeChild.sessionId }); shell.closeTarget(); }}
+        onClick={() => main.toCenter({ kind: "conversation", sessionId: activeChild.sessionId })}
       >
         <CenterIcon />
       </button>

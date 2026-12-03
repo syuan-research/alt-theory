@@ -20,15 +20,13 @@ export function ConversationPanel() {
   const conv = useConversationContext();
   const shell = useShell();
   const main = useMainView();
-  const [titleHidden, setTitleHidden] = useState(!shell.leftCollapsed);
+  const [titleHidden, setTitleHidden] = useState(false);
   useEffect(() => {
-    if (shell.leftCollapsed) {
-      setTitleHidden(false);
-      return;
-    }
+    setTitleHidden(false);
+    if (!conv.sessionId || shell.leftCollapsed) return;
     const timer = window.setTimeout(() => setTitleHidden(true), CONTEXT_DIM_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [shell.leftCollapsed]);
+  }, [conv.sessionId, shell.leftCollapsed]);
   const summary = conv.sessionId ? app.sessions.find((item) => item.sessionId === conv.sessionId) : undefined;
   const title = summary ? sessionTitle(summary, app.sessionDisplayNames, app.sessions)
     : conv.sessionId ? shortId(conv.sessionId) : "";
@@ -46,7 +44,10 @@ export function ConversationPanel() {
           <div className="live-state with-conversation-head">
             <div className="center-head center-conversation-head">
               <div className={`center-session-title-area${!shell.leftCollapsed && titleHidden ? " title-hidden" : ""}`}>
-                <span className="center-session-title" data-tip={title}>{title}</span>
+                <span className="center-session-title" data-tip={title}>
+                  <i className="ph ph-chat" aria-hidden="true" />
+                  <span>{title}</span>
+                </span>
               </div>
               {main.centerBack ? <CenterBack /> : null}
             </div>

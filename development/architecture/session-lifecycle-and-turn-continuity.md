@@ -517,10 +517,18 @@ function, so an interrupted child reads "interrupted (…)", never idle
 (`child-outcome.test.ts`; `agent-team.test.ts` interrupt cases).
 
 When a user message reaches a subagent or a retry starts, the lead gets a
-notice to await the result. The notice describes the user's action without
-including their message. If the action replaces a running turn, that turn's
+notice to await the result. Interrupt-and-send records the action when the
+queued message is selected. The notice describes the action without including
+the user's message. If the action replaces a running turn, that turn's
 `user_continuation` interruption stays in the run record. The replacement
 reports its own outcome to the same lead.
+
+User stop, guidance and retry notices for each lead are grouped until five
+seconds after the latest operation. A user message to that lead delivers the
+pending group early. The group enters conversation context without starting
+a model turn or adding entries to the steering queue. Stops are recorded
+when requested so the children's different settlement times do not split a
+group. Completion and failure reports keep their ordinary delivery behavior.
 
 ## Run records and active-turn projection
 

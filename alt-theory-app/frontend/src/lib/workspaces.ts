@@ -9,9 +9,8 @@ import type { OpenFile, PaneState } from "./viewTarget";
  *
  * A list click stays in the current workspace unless the setting says this
  * click crosses into another place: then it goes to the workspace already
- * holding that place (a project, by default), else a new one. Cmd/Ctrl+click
- * or "Open in new workspace" always opens a new one. Nothing restricts which
- * conversation a workspace may hold.
+ * holding that place (a project, by default), else a new one. A conversation
+ * already open in a workspace always reuses that workspace.
  */
 export type AutoWorkspace = "always" | "family" | "project" | "never";
 
@@ -59,16 +58,13 @@ export function chooseSlot(
   mode: AutoWorkspace,
   forceNew: boolean,
 ): SlotChoice {
+  if (target === activeSessionId) return { kind: "here" };
   const others = slots.filter((slot) => slot.id !== activeId);
-  if (forceNew) {
-    const showing = others.find((slot) => slot.sessionId === target);
-    return showing ? { kind: "switch", id: showing.id } : { kind: "new" };
-  }
-  if (mode === "never" || activeSessionId === null || target === activeSessionId) return { kind: "here" };
-  if (mode === "always") {
-    const showing = others.find((slot) => slot.sessionId === target);
-    return showing ? { kind: "switch", id: showing.id } : { kind: "new" };
-  }
+  const showing = others.find((slot) => slot.sessionId === target);
+  if (showing) return { kind: "switch", id: showing.id };
+  if (forceNew) return { kind: "new" };
+  if (mode === "never" || activeSessionId === null) return { kind: "here" };
+  if (mode === "always") return { kind: "new" };
   const here = placeOf(activeSessionId);
   const there = placeOf(target);
   if (!here || !there || here[mode] === there[mode]) return { kind: "here" };

@@ -18,6 +18,7 @@ test("project mode: same project stays here, another project opens or reuses its
   assert.deepEqual(chooseSlot(one, 1, "a1", "a2", placeOf, "project", false), { kind: "here" });
   assert.deepEqual(chooseSlot(one, 1, "a1", "b1", placeOf, "project", false), { kind: "new" });
   assert.deepEqual(chooseSlot(two, 1, "a1", "b2", placeOf, "project", false), { kind: "switch", id: 2 });
+  assert.deepEqual(chooseSlot(two, 1, "b2", "b1", placeOf, "project", false), { kind: "switch", id: 2 });
   // Standalone conversations are one place of their own.
   assert.deepEqual(chooseSlot(one, 1, "a1", "s1", placeOf, "project", false), { kind: "new" });
 });

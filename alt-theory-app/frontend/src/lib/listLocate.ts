@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 
 type Locate = { id: string; nonce: number } | null;
 let current: Locate = null;
@@ -59,4 +59,23 @@ export function showInList(id: string, familyId?: string): ((restoreScroll?: boo
     family?.classList.remove(FAMILY);
     if (restoreScroll) for (const [scroller, top] of before) scroller.scrollTop = top;
   };
+}
+
+export function useListHover() {
+  const hover = useRef<{ timer?: number; undo?: () => void }>({});
+  const clear = () => {
+    window.clearTimeout(hover.current.timer);
+    hover.current.undo?.();
+    hover.current = {};
+  };
+  useEffect(() => clear, []);
+  return (id: string | null | undefined, family?: string | (() => string | undefined)) => ({
+    onMouseEnter: () => {
+      clear();
+      if (id) hover.current.timer = window.setTimeout(() => {
+        hover.current.undo = showInList(id, typeof family === "function" ? family() : family) ?? undefined;
+      }, 300);
+    },
+    onMouseLeave: clear,
+  });
 }

@@ -210,6 +210,7 @@ const catalog: Record<string, string> = {
   "Message another conversation": "向另一個對話發訊息",
   "message not sent": "訊息未發出",
   "user guidance": "用戶指導",
+  "user operations": "用戶操作",
   "user retry": "用戶重試",
   "Allow once": "僅允許一次",
   "Also move all {count} conversations in \"{folder}\"": "同時移動“{folder}”中的所有 {count} 個對話",

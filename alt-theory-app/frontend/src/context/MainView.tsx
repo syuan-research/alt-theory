@@ -206,9 +206,9 @@ export function MainViewProvider({ children }: { children: ReactNode }) {
     const summary = byId.get(id);
     return summary ? { project: summary.workspacePrimaryDir ?? "", family: familyKeyOf(summary, byId) } : null;
   }, [app.sessions]);
-  const leaveSlot = useCallback(() => {
+  const leaveSlot = useCallback((savedCenter = center) => {
     const pane = shell.paneSnapshot();
-    setSlots((current) => current.map((slot) => slot.id === activeSlot ? { ...slot, sessionId: liveSessionId, pane, center } : slot));
+    setSlots((current) => current.map((slot) => slot.id === activeSlot ? { ...slot, sessionId: liveSessionId, pane, center: savedCenter } : slot));
   }, [activeSlot, liveSessionId, center, shell.paneSnapshot]);
   const showSlot = useCallback((slot: Slot, target: string | null): boolean => {
     shell.restorePane(slot.pane);
@@ -295,18 +295,35 @@ export function MainViewProvider({ children }: { children: ReactNode }) {
       setCenter((current) => ({ ...current, file: target.file }));
       return;
     }
-    if (target.sessionId === liveSessionId) { setCenter((current) => ({ ...current, file: null })); return; }
+    if (target.sessionId === liveSessionId) {
+      setCenter((current) => ({ ...current, file: null }));
+      shell.closeTarget();
+      return;
+    }
+    const desk = slots.find((slot) => slot.id !== activeSlot && slot.sessionId === target.sessionId);
+    if (desk) {
+      switchWorkspace(desk.id);
+      return;
+    }
     const from = liveSessionId;
     if (!conv.open(target.sessionId)) return;
+    shell.closeTarget();
     setCenter({ file: null, back: from ? { from, to: target.sessionId } : null });
-  }, [conv, liveSessionId, shell.layout.showCenter]);
+  }, [conv, liveSessionId, slots, activeSlot, switchWorkspace, shell.layout.showCenter, shell.closeTarget]);
   const centerBack = center.file ? liveSessionId : center.back && center.back.to === liveSessionId ? center.back.from : null;
   const backFromCenter = useCallback(() => {
     if (center.file) { setCenter((current) => ({ ...current, file: null })); return; }
     const back = center.back;
     setCenter(EMPTY_CENTER);
-    if (back && back.to === liveSessionId) conv.open(back.from);
-  }, [center, conv, liveSessionId]);
+    if (!back || back.to !== liveSessionId) return;
+    const desk = slots.find((slot) => slot.id !== activeSlot && slot.sessionId === back.from);
+    if (desk) {
+      leaveSlot(EMPTY_CENTER);
+      showSlot(desk, back.from);
+    } else {
+      conv.open(back.from);
+    }
+  }, [center, conv, liveSessionId, slots, activeSlot, leaveSlot, showSlot]);
 
   const startNewSession = useCallback((projectDir = conv.workspacePrimaryDir ?? null) => {
     const openDesk = liveSessionId !== null && opensNewDeskForDraft(

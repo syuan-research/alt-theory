@@ -1576,10 +1576,11 @@
   /* The center's one step back, and a file sent to the center. */
   .center-head { flex: 0 0 auto; display: flex; align-items: center; gap: var(--space-control); min-height: 40px; padding: var(--space-tight) var(--space-control) 0; }
   .with-conversation-head { position: relative; padding-top: var(--space-column); }
-  .center-conversation-head { position: absolute; inset: 0 0 auto; height: var(--space-column); min-height: 0; padding-top: 0; }
+  .center-conversation-head { position: absolute; inset: 0 0 auto; height: var(--space-column); min-height: 0; padding-top: 0; padding-left: var(--space-column); }
   .center-conversation-head .center-back { height: 20px; }
-  .center-session-title-area { display: flex; align-items: center; min-width: 0; height: 100%; }
-  .center-session-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-secondary); color: var(--ink-soft); }
+  .center-session-title-area { display: flex; align-items: center; max-width: 260px; min-width: 0; height: 100%; }
+  .center-session-title { display: flex; align-items: center; gap: var(--space-hair); min-width: 0; font-size: var(--fs-secondary); color: var(--ink-soft); }
+  .center-session-title > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .center-session-title-area.title-hidden .center-session-title { visibility: hidden; }
   .center-session-title-area.title-hidden:hover .center-session-title { visibility: visible; transition: visibility 0s 0.3s; }
   .center-back { display: inline-flex; align-items: center; gap: 6px; max-width: 40%; height: 28px; padding: 0 var(--space-control) 0 var(--space-tight); border: none; border-radius: var(--r-sm); background: var(--step-on-white); color: var(--text-2); font: inherit; font-size: var(--fs-secondary); cursor: pointer; white-space: nowrap; animation: pop-in 0.2s var(--ease-out); }

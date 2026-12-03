@@ -594,6 +594,10 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
   private readonly queuedSubagentIds = new Set<string>();
   private readonly pendingSubagentSpawns = new Set<{ parentId: string; controller: AbortController }>();
   private readonly stoppingAgentGroups = new Set<Set<string>>();
+  private readonly pendingSubagentNotices = new Map<string, {
+    notices: Array<Omit<AgentMailEnvelope, "delivered">>;
+    timer: ReturnType<typeof setTimeout>;
+  }>();
   /** Cold opens in flight: concurrent opens of one id share one runtime. */
   private readonly opening = new Map<string, Promise<ManagedSession>>();
   /** Conversations whose runtime was released while idle (WP 2.1). */
@@ -1710,6 +1714,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
 
   runPrompt(sessionId: string, text: string, attachments?: string[],): RunHandle {
     const managed = this.requireSession(sessionId);
+    this.flushSubagentNotices(sessionId);
     // Imported sessions (session-import-source.json in the records dir) get
     // the imported-session-context skill on their first Alt Theory run, so
     // the agent learns what the import preserved and lost before continuing.
@@ -2536,7 +2541,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     this.emitRunPhase(managed, "connecting");
 
     const notifyParent = managed.subagentParentId && (options.notifyParent || options.userSubagentAction);
-    if (options.userSubagentAction) {
+    if (options.userSubagentAction && managed.pendingInterruptSendText !== text) {
       this.notifyUserSubagentAction(managed, options.userSubagentAction);
     }
 
@@ -2724,6 +2729,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     deliverAs: "steer" | "followUp",
   ): Promise<void> {
     const managed = this.requireSession(sessionId);
+    this.flushSubagentNotices(sessionId);
     const images = imageAttachmentsFor(attachments, managed.session.model);
     const imageArgs = images.length ? images : undefined;
     // Recorded before the queue call: a delivery that interleaves after it
@@ -2832,7 +2838,9 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     if (scope !== "current") this.stoppingAgentGroups.add(targets);
     try {
       // Remove queued work before any of the running subagents can free a slot.
-      for (const id of targets) this.cancelQueuedSubagent(id);
+      for (const id of targets) {
+        if (this.cancelQueuedSubagent(id)) this.notifyUserSubagentStop(this.requireSession(id));
+      }
       const results = await Promise.allSettled([...targets].map(async (id) => {
         const managed = this.sessions.get(id);
         if (!managed || managed.runState.isIdle()) return;
@@ -2858,6 +2866,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     const dispatch = this.activeSubagentDispatches.get(sessionId);
     managed.pendingInterruptionCause = interruptionCause;
     managed.runState.stopping();
+    if (interruptionCause === "user_abort") this.notifyUserSubagentStop(managed);
     // Unsent queued messages go back to the editor whole: the text and the
     // paths staged with it (round 1 dropped the staged paths — that loss is
     // the bug this fixes).
@@ -2925,6 +2934,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       })),
     ];
     const dispatchId = this.activeSubagentDispatches.get(sessionId)?.id;
+    this.notifyUserSubagentAction(managed, "user-guidance");
     managed.retractingQueue = true;
     try {
       // One clear of Pi's queue; the mirror catches up with the re-queues.
@@ -3420,6 +3430,10 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
   async disposeAll(): Promise<void> {
     const sessions = [...this.sessions.values()];
     this.sessions.clear();
+    for (const [id, batch] of this.pendingSubagentNotices) {
+      clearTimeout(batch.timer);
+      this.flushSubagentNotices(id);
+    }
     await Promise.all(sessions.map((managed) => this.disposeManaged(managed)));
   }
 
@@ -4826,9 +4840,15 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     child: ManagedSession,
     outcome: ChildOutcome,
   ): void {
-    // The replacement turn reports the user's action once it starts.
-    if (outcome.cause === "user_continuation") return;
+    // User operations have their own notices. An interrupted replacement's
+    // old run does not report a separate outcome.
+    if (outcome.cause === "user_continuation" || outcome.cause === "user_abort") return;
     this.deliverSubagentMail(child, outcome);
+  }
+
+  private notifyUserSubagentStop(child: ManagedSession): void {
+    const outcome = describeChildOutcome({ status: "interrupted", interruptionCause: "user_abort" });
+    if (outcome) this.queueSubagentNotice(child, outcome);
   }
 
   private notifyUserSubagentAction(
@@ -4839,10 +4859,53 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     const action = event === "user-retry"
       ? "The user is retrying this subagent's turn."
       : "The user sent new guidance directly to this subagent and may be adjusting its task.";
-    this.deliverSubagentMail(child, {
+    this.queueSubagentNotice(child, {
       event,
       body: `${action} Normally no action is needed from you. Await its subsequent result.`,
     });
+  }
+
+  private queueSubagentNotice(
+    child: ManagedSession,
+    notice: Pick<AgentMailEnvelope, "event" | "cause" | "body">,
+  ): void {
+    const leadId = this.subagentReplyTarget(child);
+    if (!leadId) return;
+    const pending = this.pendingSubagentNotices.get(leadId);
+    if (pending) clearTimeout(pending.timer);
+    const notices = pending?.notices ?? [];
+    notices.push({
+      at: new Date().toISOString(), from: child.manifest.sessionId, to: leadId,
+      kind: "lifecycle", ...notice,
+    });
+    const timer = setTimeout(() => this.flushSubagentNotices(leadId), 5_000);
+    timer.unref();
+    this.pendingSubagentNotices.set(leadId, { notices, timer });
+  }
+
+  private flushSubagentNotices(leadId: string): void {
+    const batch = this.pendingSubagentNotices.get(leadId);
+    if (!batch) return;
+    const { notices, timer } = batch;
+    const first = notices[0];
+    const envelope: Omit<AgentMailEnvelope, "delivered"> = notices.length === 1 ? first : {
+      at: first.at,
+      from: "user",
+      to: leadId,
+      kind: "lifecycle",
+      event: "user-operations",
+      body: notices.map(({ from, body }) => {
+        const label = this.sessionAlias(from);
+        return `- ${label ? `${label} (Session ID ${from})` : from}: ${body}`;
+      }).join("\n"),
+    };
+    try {
+      this.deliverEnvelope(leadId, envelope, false);
+      clearTimeout(timer);
+      this.pendingSubagentNotices.delete(leadId);
+    } catch (error) {
+      console.warn("Could not deliver subagent operation notices:", error);
+    }
   }
 
   private deliverSubagentMail(
@@ -4872,6 +4935,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
   private deliverEnvelope(
     targetSessionId: string,
     envelope: Omit<AgentMailEnvelope, "delivered">,
+    wake = true,
   ): void {
     const dirs = getSessionDirs(this.config.dataDir, targetSessionId);
     if (!dirs || !existsSync(dirs.recordsDir)) return;
@@ -4887,15 +4951,15 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       { ...envelope, delivered: true },
       this.agentMailLabel(envelope, target),
     );
-    // A queued subagent or an idle member of a group being stopped can
-    // receive its mail without starting another turn.
-    if (this.queuedSubagentIds.has(targetSessionId) || (
+    // Operation notices, queued subagents, and idle members of a group being
+    // stopped receive mail as context without starting another turn.
+    if (!wake || this.queuedSubagentIds.has(targetSessionId) || (
       target.runState.isIdle() &&
       [...this.stoppingAgentGroups].some((group) => group.has(targetSessionId))
     )) {
       void target.session
         .sendCustomMessage(
-          { customType: "agent-team", content: fragment, display: true, details: { from: envelope.from } },
+          { customType: "agent-team", content: fragment, display: true, details: { from: envelope.from, event: envelope.event ?? null } },
           { triggerTurn: false },
         )
         .catch(() => {});
@@ -6341,7 +6405,7 @@ function titlePrompt(firstUser: string): string {
   return (
     "Give a short title for a conversation that begins with " +
     "the message below. Reply in the same language as the message. " +
-    "Use 8–12 characters for a Chinese title and 5–8 words for other titles. " +
+    "Use 8–12 characters for a Chinese title, or 4–6 words and at most 40 characters for an English title. " +
     "Reply with only the title — no quotes, no trailing punctuation.\n\n" +
     firstUser.slice(0, 2000)
   );
@@ -6382,7 +6446,7 @@ function contentToText(content: unknown): string {
   return "";
 }
 
-/** Normalize an automatic title: 12 characters in Chinese, otherwise 8 words / 60 chars. */
+/** Normalize the model's automatic title. User-chosen names do not pass through here. */
 export function cleanTitle(raw: string): string | null {
   let t = (raw.split(/\r?\n/)[0] ?? "").trim();
   t = t
@@ -6393,8 +6457,11 @@ export function cleanTitle(raw: string): string | null {
   if (/\p{Script=Han}/u.test(t) && !/[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(t)) {
     return Array.from(t).slice(0, 12).join("").trim();
   }
+  const latin = /\p{Script=Latin}/u.test(t) &&
+    !/[^\P{L}\p{Script=Latin}]/u.test(t);
   const words = t.split(/\s+/);
-  if (words.length > 8) t = words.slice(0, 8).join(" ");
-  if (t.length > 60) t = t.slice(0, 60).trim();
+  const wordLimit = latin ? 6 : 8;
+  if (words.length > wordLimit) t = words.slice(0, wordLimit).join(" ");
+  t = Array.from(t).slice(0, latin ? 40 : 60).join("").trimEnd();
   return t || null;
 }

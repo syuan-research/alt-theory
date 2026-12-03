@@ -24,7 +24,7 @@ import { replyStopLine, retryDroppedLine } from "@/lib/replyStop";
 import { toolOutcome, type ToolOutcome } from "@/lib/toolOutcome";
 import { relatedDisplayMarker } from "@/lib/sessionList";
 import { isListMember } from "@/lib/listMember";
-import { locateInList, showInList } from "@/lib/listLocate";
+import { locateInList, useListHover } from "@/lib/listLocate";
 import { draggableSession } from "@/lib/sessionDrag";
 import { isVisibleSessionWarning } from "@/lib/manifest";
 import { copyText } from "@/lib/clipboard";
@@ -529,7 +529,7 @@ function AgentReferenceLink({ agent }: { agent: AgentReference }) {
   const menu = useContextMenu();
   const [unavailable, setUnavailable] = useState(false);
   // Hovering shows where the agent is in the conversation list; leaving puts the list back.
-  const hover = useRef<{ timer?: number; undo?: (restoreScroll?: boolean) => void }>({});
+  const listHover = useListHover();
   const listed = agent.sessionId ? app.sessions.find((session) => session.sessionId === agent.sessionId) : undefined;
   const items = (): ContextMenuItem[] => {
     if (!agent.sessionId) return [];
@@ -580,18 +580,7 @@ function AgentReferenceLink({ agent }: { agent: AgentReference }) {
         menu.openAt(rect.left, rect.bottom, items(), event.currentTarget);
       }}
       {...draggableSession(agent.sessionId, agentDisplay(app, agent).alias)}
-      onMouseEnter={() => {
-        if (!agent.sessionId) return;
-        hover.current.timer = window.setTimeout(() => {
-          hover.current.undo = showInList(agent.sessionId!, familyOf()) ?? undefined;
-        }, 300);
-      }}
-      onMouseLeave={() => {
-        window.clearTimeout(hover.current.timer);
-        hover.current.timer = undefined;
-        hover.current.undo?.();
-        hover.current.undo = undefined;
-      }}
+      {...listHover(agent.sessionId, familyOf)}
     >{agent.label}</button>
     {unavailable && <span role="status">{" · "}{t("Conversation unavailable")}</span>}
     {menu.element}

@@ -8,11 +8,12 @@ test("cleanTitle normalizes a model reply into a short title", () => {
   // Uses only the first line.
   assert.equal(cleanTitle("A title\nsecond line ignored"), "A title");
   assert.equal(cleanTitle("梳理访谈材料中的关键主题与证据"), "梳理访谈材料中的关键主题");
-  // Caps at 8 words.
+  // English names use both a word cap and a character cap.
   assert.equal(
     cleanTitle("one two three four five six seven eight nine ten"),
-    "one two three four five six seven eight"
+    "one two three four five six"
   );
+  assert.equal(cleanTitle("Understanding comparative phenomenological approaches")?.length, 40);
   // Empty / whitespace → null (caller keeps the first-words snippet).
   assert.equal(cleanTitle(""), null);
   assert.equal(cleanTitle("   \n  "), null);

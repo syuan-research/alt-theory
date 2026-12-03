@@ -31,6 +31,7 @@ export interface AgentMailEnvelope {
     | "interrupted"
     | "user-guidance"
     | "user-retry"
+    | "user-operations"
     | "input-requested"
     /** A message to this conversation could not be sent (approval timed out). */
     | "undelivered";

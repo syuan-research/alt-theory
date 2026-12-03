@@ -9,6 +9,7 @@ import { useContextMenu, type ContextMenuItem } from "@/components/shell/Context
 import { targetTitle } from "@/lib/viewTarget";
 import { Grab } from "@/components/ui/Grab";
 import { draggableSession, draggedSession, SESSION_MIME } from "@/lib/sessionDrag";
+import { useListHover } from "@/lib/listLocate";
 
 /**
  * Desks (工作位, owner 2026-11-26): shown in the left list, as a card on the
@@ -62,6 +63,8 @@ export function useDeskRows() {
       const file = desk.file ? (desk.file.file ? targetTitle(desk.file.file) ?? desk.file.file.path : desk.file.change?.title ?? "").split(/[\\/]/).at(-1) : null;
       return {
         id: desk.id,
+        sessionId: desk.sessionId,
+        familyId: summary?.lineagePath?.[0],
         active: desk.active,
         file: Boolean(file),
         title: file || conversationTitle || t("New conversation"),
@@ -111,6 +114,7 @@ export function DesksBlock() {
   const main = useMainView();
   const shell = useShell();
   const rows = useDeskRows();
+  const listHover = useListHover();
   const [folded, setFoldedState] = useState(() => { try { return window.localStorage.getItem(FOLD_KEY) === "1"; } catch { return false; } });
   const setFolded = (next: boolean) => {
     setFoldedState(next);
@@ -136,6 +140,7 @@ export function DesksBlock() {
                 aria-current={row.active || undefined}
                 data-tip={`${row.title} · ${row.place}`}
                 {...row.drag}
+                {...listHover(row.sessionId, row.familyId)}
                 onClick={() => open(row.id)}
               />
             ))}
@@ -146,7 +151,7 @@ export function DesksBlock() {
             <div className="workspace-list-head"><span className="workspace-list-title"><i className={`ph ${DESK_ICON} section-icon`} aria-hidden="true" /><span className="lbl">{t("Desks")}</span></span><span className="ws-count">{rows.length}</span></div>
             {rows.map((row) => (
               <div className="session-row workspace-row" key={row.id}>
-                <button type="button" className={`sess${row.active ? " active" : ""}`} data-tip={`${row.title} · ${row.place}`} {...row.drag} onClick={() => open(row.id)}>
+                <button type="button" className={`sess${row.active ? " active" : ""}`} data-tip={`${row.title} · ${row.place}`} {...row.drag} {...listHover(row.sessionId, row.familyId)} onClick={() => open(row.id)}>
                   {row.file ? <i className="ph ph-file-text desk-file" aria-hidden="true" /> : null}
                   <span className="s-title">{row.title}</span>
                   <span className="workspace-place">{row.place}</span>
@@ -171,6 +176,7 @@ export function DeskChips({ chipsRef }: { chipsRef?: React.Ref<HTMLDivElement> }
   const main = useMainView();
   const shell = useShell();
   const rows = useDeskRows();
+  const listHover = useListHover();
   const menu = useDeskMenu();
   return (
     <>
@@ -183,6 +189,7 @@ export function DeskChips({ chipsRef }: { chipsRef?: React.Ref<HTMLDivElement> }
             aria-current={row.active || undefined}
             data-tip={`${row.title} · ${row.place}`}
             {...row.drag}
+            {...listHover(row.sessionId, row.familyId)}
             onClick={() => { shell.openApp(); main.switchWorkspace(row.id); }}
           >
             {row.file ? <i className="ph ph-file-text" aria-hidden="true" /> : null}

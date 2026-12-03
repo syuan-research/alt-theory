@@ -2623,6 +2623,8 @@ function agentMailEventLabel(event: string): string {
       return t("user guidance");
     case "user-retry":
       return t("user retry");
+    case "user-operations":
+      return t("user operations");
     case "input-requested":
       return t("needs input");
     case "undelivered":
