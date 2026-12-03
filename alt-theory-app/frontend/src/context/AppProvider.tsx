@@ -308,7 +308,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
         message.type === "session_activity" &&
         (message.payload.listChanged ||
           !sessionsRef.current.some((row) => row.sessionId === message.payload.sessionId));
-      if (listMoved || changes.length > 0) refreshSoon();
+      // Entering or leaving an approval during the same turn only changes
+      // the badge. A turn starting or settling also moves durable row data.
+      const turnMoved = changes.some(({ before, now }) =>
+        before === "idle" || before === "failed" || now === "idle" || now === "failed",
+      );
+      if (listMoved || turnMoved) refreshSoon();
       return changes;
     },
     [refreshSoon],

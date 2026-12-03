@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, unlinkSync } from "fs";
 import { join } from "path";
-import { writeJsonAtomic } from "../core/data-dir.js";
+import { noteSessionCatalogChange, writeJsonAtomic } from "../core/data-dir.js";
 
 export interface DeletedSessionRecord {
   schemaVersion: 1;
@@ -73,7 +73,10 @@ export function writeDeletedSessionRecord(
 
 export function removeDeletedSessionRecord(recordsDir: string): void {
   const path = join(recordsDir, "deleted.json");
-  if (existsSync(path)) unlinkSync(path);
+  if (existsSync(path)) {
+    unlinkSync(path);
+    noteSessionCatalogChange(recordsDir);
+  }
 }
 
 export interface KeptFile {

@@ -4,6 +4,7 @@ import { tmpdir } from "os";
 import { join, resolve } from "path";
 import test from "node:test";
 import { parseAgentMailFrame } from "../core/agent-mail-frame.js";
+import { writeJsonAtomic } from "../core/data-dir.js";
 import { PEER_ALLOW_ALWAYS, PEER_ALLOW_MESSAGES, SessionService } from "./session-service.js";
 import {
   appendAgentMail,
@@ -20,7 +21,14 @@ import {
 } from "./agent-team.js";
 import { DEFAULT_SUBAGENT_CONFIG } from "./subagent-config.js";
 import { readV4SessionHeader } from "./session-records.js";
-import { listSessionSummaries, readSessionDetail, readSubagentDispatchOutcomes, softDeleteSession } from "./session-store.js";
+import {
+  listSessionSummaries,
+  readSessionDetail,
+  readSubagentDispatchOutcomes,
+  retainSessionCatalog,
+  softDeleteSession,
+  withChangesProjectionCounts,
+} from "./session-store.js";
 import type { SessionServiceEvent } from "./session-service.js";
 import { describeFailure } from "../core/failure.js";
 
@@ -310,6 +318,7 @@ test("spawn with a role writes that role on the child's assembly manifest", asyn
 test("spawn birth: parent is told, and the accepted run lists the fresh child while empty roots stay hidden", async () => {
   const fixture = setupFixture();
   const service = createTestService(fixture);
+  const releaseCatalog = retainSessionCatalog(fixture.dataDir);
   try {
     const parent = await service.createSession(SELECTORS);
     stubEchoPrompt(managedOf(service, parent.sessionId), "parent answer");
@@ -341,8 +350,19 @@ test("spawn birth: parent is told, and the accepted run lists the fresh child wh
     assert.ok(listed, "fresh subagent child must be catalog-listed");
     assert.equal(listed?.forkedFrom?.sessionId, parent.sessionId);
     assert.equal(listed?.forkedFrom?.purpose, "subagent");
+
+    const warmLookup = withChangesProjectionCounts(() => service.listSubagents(parent.sessionId));
+    assert.equal(warmLookup.partsReads, 0, "agent lookup shares the warm list catalog");
+    assert.match(await warmLookup.result, new RegExp(spawned.sessionId));
+
+    const child = managedOf(service, spawned.sessionId);
+    writeJsonAtomic(join(child.manifest.recordsDir, "ui-alias.json"), { alias: "Review" });
+    const refreshed = withChangesProjectionCounts(() => listSessionSummaries(fixture.dataDir));
+    assert.equal(refreshed.partsReads, 1, "only the renamed child is re-read");
+    assert.equal(refreshed.result.sessions.find((row) => row.sessionId === spawned.sessionId)?.alias, "Review");
   } finally {
     await service.disposeAll();
+    releaseCatalog();
   }
 });
 

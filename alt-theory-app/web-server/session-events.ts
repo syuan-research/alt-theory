@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import { appendFileSync, mkdirSync } from "fs";
 import { join, resolve } from "path";
+import { noteSessionCatalogChange } from "../core/data-dir.js";
 
 export type SessionEventType =
   | "session_created"
@@ -63,5 +64,8 @@ export function appendSessionEvent(
     `${JSON.stringify(event)}\n`,
     "utf-8"
   );
+  if (event.type === "run_completed" || event.type === "run_failed" || event.type === "run_aborted") {
+    noteSessionCatalogChange(resolvedRecordsDir);
+  }
   return event;
 }

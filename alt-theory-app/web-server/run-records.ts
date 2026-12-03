@@ -1,5 +1,6 @@
 import { appendFileSync, existsSync, readFileSync } from "fs";
 import { join } from "path";
+import { noteSessionCatalogChange } from "../core/data-dir.js";
 
 export type RunStatus =
   | "accepted"
@@ -69,6 +70,7 @@ export function appendRunRecord(
     ...record,
   };
   appendFileSync(runsPath(recordsDir), `${JSON.stringify(value)}\n`, "utf-8");
+  noteSessionCatalogChange(recordsDir);
   return value;
 }
 

@@ -44,6 +44,7 @@ import {
   allocateReadableSessionId,
   createSessionDirs,
   getSessionDirs,
+  noteSessionCatalogChange,
   resolveSessionsRoot,
   writeJsonAtomic,
   type SessionDirectories,
@@ -5654,6 +5655,9 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       }
       case "message_end":
         if (this.sessions.get(managed.manifest.sessionId) !== managed) break;
+        // Pi writes its own history. Like the app's run records, a persisted
+        // message can move the row's display snippet or recent-activity time.
+        noteSessionCatalogChange(managed.manifest.recordsDir);
         if (event.message.role === "assistant" &&
           event.message.stopReason !== "error" && event.message.stopReason !== "aborted" &&
           this.recordFailure(managed, null)) {

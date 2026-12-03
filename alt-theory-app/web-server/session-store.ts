@@ -21,6 +21,8 @@ import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, parse, relative, resolve, sep } from "path";
 import type { AssemblyManifest } from "../core/alt-theory-core.js";
 import {
+  noteSessionCatalogRecordChange,
+  observeSessionCatalogChanges,
   resolveSessionRoot,
   resolveSessionsRoot,
 } from "../core/data-dir.js";
@@ -1097,6 +1099,7 @@ export function writeSessionTextFile(
   const out = applyTextFlags(content, readTextFlags(target.path));
   const finalPath = options.conflictCopy ? conflictCopyPath(target.path) : target.path;
   writeTextFilePreservingIdentity(finalPath, out);
+  noteSessionCatalogRecordChange(finalPath);
   return readSessionTextFile(
     dataDir,
     sessionId,
@@ -1126,6 +1129,7 @@ export function deleteSessionTextFile(
     updatedAt: stats.mtime.toISOString(),
   };
   unlinkSync(target.path);
+  noteSessionCatalogRecordChange(target.path);
   return deleted;
 }
 
@@ -1174,16 +1178,76 @@ function listSessionDirIds(dataDir: string): string[] {
     .map((entry) => entry.name);
 }
 
+interface SessionCatalog {
+  users: number;
+  stopObserving: () => void;
+  directoryTime?: number | null;
+  rows: Map<string, SessionSummary | null>;
+  dirty: Set<string>;
+  snapshot?: SessionSummary[];
+}
+
+const sessionCatalogs = new Map<string, SessionCatalog>();
+
+/** One catalog for a running server, shared by REST, agent lookup and family operations. */
+export function retainSessionCatalog(dataDir: string): () => void {
+  const root = resolve(dataDir);
+  let catalog = sessionCatalogs.get(root);
+  if (!catalog) {
+    const dirty = new Set<string>();
+    catalog = {
+      users: 0,
+      stopObserving: observeSessionCatalogChanges(root, (id) => dirty.add(id)),
+      rows: new Map(),
+      dirty,
+    };
+    sessionCatalogs.set(root, catalog);
+  }
+  const retained = catalog;
+  retained.users++;
+  return () => {
+    if (--retained.users > 0) return;
+    retained.stopObserving();
+    sessionCatalogs.delete(root);
+  };
+}
+
+function projectCatalog(rows: Iterable<SessionSummary | null>): SessionSummary[] {
+  const summaries = [...rows].filter((row): row is SessionSummary => row !== null);
+  return withLineage(summaries.sort(compareSessionActivity));
+}
+
 function allSessionSummaries(dataDir: string): SessionSummary[] {
-  const resolvedDataDir = resolve(dataDir);
-  const sessionsRoot = resolveSessionsRoot(resolvedDataDir);
-  if (!existsSync(sessionsRoot)) return [];
-  const sessions = readdirSync(sessionsRoot, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => readSessionSummary(resolvedDataDir, entry.name))
-    .filter((summary): summary is SessionSummary => summary !== null)
-    .sort(compareSessionActivity);
-  return withLineage(sessions);
+  const root = resolve(dataDir);
+  const catalog = sessionCatalogs.get(root);
+  if (!catalog) {
+    return projectCatalog(listSessionDirIds(root).map((id) => readSessionSummary(root, id)));
+  }
+
+  // Directory changes can add or drop conversation folders. Only the names
+  // need re-reading; a normal run changes records inside one existing folder.
+  const directoryTime = statSync(resolveSessionsRoot(root), { throwIfNoEntry: false })?.mtimeMs ?? null;
+  if (catalog.directoryTime !== directoryTime) {
+    const ids = new Set(listSessionDirIds(root));
+    for (const id of catalog.rows.keys()) {
+      if (!ids.has(id)) {
+        catalog.rows.delete(id);
+        catalog.snapshot = undefined;
+      }
+    }
+    for (const id of ids) {
+      if (!catalog.rows.has(id)) catalog.dirty.add(id);
+    }
+    catalog.directoryTime = directoryTime;
+  }
+
+  for (const id of catalog.dirty) {
+    catalog.snapshot = undefined;
+    catalog.rows.set(id, readSessionSummary(root, id));
+    // Reading can migrate this row's snippet. The returned row already has it.
+    catalog.dirty.delete(id);
+  }
+  return catalog.snapshot ??= projectCatalog(catalog.rows.values());
 }
 
 /**

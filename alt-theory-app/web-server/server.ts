@@ -52,6 +52,7 @@ import {
   listDeletedSessionSummaries,
   listSessionTextFiles,
   listSessionSummaries,
+  retainSessionCatalog,
   deleteKeptFiles,
   permanentDeletionFiles,
   permanentlyDeleteSession,
@@ -2363,6 +2364,7 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
     },
   });
 
+  httpServer.once("close", retainSessionCatalog(dataDir));
   const stopTrashSweep = sweepExpiredDeletedSessions(
     dataDir,
     (sessionId) => sessionService.isOpen(sessionId),

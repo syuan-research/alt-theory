@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
 import type { ServerMessage } from "@/api/types";
-import { useApp } from "@/context/AppProvider";
 import { useShell } from "@/context/ShellContext";
 import { ConversationScope, useConversationContext, useTurnParts } from "@/context/ConversationContext";
 import { useMainView } from "@/context/MainView";
@@ -20,7 +19,6 @@ import { Composer } from "./Composer";
  * width and the header line differ. Message actions use this pane's conversation.
  */
 export function ChildConversation({ sessionId }: { sessionId: string }) {
-  const app = useApp();
   const shell = useShell();
   const main = useMainView();
   const { conversation, parts } = useConversation({
@@ -34,7 +32,6 @@ export function ChildConversation({ sessionId }: { sessionId: string }) {
             if (seed) updateDraft(message.payload.sessionId, (draft) => ({ ...draft, text: seed.text }));
           }
           shell.openTarget({ kind: "conversation", sessionId: message.payload.sessionId });
-          void app.refreshSessions();
           break;
         case "related_session_created":
           // A subagent spawned from this pane never opens the rail; its
@@ -45,7 +42,6 @@ export function ChildConversation({ sessionId }: { sessionId: string }) {
             if (seed) main.seedChild({ sessionId: message.payload.sessionId, ...seed });
             shell.openTarget({ kind: "conversation", sessionId: message.payload.sessionId });
           }
-          void app.refreshSessions();
           break;
         default:
           break;

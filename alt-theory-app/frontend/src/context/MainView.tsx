@@ -146,7 +146,6 @@ export function MainViewProvider({ children }: { children: ReactNode }) {
           const seed = creatingSeed();
           if (seed) setChildSeed({ sessionId: message.payload.sessionId, ...seed });
         }
-        void app.refreshSessions();
         break;
       case "branch_created":
         // Main conversation stays in the center; the branch opens on the right.
@@ -155,7 +154,6 @@ export function MainViewProvider({ children }: { children: ReactNode }) {
           const seed = creatingSeed();
           if (seed) setChildSeed({ sessionId: message.payload.sessionId, ...seed });
         }
-        void app.refreshSessions();
         break;
       default:
         break;

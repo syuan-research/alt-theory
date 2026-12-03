@@ -7,7 +7,7 @@ import {
   writeFileSync,
 } from "fs";
 import { homedir } from "os";
-import { dirname, isAbsolute, join, relative, resolve } from "path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "path";
 
 export interface SessionDirectories {
   sessionId: string;
@@ -138,6 +138,44 @@ export function resolveSessionsRoot(dataDir: string): string {
   return join(resolve(dataDir), "sessions");
 }
 
+// The durable inputs to a catalog row. Run and lifecycle JSONL records are
+// appended rather than atomically replaced, so their writers notify directly.
+const catalogRecords = new Set([
+  "session.json",
+  "assembly-manifest.json",
+  "session-metrics.json",
+  "ui-alias.json",
+  "deleted.json",
+]);
+const catalogListeners = new Map<string, Set<(sessionId: string) => void>>();
+
+export function observeSessionCatalogChanges(
+  dataDir: string,
+  listener: (sessionId: string) => void,
+): () => void {
+  const root = resolveSessionsRoot(dataDir);
+  const listeners = catalogListeners.get(root) ?? new Set();
+  catalogListeners.set(root, listeners);
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0) catalogListeners.delete(root);
+  };
+}
+
+export function noteSessionCatalogChange(recordsDir: string): void {
+  if (basename(recordsDir) !== "records") return;
+  const sessionRoot = dirname(resolve(recordsDir));
+  const sessionId = basename(sessionRoot);
+  for (const listener of catalogListeners.get(dirname(sessionRoot)) ?? []) {
+    listener(sessionId);
+  }
+}
+
+export function noteSessionCatalogRecordChange(path: string): void {
+  if (catalogRecords.has(basename(path))) noteSessionCatalogChange(dirname(path));
+}
+
 export function resolveSessionRoot(
   dataDir: string,
   sessionId: string
@@ -178,6 +216,7 @@ export function writeJsonAtomic(path: string, value: unknown): void {
   try {
     writeFileSync(tempPath, `${JSON.stringify(value, null, 2)}\n`, "utf-8");
     renameSync(tempPath, resolvedPath);
+    noteSessionCatalogRecordChange(resolvedPath);
   } finally {
     rmSync(tempPath, { force: true });
   }
