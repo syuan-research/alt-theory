@@ -132,6 +132,13 @@ framework named in the title.
    reports what the paper did, said, and found, as the paper presents it,
    with the certainty the authors give it; nothing else goes in. What the
    results mean and how they should be used are the reader's to judge.
+   Source material may carry conversion damage, in tables more than in
+   prose. The summary writes only what the material confirms, and a table
+   it can read confirms like any other part. When a table's values can no
+   longer be tied to their rows or columns, the prose wins over the table;
+   a value that survives only there may be carried with a note to verify it
+   against the original; when nothing can be confirmed, say so in the
+   report instead of guessing.
 2. **Heuristic points.** The type points below guide coverage when they
    match; the summary is not limited to them. For a paper that matches
    nothing well, take the transferable parts of the points and add what the
@@ -322,6 +329,13 @@ A knowledge base is a folder holding `at-kb.md`. When a summary goes into one:
 
 1. Write the summary into the knowledge base folder — where the user says,
    otherwise its top level.
+   What `related` points to must stay readable (a PDF is; a Markdown copy
+   with extracted figures is preferred); when material arrives as a PDF
+   and the user has not said otherwise, make the copy rather than ask.
+   Keep the copy in the knowledge base; when the user keeps materials in
+   one central store, link it instead of duplicating — duplication
+   fragments maintenance. If it is unclear whether a location is central,
+   ask the user.
 2. Keep `at-kb-index.tsv` in step: one row per summary, first column `file`
    (the summary's path relative to the knowledge base), then the columns
    its header names — for paper summaries `title`, `author`, `year`,
