@@ -401,7 +401,7 @@ export function Composer({ variant, placement = "center" }: {
                   content: (
                     <>
                       {/* The gear takes the card's left end (owner 2026-11-27): the card's own icon is on its spine. */}
-                      <CtxPicker
+                      {!right && <CtxPicker
                         className="steer-config"
                         icon="ph-gear"
                         label={t("Choose buttons")}
@@ -436,7 +436,7 @@ export function Composer({ variant, placement = "center" }: {
                               </button>
                             );
                           })}
-                      </CtxPicker>
+                      </CtxPicker>}
                       <div className="steer-chips" ref={steerChipsRef}>
                         {app.presetButtons.map((name) => {
                           const active = presetState?.name === name ? presetState : null;
