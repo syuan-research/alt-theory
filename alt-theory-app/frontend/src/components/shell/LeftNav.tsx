@@ -1674,9 +1674,9 @@ function SessionNode({
           </summary>
           <div className="list-menu">
             {/* The same items as the right-click menu: one list, two ways in. */}
-            {contextItems().map((item) => (
+            {contextItems().map((item, index, items) => (
               <Fragment key={item.label}>
-                {item.separator ? <div className="sep" /> : null}
+                {item.separator || items[index - 1]?.separatorAfter ? <div className="sep" /> : null}
                 <button onClick={(event) => { closeMenu(event); item.onSelect(); }}>
                   {item.icon ? <i className={`ph ${item.icon}`} /> : null}
                   {item.label}

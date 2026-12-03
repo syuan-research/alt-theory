@@ -16,6 +16,7 @@ export function agentStopActions(sessionId: string) {
   const all: ContextMenuItem = {
     label: t("Stop all agents"),
     icon: "ph-stop",
+    separatorAfter: true,
     onSelect: () => stop("all"),
   };
   return { family, items: [current, family, all] };
