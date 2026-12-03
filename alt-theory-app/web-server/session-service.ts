@@ -6339,8 +6339,9 @@ export function isUnknownModelError(err: unknown): boolean {
 /** The auto-title request: a bare completion, no app system prompt, no tools. */
 function titlePrompt(firstUser: string): string {
   return (
-    "Give a short 5-8 word title for a conversation that begins with " +
+    "Give a short title for a conversation that begins with " +
     "the message below. Reply in the same language as the message. " +
+    "Use 8–12 characters for a Chinese title and 5–8 words for other titles. " +
     "Reply with only the title — no quotes, no trailing punctuation.\n\n" +
     firstUser.slice(0, 2000)
   );
@@ -6381,8 +6382,7 @@ function contentToText(content: unknown): string {
   return "";
 }
 
-/** Normalize a model's reply into a clean short title: first line, quotes and
- *  trailing punctuation stripped, capped at 8 words / 60 chars. */
+/** Normalize an automatic title: 12 characters in Chinese, otherwise 8 words / 60 chars. */
 export function cleanTitle(raw: string): string | null {
   let t = (raw.split(/\r?\n/)[0] ?? "").trim();
   t = t
@@ -6390,6 +6390,9 @@ export function cleanTitle(raw: string): string | null {
     .replace(/["'“”.\s]+$/, "")
     .trim();
   if (!t) return null;
+  if (/\p{Script=Han}/u.test(t) && !/[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(t)) {
+    return Array.from(t).slice(0, 12).join("").trim();
+  }
   const words = t.split(/\s+/);
   if (words.length > 8) t = words.slice(0, 8).join(" ");
   if (t.length > 60) t = t.slice(0, 60).trim();

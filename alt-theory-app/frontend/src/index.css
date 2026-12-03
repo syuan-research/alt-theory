@@ -1691,8 +1691,10 @@
   .search-related-hit:hover, .search-related-hit:focus-visible { background: var(--row-active); }
   .search-related-hit > span { min-width: 0; display: grid; }
   .search-related-hit small { overflow: hidden; text-overflow: ellipsis; color: var(--text-3); font-size: var(--fs-micro); }
-  .sc-item { background: var(--canvas); border: none; border-radius: var(--r-md); padding: var(--space-control) var(--space-control); margin-bottom: var(--space-tight); cursor: pointer; width: 100%; text-align: left; display: block; }
+  .sc-item { display: flex; align-items: center; background: var(--canvas); border-radius: var(--r-md); margin-bottom: var(--space-tight); }
   .sc-item:hover { background: var(--hover); }
+  .sc-item-open { flex: 1; min-width: 0; padding: var(--space-control); border: 0; border-radius: inherit; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .sc-item > .related-stop { margin-right: var(--space-tight); }
   .sc-item .t { font-size: var(--fs-primary); font-weight: 500; display: flex; align-items: center; gap: var(--space-tight); color: var(--ink-soft); }
   .sc-item .d { font-size: var(--fs-secondary); color: var(--text-3); margin-top: var(--space-hair); }
   .file-item { display: flex; align-items: center; gap: var(--space-tight); padding: var(--row-pad-2) var(--space-tight); border-radius: var(--r-sm); background: none; border: none; margin: 0; cursor: pointer; width: 100%; text-align: left; font-size: var(--fs-primary); color: var(--ink-soft); line-height: var(--row-lh-2); }
@@ -1886,6 +1888,17 @@
   .related-open { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
   .child-switch-row { display: flex; align-items: center; min-width: 0; flex-shrink: 0; }
   .child-switch-row > .child-switch { flex: 1 !important; min-width: 0; }
+  .child-tab { display: inline-flex; flex: none; align-items: stretch; border-radius: var(--r-sm); background: var(--step-on-panel); }
+  .child-tab:has(.related-stop) > [data-tab-key] { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+  .related-stop-family, .related-stop, .child-switch .related-stop {
+    display: inline-grid; place-items: center; flex: none; width: 26px; height: 26px;
+    padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; cursor: pointer;
+  }
+  .related-stop-family { align-self: flex-start; width: 28px; border-radius: var(--r-md); }
+  .related-stop-family,
+  .related-stop:is(:hover, :focus-visible),
+  .child-switch .related-stop:is(:hover, :focus-visible) { background: var(--ink); color: var(--on-ink); }
+  .child-switch .related-stop { height: auto; }
   .rpanel .body:has(.local-page) { display: flex; flex-direction: column; overflow: hidden; }
   .local-page { display: flex; flex-direction: column; flex: 1; min-height: 0; }
   .local-page-actions { padding-bottom: var(--space-tight); }

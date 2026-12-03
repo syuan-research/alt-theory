@@ -19,7 +19,7 @@ export function agentStopActions(sessionId: string) {
     separatorAfter: true,
     onSelect: () => stop("all"),
   };
-  return { family, items: [current, family, all] };
+  return { current, family, items: [current, family, all] };
 }
 
 function stop(scope: Parameters<typeof stopAgents>[0], sessionId?: string): void {

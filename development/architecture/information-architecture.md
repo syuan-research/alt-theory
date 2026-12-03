@@ -67,9 +67,9 @@ surfaces remain designation-gated and absent for everyone else.
 - The left wordmark follows the history list's automatic dimming and recovery.
 - Conversation list rows, transcript agent references, and right-pane Related
   tabs and rows share three stop actions: this agent, all subagents in its
-  conversation family, and all agents in the app. The Related tab strip has
-  a direct family stop button when a subagent tab is present. Opening the
-  subagent first is unnecessary.
+  conversation family, and all agents in the app. The Related tab strip
+  starts with a family stop button. Each running conversation offers a direct
+  stop on its tab and its list row.
 
 - Message actions (copy, retry, edit, more) show on hover; the latest reply
   with text keeps them shown. The user's bubble carries no "You" label

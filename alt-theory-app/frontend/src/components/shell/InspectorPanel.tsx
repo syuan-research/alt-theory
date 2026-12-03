@@ -471,46 +471,56 @@ function RelatedConversations({ list }: { list: ReturnType<typeof useRelatedList
     menu.openAt(rect.left + 18, rect.bottom, sessionMenuItems(child), event.currentTarget);
   };
 
-  const subagentTab = visible.find((row) => row.kind === "subagent")?.session
-    ?? (activeChild?.forkedFrom?.purpose === "subagent" ? activeChild : undefined);
-  const stopFamily = subagentTab && agentStopActions(subagentTab.sessionId).family;
+  const stopCurrentButton = (row: RelatedRow) => {
+    if (row.runStatus !== "running" && row.runStatus !== "awaiting-approval") return null;
+    const action = agentStopActions(row.session.sessionId).current;
+    const label = `${action.label} · ${titleOf(row.session)}`;
+    return (
+      <button type="button" className="related-stop" aria-label={label} data-tip={label} onClick={action.onSelect}>
+        <i className="ph ph-square" aria-hidden="true" />
+      </button>
+    );
+  };
+  const stopFamily = conv.sessionId && agentStopActions(conv.sessionId).family;
   const switcher =
     visible.length > 0 || activeChildId ? (
       <div className="child-switch-row">
-      <TabStrip className="child-switch" activeKey={activeChildId}>
-        {visible.map((row) => (
-          <button
-            key={row.session.sessionId}
-            data-tab-key={row.session.sessionId}
-            {...draggableSession(row.session.sessionId, titleOf(row.session))}
-            className={row.session.sessionId === activeChildId ? "on" : ""}
-            data-tip={row.kind ? `${t({ subagent: "Subagent", fork: "Branch", side: "BTW", advisor: "Advisor" }[row.kind])} · ${titleOf(row.session)}` : titleOf(row.session)}
-            onContextMenu={(event) => menu.open(event, sessionMenuItems(row.session))}
-            onKeyDown={(event) => openMenuFromKey(event, row.session)}
-            onClick={() => {
-              shell.openApp();
-              if (row.session.sessionId === activeChildId) shell.closeTarget();
-              else openRow(row);
-            }}
-          >
-            <i className={`ph ${row.icon}`} />
-            <span className={conversationState(row.runStatus) === "running" ? "activity-shimmer" : undefined}>
-              {titleOf(row.session)}</span>
-            <ConversationState state={conversationState(row.runStatus, main.sessionAlerts[row.session.sessionId])} />
-          </button>
-        ))}
-      </TabStrip>
       {stopFamily && (
         <button
           type="button"
-          className="flat"
+          className="related-stop-family"
           aria-label={stopFamily.label}
           data-tip={stopFamily.label}
           onClick={stopFamily.onSelect}
         >
-          <i className="ph ph-stop" aria-hidden="true" />
+          <i className="ph ph-square" aria-hidden="true" />
         </button>
       )}
+      <TabStrip className="child-switch" activeKey={activeChildId}>
+        {visible.map((row) => (
+          <div className="child-tab" key={row.session.sessionId}>
+            <button
+              data-tab-key={row.session.sessionId}
+              {...draggableSession(row.session.sessionId, titleOf(row.session))}
+              className={row.session.sessionId === activeChildId ? "on" : ""}
+              data-tip={row.kind ? `${t({ subagent: "Subagent", fork: "Branch", side: "BTW", advisor: "Advisor" }[row.kind])} · ${titleOf(row.session)}` : titleOf(row.session)}
+              onContextMenu={(event) => menu.open(event, sessionMenuItems(row.session))}
+              onKeyDown={(event) => openMenuFromKey(event, row.session)}
+              onClick={() => {
+                shell.openApp();
+                if (row.session.sessionId === activeChildId) shell.closeTarget();
+                else openRow(row);
+              }}
+            >
+              <i className={`ph ${row.icon}`} />
+              <span className={conversationState(row.runStatus) === "running" ? "activity-shimmer" : undefined}>
+                {titleOf(row.session)}</span>
+              <ConversationState state={conversationState(row.runStatus, main.sessionAlerts[row.session.sessionId])} />
+            </button>
+            {stopCurrentButton(row)}
+          </div>
+        ))}
+      </TabStrip>
       {activeChildId ? <button type="button" className="flat" aria-label={t("Sort and filter")}
         data-tip={t("Sort and filter")} aria-expanded={controlsOpen}
         onClick={() => setControlsOpen((open) => !open)}>
@@ -565,27 +575,30 @@ function RelatedConversations({ list }: { list: ReturnType<typeof useRelatedList
   };
 
   const item = (row: RelatedRow) => (
-    <button
-      key={row.session.sessionId}
-      className="sc-item"
-      {...draggableSession(row.session.sessionId, titleOf(row.session))}
-      onContextMenu={(event) => menu.open(event, sessionMenuItems(row.session))}
-      onKeyDown={(event) => openMenuFromKey(event, row.session)}
-      onClick={() => openRow(row)}
-    >
-      <div className="t">
-        <i className={`ph ${row.icon}`} />
-        <span className={conversationState(row.runStatus) === "running" ? "activity-shimmer" : undefined}>
-          {titleOf(row.session)}</span>
-        <ConversationState state={conversationState(row.runStatus, main.sessionAlerts[row.session.sessionId])} />
-      </div>
-      <div className="d">{detailOf(row)}</div>
-      {row.session.workspacePrimaryDir && row.session.workspacePrimaryDir !== ownFolder ? (
-        <div className="d fline">
-          <i className="ph ph-folder" /> {t("In {folder}", { folder: folderLabel(row.session.workspacePrimaryDir) })}
+    <div className="sc-item" key={row.session.sessionId}>
+      <button
+        type="button"
+        className="sc-item-open"
+        {...draggableSession(row.session.sessionId, titleOf(row.session))}
+        onContextMenu={(event) => menu.open(event, sessionMenuItems(row.session))}
+        onKeyDown={(event) => openMenuFromKey(event, row.session)}
+        onClick={() => openRow(row)}
+      >
+        <div className="t">
+          <i className={`ph ${row.icon}`} />
+          <span className={conversationState(row.runStatus) === "running" ? "activity-shimmer" : undefined}>
+            {titleOf(row.session)}</span>
+          <ConversationState state={conversationState(row.runStatus, main.sessionAlerts[row.session.sessionId])} />
         </div>
-      ) : null}
-    </button>
+        <div className="d">{detailOf(row)}</div>
+        {row.session.workspacePrimaryDir && row.session.workspacePrimaryDir !== ownFolder ? (
+          <div className="d fline">
+            <i className="ph ph-folder" /> {t("In {folder}", { folder: folderLabel(row.session.workspacePrimaryDir) })}
+          </div>
+        ) : null}
+      </button>
+      {stopCurrentButton(row)}
+    </div>
   );
 
   return (

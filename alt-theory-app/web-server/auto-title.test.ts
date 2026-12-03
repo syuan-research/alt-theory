@@ -7,6 +7,7 @@ test("cleanTitle normalizes a model reply into a short title", () => {
   assert.equal(cleanTitle('"Debugging the login flow."'), "Debugging the login flow");
   // Uses only the first line.
   assert.equal(cleanTitle("A title\nsecond line ignored"), "A title");
+  assert.equal(cleanTitle("梳理访谈材料中的关键主题与证据"), "梳理访谈材料中的关键主题");
   // Caps at 8 words.
   assert.equal(
     cleanTitle("one two three four five six seven eight nine ten"),

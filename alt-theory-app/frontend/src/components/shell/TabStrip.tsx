@@ -26,8 +26,8 @@ function revealChip(strip: HTMLElement, chip: HTMLElement) {
   const edge = strip.getBoundingClientRect();
   const left = edge.left + parseFloat(style.paddingLeft);
   const right = edge.right - parseFloat(style.paddingRight);
-  const box = chip.getBoundingClientRect();
   const item = chip.parentElement && chip.parentElement !== strip ? chip.parentElement : chip;
+  const box = item.getBoundingClientRect();
   const before = item.previousElementSibling ? PEEK : 0;
   const after = item.nextElementSibling ? PEEK : 0;
   let next = strip.scrollLeft;
