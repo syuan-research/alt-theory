@@ -1436,22 +1436,16 @@
   .composer .row.tiny .ctx-ring { font-size: 0; gap: 0; }
   .composer .row.tiny > .send.continue span { display: none; }
   .composer .row > .flat,
-  .composer .row > .send,
   .flat { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-secondary); color: var(--text-2); cursor: pointer; background: none; border: none; padding: 2px 4px; border-radius: var(--r-sm); }
   .flat:hover { background: var(--hover); color: var(--ink); }
   .flat:disabled { opacity: 0.45; cursor: default; }
   .flat:disabled:hover { background: none; color: var(--text-2); }
   .flat i.caret { font-size: 0.7rem; color: var(--text-3); }
   .send { width: 34px; height: 30px; border-radius: var(--r-md); border: none; background: var(--ink); color: var(--on-ink); cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-  /* Stop keeps the ink CTA fill (owner 2026-10-29): the row flattens .send to
-     a ghost icon, but Stop is the standard adaptive black button in both
-     composers (light: near-black; dark: light ink). */
-  .composer .row > .send.stop { background: var(--ink); color: var(--on-ink); border-radius: var(--r-md); }
-  .send:disabled { opacity: 0.45; cursor: default; }
+  .composer .row > .send { font-size: var(--fs-secondary); }
+  .send:disabled { background: transparent; color: var(--ink); cursor: default; }
   .send.continue { width: auto; gap: 6px; padding: 0 12px; font-size: var(--fs-secondary); white-space: nowrap; }
-  /* Same ink and weight as its neighbours in the row; a small solid play mark keeps it findable. */
-  .composer .row > .send.continue { color: var(--text-2); font-weight: 400; padding: 2px 8px; }
-  .composer .row > .send.continue:hover { color: var(--ink); }
+  .composer .row > .send.continue { font-weight: 400; padding: 2px 8px; }
   .send.continue::before { content: ""; width: 7px; height: 8px; flex: none; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); }
   .composer-notes .run-tip-more { color: var(--text-3); }
 

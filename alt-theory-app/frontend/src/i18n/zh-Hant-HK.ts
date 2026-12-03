@@ -721,6 +721,7 @@ const catalog: Record<string, string> = {
   "Provider name is required before fetching models.": "獲取模型前需要服務商名稱。",
   "Provider name, Base URL, and at least one model id are needed first.": "需要先提供服務商名稱、基礎 URL 和至少一個模型 ID。",
   "Questions about Alt itself, and setup fixes — fresh context.": "關於 Alt 本身的問題和設定修復——全新上下文。",
+  "Queue message": "發送並排隊",
   "Queued — the agent sees it at its next step": "已排隊——agent 下一步就能看到",
   "Queued messages": "排隊訊息",
   "Quick setups reflect our current recommendations. Most open-weight models released after August 2026 were designed for autonomous, long-horizon tasks: their thinking is verbose, they prefer polished phrasing over exploring the problem space, and they lean toward acting without authorization. We therefore keep the earlier MiMo v2.5 Pro setups, plus OpenCode Go and OpenRouter for wider model choice. GPT-family models are equally suited to discussion — connect with a ChatGPT subscription via OAuth.": "快捷配置對應當前推薦。2026 年 8 月後多數 open weight 模型係面向自主、長程任務設計，其思考冗長，且偏好咬文嚼字而非探索問題空間，同時傾向未授權行動。因此，我們保留較早的 MiMo v2.5 Pro 相關接法，和模型選擇更多的 OpenCode Go 與 OpenRouter。GPT 系列模型同樣適合討論，建議使用 ChatGPT 訂閱透過 OAuth 連接。",

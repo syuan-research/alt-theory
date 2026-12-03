@@ -23,7 +23,6 @@ import { isWithheld, type SessionVisibility } from "@/api/types";
 import { t } from "@/i18n";
 import { useAutosizeTextarea } from "@/lib/autosizeTextarea";
 import { dismissApprovalHint, useApprovalReviewer } from "@/lib/approvalReviewer";
-import { runPhaseLabels } from "@/lib/runState";
 import { promptWithSessionReferences } from "@/lib/sessionDrag";
 import { ConversationReferences } from "./ConversationReferences";
 
@@ -621,7 +620,8 @@ export function Composer({ variant, placement = "center" }: {
                   className="send"
                   disabled={!canSend}
                   onClick={handleSubmit}
-                  data-tip={runPhaseLabels().queued}
+                  aria-label={t("Queue message")}
+                  data-tip={t("Queue message")}
                 >
                   <i className="ph ph-arrow-up" />
                 </button>
@@ -647,6 +647,7 @@ export function Composer({ variant, placement = "center" }: {
                   className="send"
                   disabled={!canSend}
                   onClick={handleSubmit}
+                  aria-label={t("Send")}
                   data-tip={t("Send")}
                 >
                   <i className="ph ph-arrow-up" />
