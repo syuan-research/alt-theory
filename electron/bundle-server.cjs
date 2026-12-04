@@ -18,6 +18,7 @@
 
 const path = require("path");
 const { performance } = require("perf_hooks");
+const { setSourceMapsSupport } = require("node:module");
 
 async function startBackend(codeRoot, resourceRoot) {
   // Keep cwd usable by libraries and tools that require a real filesystem
@@ -43,7 +44,7 @@ async function startBackend(codeRoot, resourceRoot) {
   );
   const { pathToFileURL } = require("url");
   const serverUrl = pathToFileURL(serverJsPath).href;
-  process.setSourceMapsEnabled(true);
+  setSourceMapsSupport(true);
   const importStart = performance.now();
   const serverMod = await import(serverUrl);
   const importMs = Math.round(performance.now() - importStart);
