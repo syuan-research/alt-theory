@@ -5,6 +5,15 @@
 
 ---
 
+## v2.1.1 — 2026-12-05
+
+This patch adds desktop hardware acceleration and fixes sidebar issues. See the [v2.1.0 Beta changelog](https://github.com/syuan-research/alt-theory/blob/v2.1.0/CHANGELOG.md#v210--2026-12-04) from the same day for the main updates.
+
+- [Smoothness] The desktop app uses GPU acceleration by default and falls back to software rendering if needed.
+- [Smoothness] Slightly improved desktop startup.
+- [Interface] Fixed lag when dragging the right sidebar divider with an HTML preview open.
+- [Interface] Long project names fit on one line, and the file rename field appears below the tabs again.
+
 ## v2.1.0 — 2026-12-04
 
 This update reworks the app’s underlying UI and state architecture to make startup, typing, and parallel subagent work faster and smoother, improves multi-agent stop controls and composer parity, and fixes several Desks, Bookmarks, and menu issues. Continuing V2’s compounding-experience theme, Bookmarks adds tags and an Important flag so saved ideas are easier to organize and reuse across conversations.
