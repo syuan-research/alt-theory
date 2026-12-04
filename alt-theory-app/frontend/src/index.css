@@ -1353,7 +1353,7 @@
   .composer-notes .flat { padding-block: 0; }
   .composer-notes .danger { color: var(--danger); }
   .composer-notes .run-tip { display: flex; align-items: center; gap: var(--space-tight); min-height: 1.25em; color: var(--text-3); font-family: inherit; }
-  .composer-notes .run-notice { max-height: min(8lh, 20vh); overflow-y: auto; overscroll-behavior: contain; overflow-wrap: anywhere; align-items: flex-start; }
+  .composer-notes .run-notice { max-height: min(5.2lh, 13.5vh); overflow-y: auto; overscroll-behavior: contain; overflow-wrap: anywhere; align-items: flex-start; }
   .composer-notes .run-notice > i { flex-shrink: 0; }
   .staged-attachments { display: flex; flex-wrap: wrap; gap: var(--space-tight); margin: 0 var(--space-hair) var(--space-tight); }
   .attachment-chip { display: inline-flex; align-items: center; gap: var(--space-tight); max-width: min(260px, 100%); padding: var(--space-hair) var(--space-tight); background: var(--step-on-white); border: 0; border-radius: var(--r-sm); color: var(--ink); font-size: var(--fs-secondary); }

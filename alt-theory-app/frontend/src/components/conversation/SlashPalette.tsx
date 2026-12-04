@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type KeyboardEvent, type RefObject } from "react";
 import { useApp } from "@/context/AppProvider";
 import { useConversationContext } from "@/context/ConversationContext";
 import { useMainView } from "@/context/MainView";
@@ -136,6 +136,11 @@ export function useSlashPalette({
     command.run(args);
   };
 
+  const dismiss = useCallback(() => {
+    setDismissed(true);
+    setBrowsing(false);
+  }, []);
+
   return {
     open,
     skill,
@@ -155,7 +160,7 @@ export function useSlashPalette({
     run,
     /** The editor changed: a dismissed palette may show again. */
     reset: () => { setDismissed(false); setBrowsing(false); },
-    dismiss: () => { setDismissed(true); setBrowsing(false); },
+    dismiss,
     /** Arrow keys move, Enter runs (unless `canRun` is false). True = handled. */
     onKeyDown(event: KeyboardEvent, canRun = true): boolean {
       if (event.nativeEvent.isComposing || !open) return false;
@@ -187,13 +192,15 @@ export function SkillDraftChip({ palette }: { palette: ReturnType<typeof useSlas
 export function SlashPalette({
   palette,
   className = "slash-palette",
+  containerRef,
 }: {
   palette: ReturnType<typeof useSlashPalette>;
   className?: string;
+  containerRef?: RefObject<HTMLDivElement | null>;
 }) {
   if (!palette.open) return null;
   return (
-    <div className={className}>
+    <div ref={containerRef} className={className}>
       {palette.matches.map((command, index) => (
         <button
           key={command.name}

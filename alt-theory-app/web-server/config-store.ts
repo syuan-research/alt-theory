@@ -1394,6 +1394,10 @@ function enrichPersistedModelFromCatalog(
     result.compat = compat;
   }
 
+  if (result.input === undefined) {
+    result.input = catalog?.input ?? ["text", "image"];
+  }
+
   return result;
 }
 

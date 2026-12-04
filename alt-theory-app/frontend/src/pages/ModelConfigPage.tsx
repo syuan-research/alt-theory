@@ -227,6 +227,7 @@ function emptyModelRow(): ModelRow {
     requiresReasoningContent: false,
     contextWindow: "",
     maxTokens: "",
+    input: ["text", "image"],
     availableThinkingLevels: [],
     maxTokensField: "",
   };
@@ -247,7 +248,10 @@ function rowToConfigModel(row: ModelRow): ConfigModel | null {
   if (Number.isInteger(maxTokens) && maxTokens > 0) {
     model.maxTokens = maxTokens;
   }
-  if (row.input) model.input = row.input;
+  model.input =
+    row.input !== undefined && !row.input.includes("image")
+      ? ["text"]
+      : ["text", "image"];
   if (row.thinkingLevels !== undefined) {
     model.thinkingLevels = row.thinkingLevels;
   }
@@ -1220,10 +1224,13 @@ export function ModelConfigPage({
                           }
                         />
                       </label>
-                      <label className="flex items-end gap-1.5 pb-2 text-[length:var(--fs-secondary)] text-text-secondary">
+                      <label
+                        className="flex items-end gap-1.5 pb-2 text-[length:var(--fs-secondary)] text-text-secondary"
+                        data-tip={t("Check only if this model does not accept images. Image input is enabled by default.")}
+                      >
                         <input
                           type="checkbox"
-                          checked={row.input?.includes("image") ?? false}
+                          checked={row.input !== undefined && !row.input.includes("image")}
                           onChange={(event) =>
                             setModelRows((prev) =>
                               prev.map((item, i) =>
@@ -1231,17 +1238,15 @@ export function ModelConfigPage({
                                   ? {
                                       ...item,
                                       input: event.target.checked
-                                        ? ["text", "image"]
-                                        : item.input
-                                          ? ["text"]
-                                          : undefined,
+                                        ? ["text"]
+                                        : ["text", "image"],
                                     }
                                   : item,
                               ),
                             )
                           }
                         />
-                        {t("Image input")}
+                        {t("No image input")}
                       </label>
                     </div>
                     <div className="model-effort-editor">

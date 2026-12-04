@@ -652,3 +652,25 @@ test("the user's level list beats Pi's shipped definition", async () => {
     { off: null, minimal: null, low: "low", medium: null, high: null, xhigh: null, max: null },
   );
 });
+
+test("custom models default to multimodal image input while preserving explicit text-only opt-out", async () => {
+  const agentDir = mkdtempSync(join(tmpdir(), "alt-theory-model-input-default-"));
+  await upsertProvider(
+    agentDir,
+    {
+      name: "acme-vision",
+      baseUrl: "https://vision.example/v1",
+      api: "openai-completions",
+      apiKey: "sk-test",
+      models: [
+        { id: "m-default" },
+        { id: "m-explicit-vision", input: ["text", "image"] },
+        { id: "m-text-only", input: ["text"] },
+      ],
+    },
+    { keyStorage: "literal" },
+  );
+  assert.deepEqual(writtenProviderModel(agentDir, "acme-vision", "m-default").input, ["text", "image"]);
+  assert.deepEqual(writtenProviderModel(agentDir, "acme-vision", "m-explicit-vision").input, ["text", "image"]);
+  assert.deepEqual(writtenProviderModel(agentDir, "acme-vision", "m-text-only").input, ["text"]);
+});

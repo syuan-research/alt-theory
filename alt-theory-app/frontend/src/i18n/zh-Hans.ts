@@ -533,6 +533,8 @@ const catalog: Record<string, string> = {
   "If a conversation gets long, /compact summarizes the early turns and shows you the summary.": "如果对话变长，/compact会总结较早的轮次，并显示摘要。",
   "If you later join a study, they will provide an install that turns these options on.": "如果后续加入研究，他们会提供启用这些选项的安装。",
   "Image input": "图像输入",
+  "No image input": "不支持图像输入",
+  "Check only if this model does not accept images. Image input is enabled by default.": "仅当该模型不支持图片输入时勾选；默认支持图像输入。",
   "Import a conversation": "导入对话",
   "Import and open": "导入并打开",
   "Import conversations…": "导入对话…",

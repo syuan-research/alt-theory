@@ -532,6 +532,8 @@ const catalog: Record<string, string> = {
   "If a conversation gets long, /compact summarizes the early turns and shows you the summary.": "如果對話變長，/compact會總結較早的輪次，並顯示摘要。",
   "If you later join a study, they will provide an install that turns these options on.": "如果後續加入研究，他們會提供啟用這些選項的安裝。",
   "Image input": "圖像輸入",
+  "No image input": "不支援圖像輸入",
+  "Check only if this model does not accept images. Image input is enabled by default.": "僅當該模型不支援圖片輸入時勾選；預設支援圖像輸入。",
   "Import a conversation": "匯入對話",
   "Import and open": "匯入並打開",
   "Import conversations…": "匯入對話…",

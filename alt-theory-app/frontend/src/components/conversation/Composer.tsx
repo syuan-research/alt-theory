@@ -98,6 +98,8 @@ export function Composer({ variant, placement = "center" }: {
   useWheelScrollX(deskChipsRef, deckFront === "desk" && showDesks);
   const rowClassName = useComposerRow(rowRef);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const paletteRef = useRef<HTMLDivElement>(null);
+  const wandRef = useRef<HTMLButtonElement>(null);
 
   // Grow with content up to the CSS max-height (~8 lines), then scroll.
   useAutosizeTextarea(textareaRef, draft);
@@ -125,6 +127,34 @@ export function Composer({ variant, placement = "center" }: {
   const slashCommands = useSlashCommands({ live: variant === "live" });
 
   const palette = useSlashPalette({ draft, commands: slashCommands, setDraft });
+
+  // Close the slash/skills palette on outside click or Escape.
+  useEffect(() => {
+    if (!palette.open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (
+        target &&
+        (paletteRef.current?.contains(target) ||
+          wandRef.current?.contains(target) ||
+          textareaRef.current?.contains(target))
+      ) {
+        return;
+      }
+      palette.dismiss();
+    };
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      palette.dismiss();
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onEscape);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onEscape);
+    };
+  }, [palette.open, palette.dismiss]);
 
   // Text handed back — Stop's unsent queue (card 11), a refused or lost
   // send — is already in this conversation's draft; the editor takes focus.
@@ -240,8 +270,10 @@ export function Composer({ variant, placement = "center" }: {
     }
   };
 
-  const toggle = (key: MenuKey) =>
+  const toggle = (key: MenuKey) => {
+    palette.dismiss();
     setMenu((prev) => (prev === key ? null : key));
+  };
   const needsModel = !right &&
     app.localConfig !== null &&
     !app.localConfig.activeUsable &&
@@ -497,7 +529,7 @@ export function Composer({ variant, placement = "center" }: {
           ]}
         />
 
-        <SlashPalette palette={palette} />
+        <SlashPalette palette={palette} containerRef={paletteRef} />
 
         {variant === "empty" && SHOW_HELP_STARTERS ? (
           <div className="empty-help-starters">
@@ -578,13 +610,19 @@ export function Composer({ variant, placement = "center" }: {
           >
             {/* commands and skills: opens the / palette, same as typing / */}
             <button
+              ref={wandRef}
               className="flat"
               data-tip={t("Commands and skills…")}
+              aria-expanded={palette.open}
               onClick={(e) => {
                 e.stopPropagation();
                 setMenu(null);
-                palette.browse();
-                textareaRef.current?.focus();
+                if (palette.open) {
+                  palette.dismiss();
+                } else {
+                  palette.browse();
+                  textareaRef.current?.focus();
+                }
               }}
             >
               <i className="ph ph-magic-wand" />
