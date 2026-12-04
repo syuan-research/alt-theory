@@ -255,15 +255,16 @@ surfaces remain designation-gated and absent for everyone else.
     next, with the remaining entries following afterward. A user bubble appears
     only when Pi starts that queued user turn, not merely because a card
     disappeared.
-  - Reader marks (`lib/marks.ts`, `conversation/useMarks.tsx`): a selection's
+  - Reader marks (`lib/markAnchoring.ts`, `lib/markPainter.ts`, `lib/annotations.ts`,
+    `conversation/useMarks.tsx`): a selection's
     menu (right-click, or the small triangle that appears just above where a
     selection ends) highlights, underlines or strikes it through; the first
     few triangles also say so on the notice line, until a mark is made. A
     mark's menu opens on right-click or a plain left click (a drag still
     selects, a double click still selects a word): recolor, note, remove. A
-    mark's note and a bookmark's note open the same card
-    (`conversation/NoteCard.tsx`); a noted mark shows a small dot after it,
-    its note on hover.
+    mark's note and a bookmark's note open the same autosaving card
+    (`conversation/NoteCard.tsx`, flushing pending edits on close or unmount);
+    a noted mark shows a small dot after it, its note on hover.
 - **Conversation list**
   - Conversations with a project main folder are grouped under that project;
     folderless roots live in a separate collapsible **Independent

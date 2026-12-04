@@ -103,22 +103,28 @@ The materialized session has two related authorities:
   assembly manifest, session header, metrics, events, and append-only run
   records. They do not duplicate the conversation body.
 - The user's reader marks (highlight / underline / strikethrough on message
-  text) live in `records/marks.json`, rewritten whole on each change and
-  never sent to the model. Each mark anchors to a transcript row id plus the
-  quoted text and a little surrounding context (`web-server/session-marks.ts`).
-  A fork copies the file (entry ids are kept, so the marks still resolve).
-  The client paints marks with the CSS Custom Highlight API in every
-  conversation pane (`frontend/src/lib/marks.ts`), with Ctrl+F hits on top.
-  The same file holds a separate `bookmarks` array: transcript `row`, free-text
-  `note`, `createdAt`, and `updatedAt`. Reader-mark writes preserve bookmarks;
-  bookmark writes update one row and preserve reader marks. Both travel with
-  the existing fork copy. `GET/PUT /api/sessions/:sessionId/bookmarks` use the
-  conversation-content access policy; PUT takes `{ row, note }` (null removes).
-  `frontend/src/lib/bookmarks.ts` shares one loaded collection per conversation
-  and serializes saves so both panes see consistent corner markers.
-  `BookmarkAction.tsx` owns the user/assistant menu, corner entry and single
-  autosaving note card used by both entries. These records are not automatically
-  inserted into model context.
+  text) live in `records/marks.json`, never sent to the model. Each mark has a
+  stable `id` (deterministically backfilled on read for legacy records),
+  anchors to a transcript row id plus the quoted text and a little surrounding
+  context, and reserves optional `tags` and `flagged` fields
+  (`web-server/session-marks.ts`). A fork copies the file (entry ids are kept,
+  so the marks still resolve). The client separates pure anchoring
+  (`frontend/src/lib/markAnchoring.ts`) from CSS Custom Highlight painting
+  (`frontend/src/lib/markPainter.ts`, ignoring streaming-tail mutations, with
+  Ctrl+F hits on top). The same file holds a `bookmarks` array: transcript
+  `row`, free-text `note`, optional `tags` / `flagged`, `createdAt`, and
+  `updatedAt`. Reader-mark writes (`PATCH /api/sessions/:sessionId/marks` for
+  item-level upsert/remove, plus compatibility `PUT /marks`) preserve
+  bookmarks; bookmark writes (`PUT /api/sessions/:sessionId/bookmarks` with
+  `{ row, note, tags, flagged }`, `note: null` removes) preserve reader marks.
+  Both travel with the existing fork copy and can be read together via
+  `GET /api/sessions/:sessionId/annotations`.
+  `frontend/src/lib/annotations.ts` shares one auto-loaded collection per
+  conversation, serializes saves with rollback on error, notifies `MarksPanel`
+  after server commit, and evicts deleted sessions via `onEvictSessions`.
+  `BookmarkAction.tsx` and `useMarks.tsx` share `NoteCard.tsx` for debounced
+  autosave, flush-on-close/unmount, and inline error display. These records
+  are not automatically inserted into model context.
 
 Pi-native custom messages carry folder context and local time, hidden from chat
 bubbles but retained in the transcript. Folder context is appended when its
