@@ -3,13 +3,13 @@
  *
  * Why this exists: the original approach (spawn tsx with ELECTRON_RUN_AS_NODE
  * against the packaged AltTheory.exe) fails with ENOENT inside a packaged exe.
- * Instead, the backend is compiled to plain ESM JS at build time (dist-bundle/)
+ * Instead, the backend is bundled as ESM at build time (dist-bundle/)
  * and started IN-PROCESS from Electron's main process. No child process, no
  * ELECTRON_RUN_AS_NODE, no tsx at runtime.
  *
- * This CJS module is loaded by main.cjs via dynamic import. It:
+ * This CJS module is loaded by main.cjs. It:
  *   1. chdir()s to the physical resource root (never app.asar);
- *   2. dynamically imports the compiled server (ESM);
+ *   2. dynamically imports the server bundle (ESM);
  *   3. calls createAltTheoryServer() and listens on PORT.
  *
  * The server's `isMain` block (which keys off process.argv[1]) does NOT run
@@ -43,6 +43,7 @@ async function startBackend(codeRoot, resourceRoot) {
   );
   const { pathToFileURL } = require("url");
   const serverUrl = pathToFileURL(serverJsPath).href;
+  process.setSourceMapsEnabled(true);
   const importStart = performance.now();
   const serverMod = await import(serverUrl);
   const importMs = Math.round(performance.now() - importStart);

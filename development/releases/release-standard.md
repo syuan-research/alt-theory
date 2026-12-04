@@ -298,7 +298,8 @@ The executable source of truth is `build.files` plus `build.extraResources` in
 - `alt-theory-app/web-server/public-v6/`: the static frontend (built from
   `alt-theory-app/frontend` via `npm run build:frontend-v6`; the legacy
   `public/` directory was removed when the pre-v6 vanilla UI was deleted);
-- `dist-bundle/`: backend JavaScript produced by `npm run compile:bundle`;
+- `dist-bundle/`: esbuild's backend ESM entry, lazy chunks, and linked source
+  maps from `npm run compile:bundle`; production packages stay in `node_modules`;
 - `agent-assets/`: external ordinary files under `resources/`, containing
   runtime roles, souls, skills, KBs, and Alt Theory guidance;
 - `docs/en/` and `docs/zh-Hans/`: external ordinary Help sources under
@@ -343,9 +344,9 @@ Electron Builder for the current platform's unpacked directory:
 - Windows x64: `dist/win-unpacked/`
 - macOS arm64: `dist/mac-arm64/AltTheory.app`
 
-`compile-bundle` currently prints known TypeScript diagnostics but succeeds
-when it produces `dist-bundle/alt-theory-app/web-server/server.js`. Do not call
-the bundle successful merely because that script continued.
+`compile-bundle` uses the shared TypeScript baseline gate before building
+`dist-bundle/alt-theory-app/web-server/server.js` and its chunks. Verify the
+packaged app separately from this compile step.
 
 ### macOS via GitHub Actions
 

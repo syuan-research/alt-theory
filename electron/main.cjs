@@ -58,6 +58,8 @@ process.env.PORT = String(
   Number.isInteger(PORT_OVERRIDE) ? PORT_OVERRIDE : DEFAULT_LOCAL_PORT
 );
 let activePort = null;
+const codeRoot = app.getAppPath();
+const resourceRoot = app.isPackaged ? process.resourcesPath : codeRoot;
 const LOCAL_STATE_ROOT = path.join(os.homedir(), ".alt-theory");
 const LOCAL_DATA_DIR = path.join(LOCAL_STATE_ROOT, "data");
 const LOCAL_PI_AGENT_DIR = path.join(LOCAL_STATE_ROOT, "pi-agent");
@@ -91,7 +93,8 @@ function log(msg) {
 
 const hardwareAcceleration = configureHardwareAcceleration({
   app,
-  stateFile: path.join(process.env.ALT_THEORY_DATA_DIR || LOCAL_DATA_DIR, "electron-gpu.json"),
+  // The backend will change cwd to resourceRoot after the GPU check.
+  stateFile: path.resolve(resourceRoot, process.env.ALT_THEORY_DATA_DIR || LOCAL_DATA_DIR, "electron-gpu.json"),
   log,
 });
 
@@ -690,8 +693,6 @@ app.whenReady().then(async () => {
   log(`Local Pi config dir: ${process.env.PI_CODING_AGENT_DIR}`);
   log(`Local log: ${LOCAL_LOG_PATH}`);
 
-  const codeRoot = app.getAppPath();
-  const resourceRoot = app.isPackaged ? process.resourcesPath : codeRoot;
   process.env.ALT_THEORY_RESOURCE_ROOT = resourceRoot;
   if (!process.env.ALT_THEORY_AGENT_ASSETS_DIR) {
     process.env.ALT_THEORY_AGENT_ASSETS_DIR = path.join(

@@ -38,6 +38,9 @@ Runtime-facing agent material remains under `agent-assets/`.
 ## Runtime Boundaries
 
 - The backend loads curated runtime assets from `agent-assets/`.
+- Desktop startup loads the esbuild ESM backend entry from `dist-bundle/` in
+  Electron's main process. Lazy chunks load on demand and npm packages keep
+  their own installed paths. Web development runs the TypeScript source.
 - Local/session data belongs outside the tracked repository and is resolved by
   the application data-directory layer.
 - The React frontend lives under `alt-theory-app/frontend/`; its production
