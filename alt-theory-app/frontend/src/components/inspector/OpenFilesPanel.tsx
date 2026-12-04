@@ -1,6 +1,6 @@
 import { useEffect, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { ChangeGroup, FileChange } from "@/api/types";
-import { createNoteFile, fetchSessionChanges, renameFile } from "@/api/session-files";
+import { createNoteFile, renameFile } from "@/api/session-files";
 import { NameForm } from "@/components/inspector/FolderList";
 import { currentLang, t } from "@/i18n";
 import { useConversationContext } from "@/context/ConversationContext";
@@ -12,6 +12,7 @@ import { useContextMenu, type ContextMenuItem } from "@/components/shell/Context
 import { confirmTrash, fileMenuItems } from "@/lib/fileMenu";
 import { NEW_DRAFT, stageInDraft, unstageInDraft, useDraft } from "@/lib/draft";
 import { paneMemory, usePaneMemory } from "@/lib/paneMemory";
+import { changesMemoryKey, refreshSessionChanges } from "@/lib/sessionChanges";
 import { useMainView } from "@/context/MainView";
 import { PaneActions } from "@/components/shell/PaneActions";
 import { CenterIcon } from "@/components/ui/CenterIcon";
@@ -32,18 +33,15 @@ const findChange = (groups: ChangeGroup[] | null | undefined, path: string): Fil
   groups?.flatMap((group) => group.files).find((file) => file.resolvedPath === path || file.path === path) ?? null;
 
 /** The change an open file was opened from Changes with: its diff, and how the
- *  content route reaches the current file. The list of changes is the Changes
- *  entry's (one pane-memory entry); it is read again whenever a run settles. */
+ *  content route reaches the current file. Reads from the shared reactive
+ *  pane-memory entry populated by `refreshSessionChanges` (single coalesced
+ *  fetch per session even when multiple changed-file tabs are mounted). */
 function useChangeEntry(sessionId: string | null, path: string | undefined): FileChange | null {
   const runCount = useConversationContext().runSettledCount;
-  const [groups, setGroups] = usePaneMemory<ChangeGroup[] | null>(`${sessionId}:changes:groups`, null);
+  const [groups] = usePaneMemory<ChangeGroup[] | null>(changesMemoryKey(sessionId), null);
   useEffect(() => {
     if (!sessionId || !path) return;
-    let cancelled = false;
-    fetchSessionChanges(sessionId)
-      .then((res) => { if (!cancelled) setGroups(res.groups); })
-      .catch(() => undefined);
-    return () => { cancelled = true; };
+    void refreshSessionChanges(sessionId).catch(() => undefined);
   }, [sessionId, path, runCount]);
   return path ? findChange(groups, path) : null;
 }

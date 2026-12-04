@@ -11,8 +11,8 @@ import {
 } from "react";
 import { syncTitlebarTheme } from "@/lib/native";
 import { useVersions } from "@/lib/versions";
-import { paneMemory } from "@/lib/paneMemory";
-import { clearLocateIf } from "@/lib/listLocate";
+import { draftKey as fileDraftKey, remapFileDraft } from "@/lib/fileDrafts";
+import { evictSessions } from "@/lib/sessionEviction";
 import { type FileTarget, type OpenFile, type PaneAction, type RailKey, type ViewTarget } from "@/lib/viewTarget";
 import { activeDesk, INITIAL_DESKS, reduceDesks, type DeskAction, type DeskState, type PendingRowJump } from "@/lib/workspaces";
 import { usePaneLayout } from "@/lib/usePaneLayout";
@@ -200,8 +200,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   const closeRight = useCallback(() => dispatchPane({ type: "collapse" }), [dispatchPane]);
   const closeTarget = useCallback(() => dispatchPane({ type: "back" }), [dispatchPane]);
   const forgetConversations = useCallback((sessionIds: string[]) => {
-    paneMemory.forgetSessions(sessionIds);
-    clearLocateIf(sessionIds);
+    evictSessions(sessionIds);
     dispatchPane({ type: "forget", sessionIds });
   }, [dispatchPane]);
   const reopenRight = useCallback(() => dispatchPane({ type: "reopen" }), [dispatchPane]);
@@ -213,7 +212,15 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   const clearWorkspaceRevealPath = useCallback(() => setWorkspaceRevealPath(null), []);
 
   const openTarget = useCallback((target: ViewTarget, view?: PreviewMode) => dispatchPane({ type: "open", target, view }), [dispatchPane]);
-  const renameFile = useCallback((from: FileTarget, to: FileTarget) => dispatchPane({ type: "renameFile", from, to }), [dispatchPane]);
+  const renameFile = useCallback((from: FileTarget, to: FileTarget) => {
+    if (from.root !== "local" && to.root !== "local") {
+      remapFileDraft(
+        fileDraftKey(from.sessionId, from.root, from.path),
+        fileDraftKey(to.sessionId, to.root, to.path),
+      );
+    }
+    dispatchPane({ type: "renameFile", from, to });
+  }, [dispatchPane]);
   const clearRowJump = useCallback(() => dispatchDesk({ type: "clearRowJump" }), []);
   const closeFile = useCallback((key: string) => dispatchPane({ type: "closeFile", key }), [dispatchPane]);
   const closeFiles = useCallback((keep: string | null) => dispatchPane({ type: "closeFiles", keep }), [dispatchPane]);

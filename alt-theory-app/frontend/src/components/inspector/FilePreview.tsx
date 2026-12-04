@@ -24,7 +24,11 @@ import {
   draftKey,
   flushDraft,
   getDraft,
+  getFileBase,
+  hasFileBase,
+  registerPagehideFlush,
   setDraft as cacheDraft,
+  setFileBase,
 } from "@/lib/fileDrafts";
 import { useApp } from "@/context/AppProvider";
 import { desktopFiles } from "@/lib/native";
@@ -32,24 +36,19 @@ import { desktopFiles } from "@/lib/native";
 /** Typing pause before an edit saves itself (owner ruling 2026-09-28). */
 const AUTOSAVE_MS = 1000;
 
-/** The disk version each file's next write expects (409 when it moved).
- *  Module scope, like the drafts: a write finishing after its editor left
- *  still records what it wrote. */
-const bases = new Map<string, { updatedAt: string | null; folderPath: string | null }>();
-
 type SaveOptions = { force?: boolean; conflictCopy?: boolean };
 
 /** Write the file's draft, in order after any earlier write for it. */
 function persist(owner: FileOwner, ref: FileRef, key: string, options: SaveOptions = {}) {
   return flushDraft(key, async (text) => {
-    const base = bases.get(key);
+    const base = getFileBase(key);
     const saved = await saveFileContent(owner, ref, text, {
       expectedUpdatedAt: base?.updatedAt ?? undefined,
       expectedFolderPath: base?.folderPath ?? undefined,
       ...options,
     });
     // A conflict copy went to a sibling; this file's disk version is unchanged.
-    if (!options.conflictCopy) bases.set(key, saved);
+    if (!options.conflictCopy) setFileBase(key, saved);
     return saved;
   });
 }
@@ -200,6 +199,13 @@ function TextFilePreview({
     const loadKey = key;
     let cancelled = false;
     let editable = false;
+    const unregisterPagehide = loadKey
+      ? registerPagehideFlush(loadKey, () => {
+        if (editable && !conflictRef.current && owner !== null && fileRef && getDraft(loadKey) !== null) {
+          void persist(owner, fileRef, loadKey).catch(() => undefined);
+        }
+      })
+      : undefined;
     // Wait out a write from an earlier visit, so the load never reads the
     // disk from before our own save.
     afterWrites(loadKey)
@@ -211,7 +217,7 @@ function TextFilePreview({
         // retries against the version it was written over (a changed file
         // then shows the conflict bar instead of being overwritten).
         const parked = getDraft(loadKey);
-        if (parked === null || !bases.has(loadKey)) bases.set(loadKey, loaded);
+        if (parked === null || !hasFileBase(loadKey)) setFileBase(loadKey, loaded);
         setFile(loaded);
         setDraft(parked);
         if (parked !== null && loaded.editable) void saveRef.current();
@@ -219,6 +225,7 @@ function TextFilePreview({
       .catch((e) => !cancelled && setError(e instanceof Error ? e.message : t("The current file is not available.")));
     return () => {
       cancelled = true;
+      unregisterPagehide?.();
       window.clearTimeout(timer.current);
       // Leaving the file (another file, conversation, closing the pane)
       // saves at once; a failure keeps the draft for the next visit.
@@ -243,14 +250,14 @@ function TextFilePreview({
     const loadKey = key;
     afterWrites(loadKey)
       .then(() => {
-        const before = bases.get(loadKey);
+        const before = getFileBase(loadKey);
         return loadFileContent(owner, fileRef, absolutePath).then((loaded) => ({ loaded, before }));
       })
       .then(({ loaded, before }) => {
         if (keyRef.current !== loadKey || getDraft(loadKey) !== null) return;
         // A save landed during the fetch: its version wins over this read.
-        if (bases.get(loadKey) !== before || loaded.updatedAt === before?.updatedAt) return;
-        bases.set(loadKey, loaded);
+        if (getFileBase(loadKey) !== before || loaded.updatedAt === before?.updatedAt) return;
+        setFileBase(loadKey, loaded);
         setFile(loaded);
       })
       .catch(() => undefined);
@@ -268,7 +275,7 @@ function TextFilePreview({
       .then((loaded) => {
         // A late return must not clobber whatever file the pane shows now.
         if (keyRef.current !== clearKey) return;
-        bases.set(clearKey, loaded);
+        setFileBase(clearKey, loaded);
         setFile(loaded);
       })
       .catch(() => undefined);

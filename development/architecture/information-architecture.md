@@ -278,10 +278,12 @@ surfaces remain designation-gated and absent for everyone else.
     name workspace): places the user
     stays in and switches between, always listed at the top of the list in a
     flat light-blue block, the one on show a step deeper (title, where it
-    lives, close on hover). Each keeps its center
-    conversation and right pane; only the one on show is live, so switching
-    reopens its conversation and restores its right pane (`restore` pane
-    action). A plain list click stays in the current workspace unless the
+    lives, close on hover). Each desk directly owns its center conversation,
+    center override, and right `PaneState` (`reduceDesks` in `lib/workspaces.ts`,
+    composing `navigate` from `lib/viewTarget.ts`); only the active desk is live
+    on screen, so switching reopens its conversation and displays its pane
+    without snapshotting, and deletes/renames update active and inactive desks
+    atomically. A plain list click stays in the current workspace unless the
     Settings › General "New desk" choice says it crosses — across
     projects (default; standalone conversations are one place), across
     families, every conversation, or never — and then goes to the workspace
@@ -415,11 +417,12 @@ surfaces remain designation-gated and absent for everyone else.
     Markdown opens that conversation and shows the row.
   - Branches (purpose `fork`), BTW and subagents open in this rail at the
     pane's current width.
-  - Navigation has one owner, `ShellContext`, which changes one state only
-    through `navigate` (`lib/viewTarget.ts`): open a target (on its own rail),
+  - Navigation has one owner, `ShellContext`, which changes one desk state
+    through `reduceDesks` (`lib/workspaces.ts`, composing `navigate` from
+    `lib/viewTarget.ts`): open a target (on its own rail),
     Back, open a rail, a rail button, collapse, reopen the collapsed pane (drag
     or keyboard, on the rail open last), reveal-in-files, and forget deleted
-    conversations. Side conversations open from the conversation module's
+    conversations across active and inactive desks. Side conversations open from the conversation module's
     events (a branch or BTW created), the Related list and switcher,
     search hits and the approval notice — each calls `openTarget`.
     Deleting conversations drops their targets from the view (it shows the
@@ -521,14 +524,17 @@ surfaces remain designation-gated and absent for everyone else.
     another rail takes the pane over, Back returns to that rail and its
     target. View state that must survive an unmount has four homes, each for
     its own kind: the navigation state above (what is open, and the way
-    back); `lib/paneMemory.ts` (`usePaneMemory`, an app-lifetime map keyed
-    per conversation and surface: tree expansion, filter text, view mode,
-    related-pane filters, per-view scroll position, the Records selection;
-    a deleted conversation's entries are dropped, and loaded Changes diffs
-    are kept for the last 8 conversations);
-    `lib/fileDrafts.ts` (unsaved file edits); and `lib/find.ts` (which column
-    Ctrl+F serves). None of these persists across a restart; composer drafts
-    are the conversation's own (see Conversation drafts).
+    back); `lib/paneMemory.ts` (`usePaneMemory`, a reactive per-key
+    app-lifetime map keyed per conversation and surface: tree expansion, filter
+    text, view mode, related-pane filters, per-view scroll position, the Records
+    selection, and coalesced Changes diffs via `lib/sessionChanges.ts` kept for
+    the last 8 conversations);
+    `lib/fileDrafts.ts` (unsaved file edits, disk base versions, rename
+    remapping, and `pagehide` flush); and `lib/find.ts` (which column
+    Ctrl+F serves). Session-scoped caches register with `lib/sessionEviction.ts`
+    so deleting conversations evicts them at one seam. None of these persists
+    across a restart; composer drafts are the conversation's own (see
+    Conversation drafts).
   - Changes, Files and Related put their sort (and filter) cards on one
     row (`FolderList.tsx` `MenuButton`, choices in the context-menu shell).
     Files orders by name (the trees) or recently modified: each working

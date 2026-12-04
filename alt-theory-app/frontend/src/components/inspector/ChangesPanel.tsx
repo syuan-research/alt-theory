@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeGroup, FileChange } from "@/api/types";
-import { fetchSessionChanges } from "@/api/session-files";
 import { t } from "@/i18n";
 import { useConversationContext } from "@/context/ConversationContext";
 import { useShell } from "@/context/ShellContext";
@@ -11,8 +10,8 @@ import { fileMenuItems } from "@/lib/fileMenu";
 import { fmtTime } from "@/lib/format";
 import { sessionTitle } from "@/lib/sessionList";
 import { agentMatches, changeAuthors, changeSections, passesAgentFilter, type AgentFilter, type ChangeSort } from "@/lib/changeList";
-import { CHANGES_KEPT_MAX } from "@/lib/limits";
-import { paneMemory, usePaneMemory } from "@/lib/paneMemory";
+import { usePaneMemory } from "@/lib/paneMemory";
+import { changesMemoryKey, refreshSessionChanges } from "@/lib/sessionChanges";
 import { useFindTarget } from "@/lib/find";
 import { fileQueryScore, parseFileQuery } from "../../../../shared/quick-find";
 
@@ -24,18 +23,6 @@ import { fileQueryScore, parseFileQuery } from "../../../../shared/quick-find";
  * agent filter sit above (issue 2026-10-12). A change opened here becomes an
  * open file that shows the change first (owner 2026-11-25).
  */
-/** Conversations holding loaded diffs, oldest first: a remount shows its
- *  last list at once (the fetch refreshes it), and diffs can be large. */
-const changesKept: string[] = [];
-function keepChanges(sessionId: string) {
-  const at = changesKept.indexOf(sessionId);
-  if (at >= 0) changesKept.splice(at, 1);
-  changesKept.push(sessionId);
-  while (changesKept.length > CHANGES_KEPT_MAX) {
-    paneMemory.delete(`${changesKept.shift()}:changes:groups`);
-  }
-}
-
 /** While a family member runs, its writes land between turn ends: re-read this often. */
 const RUNNING_REFRESH_MS = 10_000;
 
@@ -50,7 +37,7 @@ export function ChangesPanel() {
   const sessionId = conv.sessionId;
   const runCount = conv.runSettledCount;
   const [closed, setClosed] = usePaneMemory<string[]>(`${sessionId}:changes:closed`, []);
-  const [groups, setGroups] = usePaneMemory<ChangeGroup[] | null>(`${sessionId}:changes:groups`, null);
+  const [groups, setGroups] = usePaneMemory<ChangeGroup[] | null>(changesMemoryKey(sessionId), null);
   const [error, setError] = usePaneMemory<string | null>(`${sessionId}:changes:error`, null);
   // The same always-visible filter as Files (owner 2026-09-24: lists of
   // things to open filter; opened content gets the Ctrl+F find bar).
@@ -89,12 +76,9 @@ export function ChangesPanel() {
       return;
     }
     let cancelled = false;
-    fetchSessionChanges(sessionId)
-      .then((res) => {
-        if (cancelled) return;
-        setGroups(res.groups);
-        setError(null);
-        keepChanges(sessionId);
+    refreshSessionChanges(sessionId)
+      .then(() => {
+        if (!cancelled) setError(null);
       })
       .catch((e) => !cancelled && setError(e?.message ?? "Failed to load changes"));
     return () => {

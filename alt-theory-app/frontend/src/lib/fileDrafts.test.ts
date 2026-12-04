@@ -5,7 +5,18 @@ import {
   MAX_TEXT_EDIT_BYTES,
   previewModes,
 } from "./fileContent.ts";
-import { clearDraft, draftKey, flushDraft, getDraft, setDraft } from "./fileDrafts.ts";
+import {
+  clearDraft,
+  draftKey,
+  flushDraft,
+  getDraft,
+  getFileBase,
+  hasFileBase,
+  remapFileDraft,
+  setDraft,
+  setFileBase,
+} from "./fileDrafts.ts";
+import { evictSessions } from "./sessionEviction.ts";
 
 test("every root is editable; the view-only note is size-driven", () => {
   assert.equal(isEditable({ root: "working", path: "a.md" }), true);
@@ -66,4 +77,28 @@ test("flushDraft writes in order, keeps newer typing, and keeps text when a writ
   assert.equal(getDraft(key), "kept", "a failed write keeps the text for a retry");
   assert.equal((await flushDraft(key, async () => undefined))?.text, "kept", "a failure does not block the next write");
   clearDraft(key);
+});
+
+test("remapFileDraft moves draft text and disk base version on rename; evictSessions clears deleted sessions", () => {
+  const from = draftKey("s-del", "working", "primary/old.md");
+  const to = draftKey("s-del", "working", "primary/new.md");
+  const kept = draftKey("s-keep", "working", "primary/keep.md");
+
+  setDraft(from, "unsaved edit");
+  setFileBase(from, { updatedAt: "2026-12-04T00:00:00Z", folderPath: "/p" });
+  setDraft(kept, "stay");
+  setFileBase(kept, { updatedAt: "2026-12-04T00:00:01Z", folderPath: "/p" });
+
+  remapFileDraft(from, to);
+  assert.equal(getDraft(from), null);
+  assert.equal(hasFileBase(from), false);
+  assert.equal(getDraft(to), "unsaved edit");
+  assert.deepEqual(getFileBase(to), { updatedAt: "2026-12-04T00:00:00Z", folderPath: "/p" });
+
+  evictSessions(["s-del"]);
+  assert.equal(getDraft(to), null);
+  assert.equal(hasFileBase(to), false);
+  assert.equal(getDraft(kept), "stay");
+  assert.equal(hasFileBase(kept), true);
+  evictSessions(["s-keep"]);
 });

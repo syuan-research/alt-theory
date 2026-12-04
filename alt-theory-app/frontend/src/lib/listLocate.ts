@@ -1,4 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
+import { onEvictSessions } from "./sessionEviction";
 
 type Locate = { id: string; nonce: number } | null;
 let current: Locate = null;
@@ -21,6 +22,8 @@ export function clearLocateIf(sessionIds: string[]): void {
   current = null;
   for (const listener of listeners) listener();
 }
+
+onEvictSessions(clearLocateIf);
 
 export function useListLocate(): Locate {
   return useSyncExternalStore((listener) => {
