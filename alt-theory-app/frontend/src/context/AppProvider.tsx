@@ -141,6 +141,8 @@ export interface AppContextValue {
   setPresetButtons: (names: string[]) => void;
   /** Click state machine: inactive → press, active → lock, locked → unlock. */
   pressPreset: (sessionId: string, name: string) => void;
+  /** Carry an armed/locked draft Steer preset over when a new conversation materializes. */
+  transferPreset: (fromKey: string, toKey: string) => void;
   /** What an armed preset adds to the next message of this conversation. */
   pendingPreset: (sessionId: string | null) => PendingPreset | null;
   /** The next message carried the pending preset: consume it, spend a turn. */
@@ -550,6 +552,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [presetButtons],
   );
 
+  const transferPreset = useCallback((fromKey: string, toKey: string) => {
+    if (!fromKey || !toKey || fromKey === toKey) return;
+    const pending = pendingPresets.current.get(fromKey);
+    if (pending) {
+      pendingPresets.current.set(toKey, pending);
+      pendingPresets.current.delete(fromKey);
+    }
+    setPresetStates((states) => {
+      const current = states[fromKey];
+      if (!current) return states;
+      const next = { ...states, [toKey]: current };
+      delete next[fromKey];
+      return next;
+    });
+  }, []);
+
   const liveValue = useMemo<AppLiveValue>(
     () => ({ subagentDispatches, subagentOutcomes, presetStates }),
     [subagentDispatches, subagentOutcomes, presetStates],
@@ -592,6 +610,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       presetButtons,
       setPresetButtons,
       pressPreset,
+      transferPreset,
       pendingPreset,
       presetSent,
       requestConfirm,
@@ -631,6 +650,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       presetButtons,
       setPresetButtons,
       pressPreset,
+      transferPreset,
       pendingPreset,
       presetSent,
       requestConfirm,

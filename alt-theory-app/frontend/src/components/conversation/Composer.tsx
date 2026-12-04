@@ -175,7 +175,8 @@ export function Composer({ variant, placement = "center" }: {
     interactive &&
     (hasText || stagedWorkspacePaths.length > 0 || stagedSessions.length > 0);
   const showVisibility = !right && app.viewMode === "researcher";
-  const presetState = conv.sessionId ? appLive.presetStates[conv.sessionId] : undefined;
+  const presetKey = conv.draftKey;
+  const presetState = appLive.presetStates[presetKey];
   const withheld = isWithheld(conv.selectors.visibility);
 
   /**
@@ -190,13 +191,13 @@ export function Composer({ variant, placement = "center" }: {
     const sessions = [...stagedSessions];
     if (!typed && attachments.length === 0 && sessions.length === 0) return false;
     const body = promptWithSessionReferences(typed, sessions);
-    const pending = app.pendingPreset(conv.sessionId);
+    const pending = app.pendingPreset(presetKey);
     // Merge AFTER the empty-guard, and also for attachment-only sends (opus
     // B4: the announcement must never be silently discarded while the
     // button still claims to be active).
     const text = pending?.texts.length ? [...pending.texts, body].filter(Boolean).join("\n\n") : body;
     const sent = conv.prompt(pending?.invoke ? `/skill:${pending.invoke} ${text}` : text, attachments, typed);
-    if (sent) app.presetSent(conv.sessionId);
+    if (sent) app.presetSent(presetKey);
     return sent;
   };
 
@@ -369,7 +370,7 @@ export function Composer({ variant, placement = "center" }: {
 
         <ComposerDeck
           awayKey={`${prefPrefix}deck-away`}
-          front={(deckFront === "steer" && variant !== "live") || (deckFront === "desk" && !showDesks) ? "set" : deckFront}
+          front={deckFront === "desk" && !showDesks ? "set" : deckFront}
           onFront={bringFront}
           cards={[
             {
@@ -436,14 +437,13 @@ export function Composer({ variant, placement = "center" }: {
                 </>
               ),
             },
-            ...(variant === "live"
-              ? [{
-                  key: "steer",
-                  name: t("Steer"),
-                  icon: "ph-lightning",
-                  tone: "blue" as const,
-                  live: Boolean(presetState),
-                  content: (
+            {
+              key: "steer",
+              name: t("Steer"),
+              icon: "ph-lightning",
+              tone: "blue" as const,
+              live: Boolean(presetState),
+              content: (
                     <>
                       {/* The gear takes the card's left end (owner 2026-11-27): the card's own icon is on its spine. */}
                       {!right && <CtxPicker
@@ -503,7 +503,7 @@ export function Composer({ variant, placement = "center" }: {
                                     : t("Active for {count} more turns — click to lock", { count: active.turnsLeft })}`
                                   : skillLine
                               }
-                              onClick={() => conv.sessionId && app.pressPreset(conv.sessionId, name)}
+                              onClick={() => app.pressPreset(presetKey, name)}
                             >
                               <span className="steer-label">{label}</span>
                               {active?.locked ? (
@@ -521,8 +521,7 @@ export function Composer({ variant, placement = "center" }: {
                       </div>
                     </>
                   ),
-                }]
-              : []),
+            },
             ...(showDesks
               ? [{ key: "desk", name: t("Desks"), icon: DESK_ICON, tone: "desk" as const, content: <DeskChips chipsRef={deskChipsRef} />, dropHandlers: deskDrop }]
               : []),

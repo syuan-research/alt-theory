@@ -115,6 +115,9 @@ export function MainViewProvider({ children }: { children: ReactNode }) {
   onMessageRef.current = (message) => {
     switch (message.type) {
       case "session_opened": {
+        if (!sessionId && message.payload.sessionId) {
+          app.transferPreset(NEW_DRAFT, message.payload.sessionId);
+        }
         void app.refreshSessions();
         break;
       }
