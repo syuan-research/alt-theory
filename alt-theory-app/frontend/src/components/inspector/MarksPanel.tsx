@@ -605,23 +605,34 @@ function MarkedCard({
   onTagDrag: (event: React.DragEvent, tag: string) => void;
 }) {
   const textRef = useRef<HTMLDivElement>(null);
+  const noteRef = useRef<HTMLDivElement>(null);
   const [long, setLong] = useState(false);
   const [open, setOpen] = useState(false);
   const displayText = useMemo(() => formatMarkedText(item.text), [item.text]);
+  const noteText = item.note?.trim() ?? "";
 
   useLayoutEffect(() => {
-    const el = textRef.current;
-    if (el && !open) setLong(el.scrollHeight > el.clientHeight + 1);
-  }, [displayText, open]);
+    if (open) return;
+    const textEl = textRef.current;
+    const noteEl = noteRef.current;
+    const textLong = Boolean(textEl && textEl.scrollHeight > textEl.clientHeight + 1);
+    const noteLong = Boolean(noteEl && noteEl.scrollHeight > noteEl.clientHeight + 1);
+    setLong(textLong || noteLong);
+  }, [displayText, noteText, open]);
 
   const reachable = item.order >= 0;
   const dragText = dragPayloadForItem(item);
   const icon = item.kind === "bookmark" ? "ph-bookmark-simple" : item.kind === "under" ? "ph-text-underline" : item.kind === "strike" ? "ph-text-strikethrough" : null;
   const expandable = long || open;
+  const toggleExpand = (event: React.MouseEvent) => {
+    if (!window.getSelection()?.isCollapsed) return;
+    event.stopPropagation();
+    setOpen((value) => !value);
+  };
 
   return (
     <div
-      className={`mk-item${reachable ? "" : " gone"}${item.flagged ? " flagged" : ""}`}
+      className={`mk-item${reachable ? "" : " gone"}${item.flagged ? " flagged" : ""}${noteText ? " has-note" : ""}`}
       draggable
       onDragStart={(event) => {
         event.dataTransfer.setData("text/plain", dragText);
@@ -629,7 +640,7 @@ function MarkedCard({
       }}
       onClick={(event) => {
         if (!window.getSelection()?.isCollapsed || (event.target as HTMLElement).closest("button")) return;
-        if (expandable && (event.target as HTMLElement).closest(".mk-text")) return;
+        if (expandable && (event.target as HTMLElement).closest(".mk-text, .mk-note")) return;
         if (reachable) onJump(item.sessionId, item.row);
       }}
       data-tip={reachable ? undefined : t("Not on this conversation's current branch")}
@@ -675,15 +686,20 @@ function MarkedCard({
         ref={textRef}
         className={`mk-text mk-${item.kind}${open ? " open" : ""}${expandable ? " expandable" : ""}`}
         title={expandable ? t("Click to expand or collapse") : undefined}
-        onClick={expandable ? (event) => {
-          if (!window.getSelection()?.isCollapsed) return;
-          event.stopPropagation();
-          setOpen((value) => !value);
-        } : undefined}
+        onClick={expandable ? toggleExpand : undefined}
       >
         {item.kind === "bookmark" ? displayText || t("(no text)") : <span>{displayText}</span>}
       </div>
-      {item.note?.trim() ? <div className="mk-note">{item.note}</div> : null}
+      {noteText ? (
+        <div
+          ref={noteRef}
+          className={`mk-note${open ? " open" : ""}${expandable ? " expandable" : ""}`}
+          title={expandable ? t("Click to expand or collapse") : undefined}
+          onClick={expandable ? toggleExpand : undefined}
+        >
+          {noteText}
+        </div>
+      ) : null}
       {item.tags?.length ? (
         <div className="mk-tags">
           {item.tags.map((tag) => (

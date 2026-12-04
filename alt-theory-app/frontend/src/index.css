@@ -814,7 +814,7 @@
   .marks-tag-head.draggable { cursor: grab; }
   .marks-here { flex: none; font-size: var(--fs-secondary); font-weight: 400; color: var(--text-3); }
   /* Cards divided by a hairline (owner 2026-11-26); flagged uses Desks light-blue surface. */
-  .mk-item { padding: var(--space-control); border-bottom: 1px solid var(--hairline); cursor: pointer; }
+  .mk-item { padding: 8px var(--space-control); border-bottom: 1px solid var(--hairline); cursor: pointer; }
   .mk-item:last-child { border-bottom: none; }
   .mk-item:hover { background: var(--row-active); }
   .mk-item.flagged { background: var(--blue-25); }
@@ -832,16 +832,18 @@
   .mk-flag-btn { opacity: 0.55; }
   .mk-flag-btn:hover { opacity: 1; background: color-mix(in srgb, var(--blue-300) 22%, transparent); color: var(--blue-700); }
   .mk-flag-btn.on { opacity: 1; color: var(--blue-500); }
-  .mk-text { margin-top: var(--space-hair); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; color: var(--ink); }
+  .mk-text { margin-top: 3px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; color: var(--ink); }
+  .mk-item.has-note .mk-text:not(.open) { -webkit-line-clamp: 2; }
   .mk-text.open { display: block; }
-  .mk-text.expandable { cursor: pointer; }
+  .mk-text.expandable, .mk-note.expandable { cursor: pointer; }
   .mk-text > span { box-decoration-break: clone; -webkit-box-decoration-break: clone; }
   .mk-hl-1 > span { background: var(--hl-1); } .mk-hl-2 > span { background: var(--hl-2); } .mk-hl-3 > span { background: var(--hl-3); }
   .mk-hl-4 > span { background: var(--hl-4); } .mk-hl-5 > span { background: var(--hl-5); }
   .mk-under > span { text-decoration: underline; text-underline-offset: 3px; }
   .mk-strike > span { text-decoration: line-through; }
-  .mk-note { margin-top: var(--space-hair); padding-left: var(--space-tight); border-left: 2px solid var(--hairline); white-space: pre-wrap; font-size: var(--fs-secondary); color: var(--text-2); }
-  .mk-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+  .mk-note { margin-top: 4px; padding-left: var(--space-tight); border-left: 2px solid var(--hairline); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; font-size: var(--fs-secondary); color: var(--text-2); }
+  .mk-note.open { display: block; }
+  .mk-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
   .msg.row-flash, [data-row].row-flash { animation: row-flash 1.4s ease-out; }
   @keyframes row-flash { from { background: var(--blue-100); } to { background: transparent; } }
   /* Popups arrive with the deck's motion: a short fade and rise. */
