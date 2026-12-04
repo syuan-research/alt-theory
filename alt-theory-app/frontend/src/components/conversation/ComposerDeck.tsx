@@ -9,7 +9,7 @@ export type DeckCard = {
   icon: string;
   /** Something on this card is switched on: its spine and tray icon turn blue. */
   live?: boolean;
-  tone?: "blue";
+  tone?: "blue" | "desk";
   content: ReactNode;
   dropHandlers?: { onDragOver: DragEventHandler<HTMLElement>; onDrop: DragEventHandler<HTMLElement> };
 };

@@ -35,10 +35,10 @@ export interface StopCapabilities {
 
 /**
  * Pure run-state gating for scoped agent stops.
- * - `current`: the target session itself is active.
- * - `family`: any member of its family is active (covers both running subagents
- *   and a running parent that may have pending subagent spawns in flight).
- * - `all`: any session in the app is active.
+ * - `current`: the target session itself is active (`running` or `awaiting-approval`).
+ * - `family`: at least one subagent in the session's family is active.
+ * - `all`: any session in the app is active (context menu only shows "Stop all"
+ *   when `current` is active so idle sessions never show spurious stop actions).
  */
 export function stopCapabilities(
   session: SessionSummary | null | undefined,
@@ -47,7 +47,9 @@ export function stopCapabilities(
 ): StopCapabilities {
   const canStopCurrent = isSessionRunning(session);
   const canStopFamily = session
-    ? sessionIndex.familyMembersOf(session).some((member) => isSessionRunning(member))
+    ? sessionIndex
+        .familyMembersOf(session)
+        .some((member) => member.forkedFrom?.purpose === "subagent" && isSessionRunning(member))
     : false;
   const canStopAll = allSessions.some((item) => isSessionRunning(item));
   return { canStopCurrent, canStopFamily, canStopAll };
@@ -86,30 +88,34 @@ export function useSessionActions() {
 
   const stopItemsFor = useCallback(
     (sessionId: string, session?: SessionSummary | null): ContextMenuItem[] => {
-      const caps = session
-        ? stopCapabilities(session, app.sessionIndex, app.sessions)
-        : { canStopCurrent: true, canStopFamily: true, canStopAll: app.sessions.some(isSessionRunning) };
-      return [
-        {
+      if (!session) return [];
+      const caps = stopCapabilities(session, app.sessionIndex, app.sessions);
+      const items: ContextMenuItem[] = [];
+      if (caps.canStopCurrent) {
+        items.push({
           label: t("Stop this agent"),
           icon: "ph-stop",
-          disabled: !caps.canStopCurrent,
           onSelect: () => stopAgentsAction("current", sessionId),
-        },
-        {
+        });
+      }
+      if (caps.canStopFamily) {
+        items.push({
           label: t("Stop all subagents in this family"),
           icon: "ph-stop",
-          disabled: !caps.canStopFamily,
           onSelect: () => stopAgentsAction("family", sessionId),
-        },
-        {
+        });
+      }
+      if (caps.canStopCurrent) {
+        items.push({
           label: t("Stop all agents"),
           icon: "ph-stop",
-          disabled: !caps.canStopAll,
-          separatorAfter: true,
           onSelect: () => stopAgentsAction("all"),
-        },
-      ];
+        });
+      }
+      if (items.length > 0) {
+        items[items.length - 1].separatorAfter = true;
+      }
+      return items;
     },
     [app.sessionIndex, app.sessions],
   );

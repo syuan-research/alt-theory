@@ -524,7 +524,7 @@ export function Composer({ variant, placement = "center" }: {
                 }]
               : []),
             ...(showDesks
-              ? [{ key: "desk", name: t("Desks"), icon: DESK_ICON, tone: "blue" as const, content: <DeskChips chipsRef={deskChipsRef} />, dropHandlers: deskDrop }]
+              ? [{ key: "desk", name: t("Desks"), icon: DESK_ICON, tone: "desk" as const, content: <DeskChips chipsRef={deskChipsRef} />, dropHandlers: deskDrop }]
               : []),
           ]}
         />

@@ -1252,6 +1252,7 @@
      handle at the left end that puts the deck away to the right. Fills only, no strokes. */
   .deck { --we: 30px; --pill: calc(var(--n) * 34px + 16px); --deck-card: var(--panel); --deck-spine: color-mix(in srgb, var(--panel) 90%, var(--ink));
     --deck-blue: color-mix(in srgb, var(--blue-100) 70%, var(--blue-25)); --deck-blue-spine: color-mix(in srgb, var(--blue-100) 72%, var(--blue-300));
+    --deck-desk: var(--blue-25); --deck-desk-spine: color-mix(in srgb, var(--blue-25) 55%, var(--blue-100));
     position: relative; height: 44px; margin-bottom: var(--space-tight); font-size: var(--fs-secondary); color: var(--text-2);
     transition: height 0.3s var(--ease-out), margin-bottom 0.3s var(--ease-out); }
   /* Put away, the deck gives its row back: it folds to no height and its tray floats over the composer's top right corner (owner 2026-11-26). */
@@ -1268,6 +1269,7 @@
     padding-right: var(--space-tight); border-radius: var(--radius-composer-card); background: var(--deck-card);
     transition: left 0.3s var(--ease-out), right 0.3s var(--ease-out), opacity 0.2s, background 0.2s; touch-action: none; }
   .deck-front.blue { background: var(--deck-blue); }
+  .deck-front.desk { background: var(--deck-desk); --chip-rest: color-mix(in srgb, var(--blue-100) 45%, var(--blue-25)); --chip-hover: var(--blue-100); --chip-on: color-mix(in srgb, var(--blue-100) 80%, var(--blue-300)); }
   .deck-front.dragging { transition: none; }
   .deck.moving .deck-front { overflow: hidden; }
   .deck-content { display: flex; align-items: center; gap: var(--space-control); min-width: 0; flex: 1; animation: deck-in 0.26s var(--ease-out); }
@@ -1280,6 +1282,7 @@
     padding: 0; border: none; border-radius: 0 var(--radius-composer-card) var(--radius-composer-card) 0; background: var(--deck-spine); color: var(--text-3); cursor: pointer;
     transition: right 0.28s var(--ease-out), width 0.28s var(--ease-out), opacity 0.2s, background 0.2s; }
   .deck-spine.blue { background: var(--deck-blue-spine); }
+  .deck-spine.desk { background: var(--deck-desk-spine); }
   .deck-spine.live { color: var(--blue-500); }
   .deck-spine:hover { color: var(--ink); }
   .deck-spine.live:hover { color: var(--blue-700); }

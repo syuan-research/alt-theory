@@ -68,4 +68,14 @@ test("stopCapabilities gates current, family, and all scopes on real run status"
     canStopFamily: false,
     canStopAll: false,
   });
+
+  // A running root without any running subagent allows stopping current/all, not family subagents.
+  const soloRunning = makeSession("solo-1", { runStatus: "awaiting-approval" });
+  const soloIndex = buildSessionIndex([soloRunning]);
+  assert.equal(isSessionRunning(soloRunning), true);
+  assert.deepEqual(stopCapabilities(soloRunning, soloIndex, [soloRunning]), {
+    canStopCurrent: true,
+    canStopFamily: false,
+    canStopAll: true,
+  });
 });
