@@ -155,9 +155,7 @@ export type PaneAction =
   | { type: "activateFile"; key: string }
   | { type: "fileView"; key: string; view: PreviewMode }
   /** The user renamed a file: an open copy follows it, in place. */
-  | { type: "renameFile"; from: FileTarget; to: FileTarget }
-  /** Another workspace comes on show: its pane, or a fresh one on the rail open now. */
-  | { type: "restore"; pane: PaneState | null };
+  | { type: "renameFile"; from: FileTarget; to: FileTarget };
 
 export const INITIAL_PANE: PaneState = {
   rail: null,
@@ -183,7 +181,7 @@ function place(state: PaneState, rail: RailKey | null, target: ViewTarget | null
 
 /** Two addresses are the same file when they name the same absolute path; an
  *  address without one is its own identity. */
-function fileIdentity(target: FileTarget | ChangeTarget): string {
+export function fileIdentity(target: FileTarget | ChangeTarget): string {
   const absolute = target.kind === "change" ? target.path : "absolutePath" in target ? target.absolutePath : undefined;
   if (absolute) return `path:${absolute.replace(/\\/g, "/")}`;
   if (target.kind === "change") return `change:${target.sessionId}:${target.path}`;
@@ -285,8 +283,6 @@ export function navigate(state: PaneState, action: PaneAction): PaneState {
       const openFiles = state.openFiles.filter((open) => open.key === action.keep);
       return { ...state, openFiles, activeFile: openFiles[0]?.key ?? null };
     }
-    case "restore":
-      return action.pane ?? { ...INITIAL_PANE, rail: state.rail, lastRail: state.lastRail };
     case "renameFile": {
       const from = fileIdentity(action.from);
       const key = fileIdentity(action.to);

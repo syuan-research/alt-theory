@@ -697,11 +697,21 @@ function UserNav({ onImport }: { onImport: () => void }) {
   useEffect(() => {
     if (!locate) return;
     locateApplied.current = { nonce: locate.nonce, query: railQuery };
+    if (shell.leftCollapsed) shell.setLeftCollapsed(false);
+    shell.setSearchOpen(true);
     setSearchScope("names");
     setRailQuery(locate.id);
-    const undo = showInList(locate.id);
-    const timer = undo ? window.setTimeout(() => undo(false), 2500) : undefined;
-    return () => { if (timer) window.clearTimeout(timer); };
+    let undo: ((restoreScroll?: boolean) => void) | null = null;
+    let timer: number | undefined;
+    const frame = window.requestAnimationFrame(() => {
+      undo = showInList(locate.id);
+      if (undo) timer = window.setTimeout(() => { undo?.(false); undo = null; }, 2500);
+    });
+    return () => {
+      window.cancelAnimationFrame(frame);
+      if (timer) window.clearTimeout(timer);
+      undo?.(false);
+    };
   }, [locate]);
   useEffect(() => {
     // The query is still the one from before the search was typed in, until it is.

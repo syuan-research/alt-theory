@@ -2,7 +2,6 @@ import { isImagePath, isHtmlPath } from "../../../../shared/artifact-types";
 import { getSessionFileContent, listWorkingFolders } from "@/api/session-files";
 import { useShell } from "@/context/ShellContext";
 import { useMainView } from "@/context/MainView";
-import { requestRowJump } from "@/lib/rowJump";
 import { useContextMenu, type ContextMenuItem } from "@/components/shell/ContextMenu";
 import { contentLink, resolveFileLink } from "@/lib/contentLinks";
 import type { FileRef } from "@/lib/fileContent";
@@ -44,8 +43,7 @@ export function useContentLinks(sessionId: string | null, base?: FileRef, baseFo
     if (!link || link.kind === "anchor") return;
     if (link.kind === "conversation") {
       shell.openApp();
-      main.openCatalogSession(link.sessionId);
-      requestRowJump(link.sessionId, link.row);
+      main.openCatalogSession(link.sessionId, { row: link.row });
       return;
     }
     if (image && (link.kind === "web" || link.kind === "page") && !externally) {

@@ -41,10 +41,10 @@ import { useMarks } from "@/components/conversation/useMarks";
 import { BookmarkAction } from "./BookmarkAction";
 import { loadBookmarks, useBookmarks } from "@/lib/bookmarks";
 import { marksOf, railMarksOf, subscribeMarks } from "@/lib/marks";
-import { clearRowJump, pendingRowJump, subscribeRowJump } from "@/lib/rowJump";
 
 export function MessageList() {
   const conv = useConversationContext();
+  const shell = useShell();
   useEffect(() => {
     if (conv.sessionId) void loadBookmarks(conv.sessionId).catch((reason) =>
       conv.notify({ kind: "text", text: reason instanceof Error ? reason.message : String(reason), icon: "warning" }),
@@ -157,13 +157,14 @@ export function MessageList() {
     }
   };
   // A row asked for from elsewhere (the collection pane), once its conversation is on show.
-  const asked = useSyncExternalStore(subscribeRowJump, pendingRowJump);
+  const asked = shell.pendingRowJump;
+  const { clearRowJump } = shell;
   const hasRows = messages.length > 0;
   useEffect(() => {
     if (!asked || asked.sessionId !== conv.sessionId || !hasRows) return;
     clearRowJump();
     setJumpTo(asked.row);
-  }, [asked, conv.sessionId, hasRows]);
+  }, [asked, conv.sessionId, hasRows, clearRowJump]);
   // The jump's rows landed (after the anchor kept the view): go there. A
   // page already in flight when the jump was asked delays it one round.
   // A jump the server refuses (the row is gone) is not asked again.

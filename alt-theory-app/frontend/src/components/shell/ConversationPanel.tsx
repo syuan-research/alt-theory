@@ -80,7 +80,7 @@ function CenterBack() {
 
 /** A file sent to the center: it covers the conversation until Back. */
 function CenterFile({ file }: { file: OpenFile }) {
-  const [view, setView] = useState(file.view);
+  const shell = useShell();
   const name = (file.file ? targetTitle(file.file) ?? file.file.path : file.change?.title ?? "").split(/[\\/]/).at(-1);
   return (
     <div className="center-file">
@@ -88,7 +88,7 @@ function CenterFile({ file }: { file: OpenFile }) {
         <CenterBack />
         <span className="center-file-name"><i className="ph ph-file-text" aria-hidden="true" />{name}</span>
       </div>
-      <OpenFileReader file={{ ...file, view }} active onViewChange={setView} />
+      <OpenFileReader file={file} active onViewChange={(view) => shell.setFileView(file.key, view)} />
     </div>
   );
 }

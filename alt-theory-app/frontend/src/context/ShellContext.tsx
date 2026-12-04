@@ -5,14 +5,16 @@ import {
   useEffect,
   useMemo,
   useReducer,
-  useRef,
   useState,
+  type Dispatch,
   type ReactNode,
 } from "react";
 import { syncTitlebarTheme } from "@/lib/native";
 import { useVersions } from "@/lib/versions";
 import { paneMemory } from "@/lib/paneMemory";
-import { INITIAL_PANE, navigate, type FileTarget, type OpenFile, type PaneState, type RailKey, type ViewTarget } from "@/lib/viewTarget";
+import { clearLocateIf } from "@/lib/listLocate";
+import { type FileTarget, type OpenFile, type PaneAction, type RailKey, type ViewTarget } from "@/lib/viewTarget";
+import { activeDesk, INITIAL_DESKS, reduceDesks, type DeskAction, type DeskState, type PendingRowJump } from "@/lib/workspaces";
 import { usePaneLayout } from "@/lib/usePaneLayout";
 import type { PreviewMode } from "@/lib/fileContent";
 
@@ -55,12 +57,14 @@ export interface ShellContextValue {
   /** Open a target on its rail; the pane keeps its width. A file or a change
    *  becomes an open file. */
   openTarget: (target: ViewTarget, view?: PreviewMode) => void;
-  /** The user renamed a file: an open copy follows it. */
+  /** The user renamed a file: open copies across all desks follow it. */
   renameFile: (from: FileTarget, to: FileTarget) => void;
-  /** The right pane as it is now, for a workspace that goes off show. */
-  paneSnapshot: () => PaneState;
-  /** A workspace comes on show with its right pane (null = a fresh one). */
-  restorePane: (pane: PaneState | null) => void;
+  /** Unified Desk + Center + Right-Pane state (lib/workspaces). */
+  deskState: DeskState;
+  dispatchDesk: Dispatch<DeskAction>;
+  /** Pending scroll-to-row jump (Bookmarks / conversation:id#row links). */
+  pendingRowJump: PendingRowJump | null;
+  clearRowJump: () => void;
   /** Back: to where the user came from, else to the rail's list. */
   closeTarget: () => void;
   /** The open files (owner 2026-11-25), oldest first, and the key of the one on show. */
@@ -146,10 +150,10 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   const [externalAiSetupOpen, setExternalAiSetupOpen] = useState(false);
   const versions = useVersions();
   const [searchOpen, setSearchOpen] = useState(false);
-  // Right-pane memory (Owner 2026-09-03) — what each rail showed last, and
-  // where the user was before a target on another rail took over — lives in
-  // the one navigation state (lib/viewTarget).
-  const [pane, dispatchPane] = useReducer(navigate, INITIAL_PANE);
+  // Unified Desk + Center + Right-Pane state (lib/workspaces + lib/viewTarget).
+  const [deskState, dispatchDesk] = useReducer(reduceDesks, INITIAL_DESKS);
+  const pane = activeDesk(deskState).pane;
+  const dispatchPane = useCallback((action: PaneAction) => dispatchDesk({ type: "pane", action }), []);
   const layout = usePaneLayout(surface, pane.rail !== null);
   const setLeftCollapsed = layout.setLeftCollapsed;
   const [workspaceRevealPath, setWorkspaceRevealPath] = useState<string | null>(null);
@@ -191,32 +195,30 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     syncTitlebarTheme(theme);
   }, [darkMode]);
 
-  const toggleRail = useCallback((rail: RailKey) => dispatchPane({ type: "toggle", rail }), []);
-  const openRail = useCallback((rail: RailKey) => dispatchPane({ type: "rail", rail }), []);
-  const closeRight = useCallback(() => dispatchPane({ type: "collapse" }), []);
-  const closeTarget = useCallback(() => dispatchPane({ type: "back" }), []);
+  const toggleRail = useCallback((rail: RailKey) => dispatchPane({ type: "toggle", rail }), [dispatchPane]);
+  const openRail = useCallback((rail: RailKey) => dispatchPane({ type: "rail", rail }), [dispatchPane]);
+  const closeRight = useCallback(() => dispatchPane({ type: "collapse" }), [dispatchPane]);
+  const closeTarget = useCallback(() => dispatchPane({ type: "back" }), [dispatchPane]);
   const forgetConversations = useCallback((sessionIds: string[]) => {
     paneMemory.forgetSessions(sessionIds);
+    clearLocateIf(sessionIds);
     dispatchPane({ type: "forget", sessionIds });
-  }, []);
-  const reopenRight = useCallback(() => dispatchPane({ type: "reopen" }), []);
+  }, [dispatchPane]);
+  const reopenRight = useCallback(() => dispatchPane({ type: "reopen" }), [dispatchPane]);
   const revealWorkspacePath = useCallback((path: string) => {
     setSurface("app");
     dispatchPane({ type: "show", rail: "workspace" });
     setWorkspaceRevealPath(path);
-  }, []);
+  }, [dispatchPane]);
   const clearWorkspaceRevealPath = useCallback(() => setWorkspaceRevealPath(null), []);
 
-  const openTarget = useCallback((target: ViewTarget, view?: PreviewMode) => dispatchPane({ type: "open", target, view }), []);
-  const renameFile = useCallback((from: FileTarget, to: FileTarget) => dispatchPane({ type: "renameFile", from, to }), []);
-  const paneRef = useRef(pane);
-  paneRef.current = pane;
-  const paneSnapshot = useCallback(() => paneRef.current, []);
-  const restorePane = useCallback((next: PaneState | null) => dispatchPane({ type: "restore", pane: next }), []);
-  const closeFile = useCallback((key: string) => dispatchPane({ type: "closeFile", key }), []);
-  const closeFiles = useCallback((keep: string | null) => dispatchPane({ type: "closeFiles", keep }), []);
-  const activateFile = useCallback((key: string) => dispatchPane({ type: "activateFile", key }), []);
-  const setFileView = useCallback((key: string, view: PreviewMode) => dispatchPane({ type: "fileView", key, view }), []);
+  const openTarget = useCallback((target: ViewTarget, view?: PreviewMode) => dispatchPane({ type: "open", target, view }), [dispatchPane]);
+  const renameFile = useCallback((from: FileTarget, to: FileTarget) => dispatchPane({ type: "renameFile", from, to }), [dispatchPane]);
+  const clearRowJump = useCallback(() => dispatchDesk({ type: "clearRowJump" }), []);
+  const closeFile = useCallback((key: string) => dispatchPane({ type: "closeFile", key }), [dispatchPane]);
+  const closeFiles = useCallback((keep: string | null) => dispatchPane({ type: "closeFiles", keep }), [dispatchPane]);
+  const activateFile = useCallback((key: string) => dispatchPane({ type: "activateFile", key }), [dispatchPane]);
+  const setFileView = useCallback((key: string, view: PreviewMode) => dispatchPane({ type: "fileView", key, view }), [dispatchPane]);
   const openConversationId = pane.target?.kind === "conversation" ? pane.target.sessionId : null;
 
   const openCompare = useCallback(() => setCompareOpen(true), []);
@@ -253,8 +255,10 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       target: pane.target,
       openTarget,
       renameFile,
-      paneSnapshot,
-      restorePane,
+      deskState,
+      dispatchDesk,
+      pendingRowJump: deskState.pendingRowJump,
+      clearRowJump,
       closeTarget,
       openedFiles: pane.openFiles,
       activeFile: pane.activeFile,
@@ -296,14 +300,15 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       setLeftCollapsed,
       layout,
       searchOpen,
+      deskState,
       pane,
       toggleRail,
       openRail,
       closeRight,
       openTarget,
       renameFile,
-      paneSnapshot,
-      restorePane,
+      dispatchDesk,
+      clearRowJump,
       closeTarget,
       closeFile,
       closeFiles,

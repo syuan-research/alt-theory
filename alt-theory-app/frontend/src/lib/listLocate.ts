@@ -16,6 +16,12 @@ export function clearLocate(): void {
   for (const listener of listeners) listener();
 }
 
+export function clearLocateIf(sessionIds: string[]): void {
+  if (current === null || !sessionIds.includes(current.id)) return;
+  current = null;
+  for (const listener of listeners) listener();
+}
+
 export function useListLocate(): Locate {
   return useSyncExternalStore((listener) => {
     listeners.add(listener);
@@ -62,20 +68,22 @@ export function showInList(id: string, familyId?: string): ((restoreScroll?: boo
 }
 
 export function useListHover() {
-  const hover = useRef<{ timer?: number; undo?: () => void }>({});
-  const clear = () => {
+  const hover = useRef<{ timer?: number; undo?: (restoreScroll?: boolean) => void }>({});
+  const clear = (restoreScroll = true) => {
     window.clearTimeout(hover.current.timer);
-    hover.current.undo?.();
+    hover.current.undo?.(restoreScroll);
     hover.current = {};
   };
-  useEffect(() => clear, []);
+  useEffect(() => () => clear(true), []);
   return (id: string | null | undefined, family?: string | (() => string | undefined)) => ({
     onMouseEnter: () => {
-      clear();
+      clear(true);
       if (id) hover.current.timer = window.setTimeout(() => {
         hover.current.undo = showInList(id, typeof family === "function" ? family() : family) ?? undefined;
       }, 300);
     },
-    onMouseLeave: clear,
+    // Selecting a hovered item keeps the list where it landed rather than snapping scroll back on exit.
+    onMouseDown: () => clear(false),
+    onMouseLeave: () => clear(true),
   });
 }

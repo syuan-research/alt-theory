@@ -25,7 +25,7 @@ import { t } from "@/i18n";
 import { notifyBackground } from "@/lib/notify";
 import { discardDraft, NEW_DRAFT, updateDraft } from "@/lib/draft";
 import { familyKeyOf } from "@/lib/sessionList";
-import { chooseSlot, EMPTY_CENTER, opensNewDeskForDraft, type CenterState, type Place, type Slot } from "@/lib/workspaces";
+import { activeDesk, chooseSlot, opensNewDeskForDraft, type Place } from "@/lib/workspaces";
 import type { OpenFile } from "@/lib/viewTarget";
 
 /**
@@ -43,8 +43,9 @@ export interface MainViewValue {
   markSessionRead: (sessionId: string) => void;
   /** False when nothing was sent (same session, cannot open, socket down).
    *  The auto-workspace setting decides which workspace it opens in;
-   *  `newWorkspace` (Cmd/Ctrl+click, menu) always opens a new one. */
-  openCatalogSession: (sessionId: string, options?: { newWorkspace?: boolean }) => boolean;
+   *  `newWorkspace` (Cmd/Ctrl+click, menu) always opens a new one;
+   *  `row` queues a scroll-to-row jump once that session is on show. */
+  openCatalogSession: (sessionId: string, options?: { newWorkspace?: boolean; row?: string }) => boolean;
   addConversationDesk: (sessionId: string) => void;
   /** The workspaces (lib/workspaces.ts); the list shows them once there are two. */
   workspaces: Array<{ id: number; sessionId: string | null; active: boolean; file: OpenFile | null }>;
@@ -193,34 +194,23 @@ export function MainViewProvider({ children }: { children: ReactNode }) {
     if (sessionId) markSessionRead(sessionId);
   }, [sessionId]);
 
-  // Workspaces: only the one on show is live; the others keep their
-  // conversation and right pane until they come back on show.
-  const [slots, setSlots] = useState<Slot[]>([{ id: 1, sessionId: null, pane: null }]);
-  const [activeSlot, setActiveSlot] = useState(1);
-  // What the right pane sent to this desk's center (lib/workspaces.ts CenterState).
-  const [center, setCenter] = useState<CenterState>(EMPTY_CENTER);
-  const nextSlot = useRef(2);
+  // Desks (lib/workspaces): owned by ShellContext's pure reducer; MainView
+  // syncs the live center conversation with the active desk.
+  const { deskState, dispatchDesk } = shell;
+  const currentDesk = activeDesk(deskState);
   const liveSessionId = conv.opening ?? sessionId;
+  useEffect(() => {
+    dispatchDesk({ type: "syncActiveSession", sessionId: liveSessionId });
+  }, [liveSessionId, dispatchDesk]);
+
   const placeOf = useCallback((id: string): Place | null => {
     const byId = new Map(app.sessions.map((item) => [item.sessionId, item]));
     const summary = byId.get(id);
     return summary ? { project: summary.workspacePrimaryDir ?? "", family: familyKeyOf(summary, byId) } : null;
   }, [app.sessions]);
-  const leaveSlot = useCallback((savedCenter = center) => {
-    const pane = shell.paneSnapshot();
-    setSlots((current) => current.map((slot) => slot.id === activeSlot ? { ...slot, sessionId: liveSessionId, pane, center: savedCenter } : slot));
-  }, [activeSlot, liveSessionId, center, shell.paneSnapshot]);
-  const showSlot = useCallback((slot: Slot, target: string | null): boolean => {
-    shell.restorePane(slot.pane);
-    setActiveSlot(slot.id);
-    setCenter(target === slot.sessionId ? slot.center ?? EMPTY_CENTER : EMPTY_CENTER);
-    if (target) return conv.open(target);
-    conv.startNew();
-    return true;
-  }, [conv, shell.restorePane]);
 
   const openCatalogSession = useCallback(
-    (target: string, options?: { newWorkspace?: boolean }): boolean => {
+    (target: string, options?: { newWorkspace?: boolean; row?: string }): boolean => {
       if (!target) return false;
       const summary = app.sessions.find((item) => item.sessionId === target);
       // A conversation still in its first turn has no file yet but is live
@@ -229,61 +219,65 @@ export function MainViewProvider({ children }: { children: ReactNode }) {
         conv.notify({ kind: "text", text: t("Conversation cannot be opened.") });
         return false;
       }
-      const choice = chooseSlot(slots, activeSlot, liveSessionId, target, placeOf, app.autoWorkspace, Boolean(options?.newWorkspace));
-      if (choice.kind === "here") {
-        // Opening from the list ends what was sent to the center.
-        setCenter(EMPTY_CENTER);
-        // Re-clicking the open conversation still brings the center back.
-        if (target === sessionId) { shell.layout.showCenter(); return false; }
-        return conv.open(target);
+      const choice = chooseSlot(
+        deskState.desks,
+        deskState.activeId,
+        liveSessionId,
+        target,
+        placeOf,
+        app.autoWorkspace,
+        Boolean(options?.newWorkspace),
+      );
+      if (choice.kind === "here" && target === sessionId) {
+        // Opening from the list (or jumping to a row) ends any center file overlay.
+        dispatchDesk({ type: "openSession", target, choice, row: options?.row });
+        shell.layout.showCenter();
+        return false;
       }
-      leaveSlot();
-      if (choice.kind === "switch") {
-        const slot = slots.find((item) => item.id === choice.id)!;
-        return showSlot(slot, target);
-      }
-      const slot: Slot = { id: nextSlot.current++, sessionId: target, pane: null };
-      setSlots((current) => [...current, slot]);
-      return showSlot(slot, target);
+      if (!conv.open(target)) return false;
+      dispatchDesk({ type: "openSession", target, choice, row: options?.row });
+      return true;
     },
-    [app.sessions, app.autoWorkspace, conv, sessionId, liveSessionId, slots, activeSlot, placeOf, leaveSlot, showSlot, shell.layout.showCenter],
+    [app.sessions, app.autoWorkspace, conv, sessionId, liveSessionId, deskState.desks, deskState.activeId, placeOf, dispatchDesk, shell.layout.showCenter],
   );
 
   const addConversationDesk = useCallback((target: string) => {
     if (target === liveSessionId) return;
-    const slot: Slot = { id: nextSlot.current++, sessionId: target, pane: null };
-    setSlots((current) => {
-      if (current.some((slot) => slot.id !== activeSlot && slot.sessionId === target)) return current;
-      return [...current, slot];
-    });
-  }, [activeSlot, liveSessionId]);
+    dispatchDesk({ type: "addDesk", sessionId: target });
+  }, [liveSessionId, dispatchDesk]);
 
   const switchWorkspace = useCallback((id: number) => {
-    if (id === activeSlot) { shell.layout.showCenter(); return; }
-    const slot = slots.find((item) => item.id === id);
+    if (id === deskState.activeId) { shell.layout.showCenter(); return; }
+    const slot = deskState.desks.find((item) => item.id === id);
     if (!slot) return;
-    leaveSlot();
-    showSlot(slot, slot.sessionId);
-  }, [activeSlot, slots, leaveSlot, showSlot, shell.layout.showCenter]);
+    if (slot.sessionId) {
+      if (!conv.open(slot.sessionId)) return;
+    } else if (!conv.startNew()) {
+      return;
+    }
+    dispatchDesk({ type: "switchDesk", id });
+  }, [deskState.activeId, deskState.desks, conv, dispatchDesk, shell.layout.showCenter]);
 
   const closeWorkspace = useCallback((id: number) => {
-    if (slots.length < 2) return;
-    const at = slots.findIndex((item) => item.id === id);
-    if (id === activeSlot) {
-      const next = slots[at + 1] ?? slots[at - 1];
-      showSlot(next, next.sessionId);
+    if (deskState.desks.length < 2) return;
+    const at = deskState.desks.findIndex((item) => item.id === id);
+    if (at < 0) return;
+    if (id === deskState.activeId) {
+      const next = deskState.desks[at + 1] ?? deskState.desks[at - 1];
+      if (next.sessionId) conv.open(next.sessionId);
+      else conv.startNew();
     }
-    setSlots((current) => current.filter((item) => item.id !== id));
-  }, [activeSlot, slots, showSlot]);
+    dispatchDesk({ type: "closeDesk", id });
+  }, [deskState.activeId, deskState.desks, conv, dispatchDesk]);
 
   const workspaces = useMemo(
-    () => slots.map((slot) => ({
-      id: slot.id,
-      sessionId: slot.id === activeSlot ? liveSessionId : slot.sessionId,
-      active: slot.id === activeSlot,
-      file: (slot.id === activeSlot ? center : slot.center ?? EMPTY_CENTER).file,
+    () => deskState.desks.map((desk) => ({
+      id: desk.id,
+      sessionId: desk.id === deskState.activeId ? liveSessionId : desk.sessionId,
+      active: desk.id === deskState.activeId,
+      file: desk.center.file,
     })),
-    [slots, activeSlot, liveSessionId, center],
+    [deskState.desks, deskState.activeId, liveSessionId],
   );
 
   // The center takes what the right pane sends it and keeps one step back
@@ -292,38 +286,42 @@ export function MainViewProvider({ children }: { children: ReactNode }) {
   const toCenter = useCallback<MainViewValue["toCenter"]>((target) => {
     shell.layout.showCenter();
     if (target.kind === "file") {
-      setCenter((current) => ({ ...current, file: target.file }));
+      dispatchDesk({ type: "toCenter", target });
       return;
     }
     if (target.sessionId === liveSessionId) {
-      setCenter((current) => ({ ...current, file: null }));
-      shell.closeTarget();
+      dispatchDesk({ type: "toCenter", target });
       return;
     }
-    const desk = slots.find((slot) => slot.id !== activeSlot && slot.sessionId === target.sessionId);
-    if (desk) {
-      switchWorkspace(desk.id);
+    const existing = deskState.desks.find((desk) => desk.id !== deskState.activeId && desk.sessionId === target.sessionId);
+    if (existing) {
+      switchWorkspace(existing.id);
       return;
     }
-    const from = liveSessionId;
     if (!conv.open(target.sessionId)) return;
-    shell.closeTarget();
-    setCenter({ file: null, back: from ? { from, to: target.sessionId } : null });
-  }, [conv, liveSessionId, slots, activeSlot, switchWorkspace, shell.layout.showCenter, shell.closeTarget]);
-  const centerBack = center.file ? liveSessionId : center.back && center.back.to === liveSessionId ? center.back.from : null;
+    dispatchDesk({ type: "toCenter", target });
+  }, [conv, liveSessionId, deskState.desks, deskState.activeId, switchWorkspace, dispatchDesk, shell.layout.showCenter]);
+
+  const centerFile = currentDesk.center.file;
+  const centerBack = centerFile
+    ? liveSessionId
+    : currentDesk.center.back && currentDesk.center.back.to === liveSessionId
+      ? currentDesk.center.back.from
+      : null;
+
   const backFromCenter = useCallback(() => {
-    if (center.file) { setCenter((current) => ({ ...current, file: null })); return; }
-    const back = center.back;
-    setCenter(EMPTY_CENTER);
-    if (!back || back.to !== liveSessionId) return;
-    const desk = slots.find((slot) => slot.id !== activeSlot && slot.sessionId === back.from);
-    if (desk) {
-      leaveSlot(EMPTY_CENTER);
-      showSlot(desk, back.from);
-    } else {
-      conv.open(back.from);
+    if (currentDesk.center.file) {
+      dispatchDesk({ type: "backFromCenter" });
+      return;
     }
-  }, [center, conv, liveSessionId, slots, activeSlot, leaveSlot, showSlot]);
+    const back = currentDesk.center.back;
+    if (!back || back.to !== liveSessionId) {
+      dispatchDesk({ type: "backFromCenter" });
+      return;
+    }
+    if (!conv.open(back.from)) return;
+    dispatchDesk({ type: "backFromCenter" });
+  }, [currentDesk.center, conv, liveSessionId, dispatchDesk]);
 
   const startNewSession = useCallback((projectDir = conv.workspacePrimaryDir ?? null) => {
     const openDesk = liveSessionId !== null && opensNewDeskForDraft(
@@ -333,15 +331,8 @@ export function MainViewProvider({ children }: { children: ReactNode }) {
     );
     if (!conv.startNew()) return;
     conv.setDraftWorkspace(projectDir);
-    setCenter(EMPTY_CENTER);
-    if (!openDesk) return;
-
-    leaveSlot();
-    const slot: Slot = { id: nextSlot.current++, sessionId: null, pane: null };
-    setSlots((current) => [...current, slot]);
-    shell.restorePane(null);
-    setActiveSlot(slot.id);
-  }, [conv, liveSessionId, placeOf, app.autoWorkspace, leaveSlot, shell.restorePane]);
+    dispatchDesk({ type: "startNew", openNewDesk: openDesk });
+  }, [conv, liveSessionId, placeOf, app.autoWorkspace, dispatchDesk]);
 
   const compactCurrentSession = useCallback(() => {
     if (!sessionId || conv.isRunning) return;
@@ -360,19 +351,21 @@ export function MainViewProvider({ children }: { children: ReactNode }) {
 
   const askAboutAlt = useCallback(() => {
     if (!conv.startNew()) return;
+    dispatchDesk({ type: "clearCenter" });
     updateDraft(NEW_DRAFT, (draft) => ({
       ...draft,
       text: draft.text.startsWith("/skill:at-alt-theory-help")
         ? draft.text
         : `/skill:at-alt-theory-help ${draft.text}`,
     }));
-  }, [conv]);
+  }, [conv, dispatchDesk]);
 
   // Duplicate straight from the session list — no need to open the source
   // first. The server attaches to the copy, so the view follows it.
   const duplicateSession = useCallback((target: string) => {
-    conv.duplicate(target);
-  }, [conv]);
+    if (!conv.duplicate(target)) return;
+    dispatchDesk({ type: "clearCenter" });
+  }, [conv, dispatchDesk]);
 
   const clearChildSeed = useCallback(() => setChildSeed(null), []);
 
@@ -412,9 +405,7 @@ export function MainViewProvider({ children }: { children: ReactNode }) {
         // A deleted conversation takes its draft with it.
         deletedIds.forEach(discardDraft);
         if (sessionId && deletedIds.includes(sessionId)) conv.startNew();
-        // A workspace off show whose conversation is gone goes with it.
-        setSlots((current) => current.filter((slot) => slot.id === activeSlot || !slot.sessionId || !deletedIds.includes(slot.sessionId)));
-        // Nothing of a deleted conversation stays on show or comes back.
+        // Scrubs active and inactive desks (pane, center, session, row jump) atomically.
         shell.forgetConversations(deletedIds);
         await app.refreshSessions();
       } catch (err) {
@@ -425,7 +416,7 @@ export function MainViewProvider({ children }: { children: ReactNode }) {
         });
       }
     },
-    [app, conv, sessionId, activeSlot, shell.forgetConversations],
+    [app, conv, sessionId, shell.forgetConversations],
   );
 
   const value = useMemo<MainViewValue>(
@@ -437,7 +428,7 @@ export function MainViewProvider({ children }: { children: ReactNode }) {
       openCatalogSession,
       addConversationDesk,
       workspaces,
-      centerFile: center.file,
+      centerFile,
       centerBack,
       toCenter,
       backFromCenter,
@@ -464,7 +455,7 @@ export function MainViewProvider({ children }: { children: ReactNode }) {
       openCatalogSession,
       addConversationDesk,
       workspaces,
-      center,
+      centerFile,
       centerBack,
       toCenter,
       backFromCenter,

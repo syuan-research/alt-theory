@@ -5,7 +5,6 @@ import { useApp } from "@/context/AppProvider";
 import { fetchMarkedItems, type MarkedItem, type MarkedScope } from "@/api/sessions";
 import { useBookmarks } from "@/lib/bookmarks";
 import { marksOf, subscribeMarks } from "@/lib/marks";
-import { requestRowJump } from "@/lib/rowJump";
 import { usePaneMemory } from "@/lib/paneMemory";
 import { sessionTitle } from "@/lib/sessionList";
 import { arrangeMarked, type MarkedArrangement } from "@/lib/markedItems";
@@ -62,8 +61,8 @@ export function MarksPanel() {
   );
 
   const jump = (target: string, row: string) => {
-    if (target !== sessionId) main.openCatalogSession(target);
-    requestRowJump(target, row);
+    shell.openApp();
+    main.openCatalogSession(target, { row });
   };
   const setExtent = (next: MarkedScope) => {
     setScope((prev) => (prev === next ? "this" : next));
