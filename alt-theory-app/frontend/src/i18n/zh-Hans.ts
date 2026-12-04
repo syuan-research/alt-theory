@@ -1238,6 +1238,8 @@ const catalog: Record<string, string> = {
   "Filter tags…": "筛选标签…",
   "No matching tags": "没有匹配的标签",
   "Drag tag group to composer": "拖整组进输入框",
+  "Expand to view all tags": "展开查看全部标签",
+  "Collapse tags": "收起标签",
 };
 
 export default catalog;

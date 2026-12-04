@@ -6,10 +6,26 @@ import { t } from "@/i18n";
  * toward where the block folds (`up` for the left list's desks, `down` for
  * the composer) and back to unfold.
  */
-export function Grab({ folded, onFold, toward, className, fullEdge = false }: { folded: boolean; onFold: (next: boolean) => void; toward: "up" | "down"; className: string; fullEdge?: boolean }) {
+export function Grab({
+  folded,
+  onFold,
+  toward,
+  className,
+  fullEdge = false,
+  unfoldLabel,
+  foldLabel,
+}: {
+  folded: boolean;
+  onFold: (next: boolean) => void;
+  toward: "up" | "down";
+  className: string;
+  fullEdge?: boolean;
+  unfoldLabel?: string;
+  foldLabel?: string;
+}) {
   const press = useRef<{ y: number; onHandle: boolean; moved: boolean } | null>(null);
   const openedByClick = useRef(false);
-  const label = folded ? t("Unfold") : t("Fold");
+  const label = folded ? (unfoldLabel ?? t("Unfold")) : (foldLabel ?? t("Fold"));
   return (
     <span
       className={className}

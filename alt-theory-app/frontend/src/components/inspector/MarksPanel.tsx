@@ -413,48 +413,58 @@ export function MarksPanel() {
                 </div>
               ) : (
                 <div className="marks-tags-expanded">
-                  {tagCounts.length > 6 ? (
-                    <input
-                      type="text"
-                      className="marks-tag-search"
-                      value={tagFilterQuery}
-                      placeholder={t("Filter tags…")}
-                      onChange={(event) => setTagFilterQuery(event.target.value)}
-                    />
-                  ) : null}
-                  <div className="marks-tags-grid">
-                    {filteredTagCounts.length === 0 ? (
-                      <span className="marks-tags-empty">{t("No matching tags")}</span>
-                    ) : (
-                      filteredTagCounts.map(([tag, count]) => (
-                        <button
-                          key={tag}
-                          type="button"
-                          className={`mk-tag-chip interactive${selectedTags.has(tag) ? " on" : ""}`}
-                          aria-pressed={selectedTags.has(tag)}
-                          draggable
-                          onDragStart={(event) => startTagDrag(event, tag)}
-                          onClick={() => toggleTag(tag)}
-                        >
-                          <span className="hash">#</span>
-                          {tag}
-                          <span className="cnt">{count}</span>
-                        </button>
-                      ))
-                    )}
+                  <div className="marks-tags-grid-wrap">
+                    <div className="marks-tags-grid">
+                      {filteredTagCounts.length === 0 ? (
+                        <span className="marks-tags-empty">{t("No matching tags")}</span>
+                      ) : (
+                        filteredTagCounts.map(([tag, count]) => (
+                          <button
+                            key={tag}
+                            type="button"
+                            className={`mk-tag-chip interactive${selectedTags.has(tag) ? " on" : ""}`}
+                            aria-pressed={selectedTags.has(tag)}
+                            draggable
+                            onDragStart={(event) => startTagDrag(event, tag)}
+                            onClick={() => toggleTag(tag)}
+                          >
+                            <span className="hash">#</span>
+                            {tag}
+                            <span className="cnt">{count}</span>
+                          </button>
+                        ))
+                      )}
+                    </div>
                   </div>
+                  {tagCounts.length > 6 ? (
+                    <div className="marks-tag-search-row">
+                      <i className="ph ph-magnifying-glass" aria-hidden="true" />
+                      <input
+                        type="text"
+                        className="marks-tag-search"
+                        value={tagFilterQuery}
+                        placeholder={t("Filter tags…")}
+                        onChange={(event) => setTagFilterQuery(event.target.value)}
+                      />
+                      <span className="marks-tag-total">{filteredTagCounts.length}/{tagCounts.length}</span>
+                    </div>
+                  ) : null}
                 </div>
               )}
             </div>
-            <Grab
-              className={`marks-grab${tagsExpanded ? " expanded" : ""}`}
-              folded={!tagsExpanded}
-              onFold={(folded) => {
-                setTagsExpanded(!folded);
-                if (folded) setTagFilterQuery("");
-              }}
-              toward="up"
-            />
+            {tagsOverflow || tagsExpanded ? (
+              <Grab
+                className={`marks-grab${tagsExpanded ? " expanded" : ""}`}
+                folded={!tagsExpanded}
+                unfoldLabel={t("Expand to view all tags")}
+                foldLabel={t("Collapse tags")}
+                onFold={(folded) => {
+                  setTagsExpanded(!folded);
+                  if (folded) setTagFilterQuery("");
+                }}
+                toward="up"
+              />
+            ) : null}
           </>
         ) : null}
       </div>

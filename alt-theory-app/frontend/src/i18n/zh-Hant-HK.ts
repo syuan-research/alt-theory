@@ -1237,6 +1237,8 @@ const catalog: Record<string, string> = {
   "Filter tags…": "篩選標籤…",
   "No matching tags": "沒有匹配的標籤",
   "Drag tag group to composer": "拖整組進輸入框",
+  "Expand to view all tags": "展開查看全部標籤",
+  "Collapse tags": "收起標籤",
 };
 
 export default catalog;
