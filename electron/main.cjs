@@ -7,7 +7,7 @@
  * Why in-process: the v0.3 approach (spawn tsx + ELECTRON_RUN_AS_NODE against
  * the packaged AltTheory.exe) fails with ENOENT in a packaged exe — a packaged
  * Electron binary cannot self-re-exec as plain Node on Windows reliably. So the
- * backend is compiled to plain ESM JS at build time (dist-bundle/) and run in
+ * backend ships as ESM (dist-bundle/) and runs in
  * this same Electron main process via electron/bundle-server.cjs.
  *
  * No-login posture: loads http://127.0.0.1:PORT/ (the local app has no
@@ -25,19 +25,9 @@ const os = require("os");
 const https = require("https");
 const { performance } = require("perf_hooks");
 const appUpdate = require("./app-update.cjs");
+const { configureHardwareAcceleration } = require("./hardware-acceleration.cjs");
 
-// --- GPU/sandbox default-off (D4, 2026-06-19). ---
-// Maximize compatibility for unknown recipient machines: the Win11 25H2 +
-// Chromium sandbox/GPU bug (0x80000003 STATUS_BREAKPOINT) crashes the renderer
-// on some hardware/driver combos (confirmed reproduced on the user's machine
-// with a clean userData). Both must be set BEFORE app.whenReady().
-//   - disableHardwareAcceleration(): forces software rendering, avoids GPU
-//     process hardware path. Zero cost for Alt Theory (text UI).
-//   - --no-sandbox: removes the sandbox that the GPU process crashes inside.
-//     Alt Theory does not browse arbitrary content (only 127.0.0.1 + sanitized
-//     user Markdown), so sandbox value is low; risk rated low for local tools.
-// User reference: ZCode/Obsidian GPU fallback notes.
-app.disableHardwareAcceleration();
+// Existing workaround for Win11 25H2 Chromium sandbox startup crashes.
 app.commandLine.appendSwitch("no-sandbox");
 
 const isMac = process.platform === "darwin";
@@ -97,6 +87,19 @@ function log(msg) {
   } catch {
     // ignore
   }
+}
+
+const hardwareAcceleration = configureHardwareAcceleration({
+  app,
+  stateFile: path.join(process.env.ALT_THEORY_DATA_DIR || LOCAL_DATA_DIR, "electron-gpu.json"),
+  log,
+});
+
+function isMainShell(event) {
+  const frame = event.senderFrame;
+  const contents = mainWindow?.webContents;
+  return Boolean(frame && event.sender === contents && frame === contents.mainFrame &&
+    frame.url.startsWith(`http://127.0.0.1:${activePort}/`));
 }
 
 async function startBackend(codeRoot, resourceRoot) {
@@ -176,6 +179,7 @@ function createWindow() {
       preload: path.join(__dirname, "preload.cjs"),
     },
   });
+  hardwareAcceleration.watchWindow(mainWindow);
   mainWindow.webContents.on("did-finish-load", () => {
     if (startup.pageLoadedAt === null && startup.loadStartedAt !== null) {
       startup.pageLoadedAt = performance.now();
@@ -407,6 +411,14 @@ ipcMain.handle("alt:setViewSize", (_event, stop) => {
   setViewStop(stop);
   return viewStop;
 });
+ipcMain.handle("alt:getHardwareAcceleration", (event) => {
+  if (!isMainShell(event)) throw new Error("Hardware acceleration settings require the desktop workspace.");
+  return hardwareAcceleration.getPreference();
+});
+ipcMain.handle("alt:setHardwareAcceleration", (event, enabled) => {
+  if (!isMainShell(event)) throw new Error("Hardware acceleration settings require the desktop workspace.");
+  return hardwareAcceleration.setPreference(enabled);
+});
 
 // --- macOS screen menu (trimmed). Four menus, no File: everything a desktop
 // user reaches for by keyboard and nothing else. Without them macOS has no
@@ -632,8 +644,9 @@ ipcMain.handle("alt:openExternal", async (_event, url) => {
   await shell.openExternal(url);
   return true;
 });
-ipcMain.handle("alt:reportStartupReady", () => {
-  if (startup.logged) return;
+ipcMain.handle("alt:reportStartupReady", (event) => {
+  if (!isMainShell(event) || startup.logged) return;
+  hardwareAcceleration.finishStartup();
   startup.logged = true;
   const now = performance.now();
   const firstReadyMs = startup.pageLoadedAt !== null ? Math.round(now - startup.pageLoadedAt) : null;
@@ -703,6 +716,7 @@ app.whenReady().then(async () => {
       pushUpdateStatus();
     });
   } catch (err) {
+    hardwareAcceleration.finishStartup();
     // Backend failed; show an error page so the user is not stuck on a blank
     // window. The bundle-debug.log has the stack.
     if (mainWindow) {

@@ -55,6 +55,8 @@ import { Button } from "@/components/ui/Button";
 import {
   applyTitlebarVar,
   getViewSize,
+  hardwareAccelerationSettings,
+  type HardwareAccelerationPreference,
   pickDirectory,
   pickFiles,
   revealPath,
@@ -1196,6 +1198,55 @@ function ViewSizeCard() {
   );
 }
 
+function HardwareAccelerationCard() {
+  const settings = hardwareAccelerationSettings();
+  const [preference, setPreference] = useState<HardwareAccelerationPreference | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!settings) return;
+    void settings.get().then(setPreference).catch(() => setError(t("Could not load settings.")));
+  }, [settings]);
+
+  if (!settings) return null;
+
+  const toggle = async () => {
+    if (!preference) return;
+    setSaving(true);
+    setError("");
+    try {
+      setPreference(await settings.set(!preference.enabled));
+    } catch {
+      setError(t("Could not save."));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="set-card">
+      <div className="row2">
+        <div>
+          <h4>{t("Hardware acceleration")}</h4>
+          {preference?.autoFallback ? (
+            <p>{t("Turned off automatically after a desktop compatibility issue. You can turn it back on.")}</p>
+          ) : null}
+          <p>{t("Changes take effect when you restart Alt Theory.")}</p>
+          {error ? <p role="alert">{error}</p> : null}
+        </div>
+        <button
+          className={`toggle${preference?.enabled ? " on" : ""}`}
+          aria-label={t("Hardware acceleration")}
+          aria-pressed={preference?.enabled ?? false}
+          disabled={!preference || saving}
+          onClick={() => void toggle()}
+        />
+      </div>
+    </div>
+  );
+}
+
 function GeneralPanel() {
   const shell = useShell();
   return (
@@ -1216,6 +1267,7 @@ function GeneralPanel() {
         </div>
       </div>
       <ViewSizeCard />
+      <HardwareAccelerationCard />
       <div className="set-card">
         <div className="row2">
           <div>

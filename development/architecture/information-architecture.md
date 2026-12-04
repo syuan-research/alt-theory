@@ -137,6 +137,12 @@ surfaces remain designation-gated and absent for everyone else.
   - Settings > General exposes six bundle-only **View size** stops (80–150%).
     Electron applies whole-window zoom and persists the chosen stop; the web
     app has no native bridge or duplicate setting.
+  - Settings > General has a desktop-only **Hardware acceleration** switch.
+    Electron reads `electron-gpu.json` from the data directory before startup.
+    Hardware acceleration is allowed by default. GPU or renderer crashes, a
+    sustained startup renderer hang, or an interrupted startup can select
+    software rendering on the next launch. The switch shows automatic fallback
+    and lets the user retry acceleration or keep it off across restarts.
 - **Composer and empty state**
   - Empty state is the greeting and the composer; Native Pi adds a short note
     about its normal tools.

@@ -42,6 +42,10 @@ contextBridge.exposeInMainWorld("altElectron", {
   },
   getViewSize: () => ipcRenderer.invoke("alt:getViewSize"),
   setViewSize: (stop) => ipcRenderer.invoke("alt:setViewSize", stop),
+  hardwareAcceleration: {
+    get: () => ipcRenderer.invoke("alt:getHardwareAcceleration"),
+    set: (enabled) => ipcRenderer.invoke("alt:setHardwareAcceleration", enabled),
+  },
   setTheme: (theme, surface) => ipcRenderer.invoke("alt:setTheme", theme, surface),
   reportStartupReady: () => ipcRenderer.invoke("alt:reportStartupReady"),
 });

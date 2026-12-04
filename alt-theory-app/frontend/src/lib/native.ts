@@ -17,6 +17,11 @@ export interface AppUpdateStatus {
 
 export type TitlebarSurface = "panel" | "canvas" | "modal" | "white";
 
+export interface HardwareAccelerationPreference {
+  enabled: boolean;
+  autoFallback: boolean;
+}
+
 interface AltElectron {
   platform?: string;
   pickDirectory(): Promise<string | null>;
@@ -41,6 +46,10 @@ interface AltElectron {
   onUpdateStatus?(callback: (status: AppUpdateStatus) => void): () => void;
   getViewSize?(): Promise<number>;
   setViewSize?(stop: number): Promise<number>;
+  hardwareAcceleration?: {
+    get(): Promise<HardwareAccelerationPreference>;
+    set(enabled: boolean): Promise<HardwareAccelerationPreference>;
+  };
   setTheme?(theme: "light" | "dark", surface?: TitlebarSurface): Promise<void>;
   reportStartupReady?(): Promise<void>;
 }
@@ -79,6 +88,10 @@ export async function getViewSize(): Promise<number> {
 export async function setViewSize(stop: number): Promise<void> {
   const el = bridge();
   if (el?.setViewSize) await el.setViewSize(stop);
+}
+
+export function hardwareAccelerationSettings() {
+  return bridge()?.hardwareAcceleration;
 }
 
 /** Zoom stops (percent) offered by the view-size setting. */
