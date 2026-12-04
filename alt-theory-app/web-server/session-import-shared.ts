@@ -26,6 +26,26 @@ export function importSessionEntries(cwd: string, createdAt: number) {
   };
 }
 
+export const IMPORT_HARNESSES = [
+  "pi",
+  "codex",
+  "opencode",
+  "grok-build",
+  "claude-code",
+] as const;
+
+export type ImportHarness = (typeof IMPORT_HARNESSES)[number];
+
+export function isImportHarness(value: string): value is ImportHarness {
+  return (IMPORT_HARNESSES as readonly string[]).includes(value);
+}
+
+export class ImportHarnessNotImplementedError extends Error {
+  constructor(readonly harness: string) {
+    super(`Import adapter is not implemented for harness: ${harness}`);
+  }
+}
+
 /** Base for per-harness refusal errors; server.ts catches this one type. */
 export class ImportRefusalError extends Error {
   constructor(

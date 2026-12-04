@@ -25,6 +25,7 @@ import {
   observeSessionCatalogChanges,
   resolveSessionRoot,
   resolveSessionsRoot,
+  writeJsonAtomic,
 } from "../core/data-dir.js";
 import { canonicalPathKey, isPathInside, verdict } from "../core/path-verdict.js";
 import { approvalFromResult } from "../core/approval-ask.js";
@@ -584,12 +585,17 @@ function pickRepresentative(
 export function healFamilyInvariants(dataDir: string): void {
   const summaries = allSessionSummaries(dataDir);
   const byId = new Map(summaries.map((s) => [s.sessionId, s]));
-  const seenKeys = new Set<string>();
+  const byFamily = new Map<string, SessionSummary[]>();
   for (const summary of summaries) {
     const key = familyKeyOf(summary);
-    if (seenKeys.has(key)) continue;
-    seenKeys.add(key);
-    const members = familyOf(summary.sessionId, summaries);
+    let members = byFamily.get(key);
+    if (!members) {
+      members = [];
+      byFamily.set(key, members);
+    }
+    members.push(summary);
+  }
+  for (const [key, members] of byFamily) {
     if (members.length < 2) continue;
     // "Root wins" needs a root: a purged root leaves nothing to win, so a
     // rootless family keeps whatever folders its members have.
@@ -1032,22 +1038,46 @@ export function purgeExpiredDeletedSessions(
   return deleted;
 }
 
+const TRASH_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
 export function sweepExpiredDeletedSessions(
   dataDir: string,
   isOpen: (sessionId: string) => boolean,
+  initialDelayMs = 10_000,
 ): () => void {
+  const root = resolve(dataDir);
   const run = () => {
     try {
-      purgeExpiredDeletedSessions(dataDir, new Date(), isOpen);
-      removeEmptyTombstoneFolders(dataDir);
+      purgeExpiredDeletedSessions(root, new Date(), isOpen);
+      removeEmptyTombstoneFolders(root);
+      recordTrashSweepTimestamp(root, Date.now());
     } catch (error) {
       console.error("Trash retention sweep failed:", error);
     }
   };
-  run();
-  const timer = setInterval(run, 24 * 60 * 60 * 1000);
-  timer.unref?.();
-  return () => clearInterval(timer);
+  let interval: ReturnType<typeof setInterval> | null = null;
+  const startInterval = () => {
+    run();
+    interval = setInterval(run, TRASH_SWEEP_INTERVAL_MS);
+    interval.unref?.();
+  };
+  if (initialDelayMs <= 0) {
+    startInterval();
+    return () => {
+      if (interval) clearInterval(interval);
+    };
+  }
+  const lastSweepAt = readLastTrashSweepAt(root);
+  const elapsed = lastSweepAt !== null ? Date.now() - lastSweepAt : null;
+  const delay = elapsed !== null && elapsed >= 0 && elapsed < TRASH_SWEEP_INTERVAL_MS
+    ? Math.max(initialDelayMs, TRASH_SWEEP_INTERVAL_MS - elapsed)
+    : initialDelayMs;
+  const initialTimer = setTimeout(startInterval, delay);
+  initialTimer.unref?.();
+  return () => {
+    clearTimeout(initialTimer);
+    if (interval) clearInterval(interval);
+  };
 }
 
 export function listSessionTextFiles(
@@ -1149,23 +1179,44 @@ export function readSessionAccessSummary(
   return parts ? buildSummary(sessionId, parts) : null;
 }
 
-function readSessionSummary(
+interface SessionSummaryRead {
+  summary: SessionSummary | null;
+  sessionFileRef: string | null;
+}
+
+function readSessionSummaryEntry(
   dataDir: string,
   sessionId: string,
-): SessionSummary | null {
+): SessionSummaryRead {
   // A purged tombstone (permanent delete / retention expiry) is neither an
   // active conversation nor a Trash entry; recognize it from deleted.json
   // alone so every directory scan stops paying readSessionParts for
   // conversations that are permanently gone (perf backlog item 5).
   const sessionRoot = resolveSessionRoot(dataDir, sessionId);
-  if (!sessionRoot) return null;
+  if (!sessionRoot) return { summary: null, sessionFileRef: null };
   const tombstone = readDeletedSessionRecord(join(sessionRoot, "records"));
-  if (tombstone && !isRecoverableDeletion(tombstone)) return null;
+  if (tombstone && !isRecoverableDeletion(tombstone)) {
+    return { summary: null, sessionFileRef: null };
+  }
   const parts = readSessionParts(dataDir, sessionId);
-  if (!parts) return null;
+  if (!parts) return { summary: null, sessionFileRef: null };
+  const sessionFileRef = parts.sessionFile
+    ? (isPathInside(sessionRoot, parts.sessionFile)
+        ? relative(sessionRoot, parts.sessionFile)
+        : parts.sessionFile)
+    : null;
   const summary = buildSummary(sessionId, parts);
-  if (!isDurableCatalogSession(summary, parts)) return null;
-  return summary;
+  if (!isDurableCatalogSession(summary, parts)) {
+    return { summary: null, sessionFileRef };
+  }
+  return { summary, sessionFileRef };
+}
+
+function readSessionSummary(
+  dataDir: string,
+  sessionId: string,
+): SessionSummary | null {
+  return readSessionSummaryEntry(dataDir, sessionId).summary;
 }
 
 /** Session directory names under sessions/, no summary build — for deletion
@@ -1178,6 +1229,93 @@ function listSessionDirIds(dataDir: string): string[] {
     .map((entry) => entry.name);
 }
 
+const CATALOG_CACHE_VERSION = 1;
+const CATALOG_CACHE_FILE = "session-catalog-cache.json";
+const CATALOG_PERSIST_DEBOUNCE_MS = 500;
+const FINGERPRINT_RECORD_FILES = [
+  "session.json",
+  "assembly-manifest.json",
+  "session-metrics.json",
+  "ui-alias.json",
+  "deleted.json",
+  "runs.jsonl",
+] as const;
+
+interface DiskCatalogEntry {
+  fp: string;
+  sessionFileRef: string | null;
+  summary: SessionSummary | null;
+}
+
+interface DiskCatalogFile {
+  version: number;
+  lastTrashSweepAt?: number;
+  entries: Record<string, DiskCatalogEntry>;
+}
+
+function statToken(target: string): string {
+  const st = statSync(target, { throwIfNoEntry: false });
+  return st ? `${st.mtimeMs}:${st.size}` : "-";
+}
+
+function sessionSummaryFingerprint(
+  dataDir: string,
+  sessionId: string,
+  sessionFileRef: string | null,
+  checkLifecycleEvents: boolean,
+): string | null {
+  const sessionRoot = resolveSessionRoot(dataDir, sessionId);
+  if (!sessionRoot) return null;
+  const recordsDir = join(sessionRoot, "records");
+  const parts: string[] = [];
+  for (const name of FINGERPRINT_RECORD_FILES) {
+    parts.push(statToken(join(recordsDir, name)));
+  }
+  if (checkLifecycleEvents) {
+    parts.push(statToken(join(recordsDir, "session-events.jsonl")));
+  }
+  const histStat = statSync(join(sessionRoot, "history"), { throwIfNoEntry: false });
+  parts.push(histStat ? String(histStat.mtimeMs) : "-");
+  if (sessionFileRef) {
+    const resolvedFile = isAbsolute(sessionFileRef)
+      ? sessionFileRef
+      : join(sessionRoot, sessionFileRef);
+    parts.push(statToken(resolvedFile));
+  }
+  return parts.join("|");
+}
+
+function readDiskCatalogFile(dataDir: string): {
+  entries: Map<string, DiskCatalogEntry>;
+  lastTrashSweepAt: number | null;
+} {
+  const cachePath = join(dataDir, CATALOG_CACHE_FILE);
+  try {
+    if (!existsSync(cachePath)) return { entries: new Map(), lastTrashSweepAt: null };
+    const parsed = JSON.parse(readFileSync(cachePath, "utf-8")) as Partial<DiskCatalogFile>;
+    if (!parsed || parsed.version !== CATALOG_CACHE_VERSION || !parsed.entries || typeof parsed.entries !== "object") {
+      return { entries: new Map(), lastTrashSweepAt: null };
+    }
+    const entries = new Map<string, DiskCatalogEntry>();
+    for (const [id, entry] of Object.entries(parsed.entries)) {
+      if (!entry || typeof entry !== "object" || typeof entry.fp !== "string") continue;
+      const sessionFileRef = typeof entry.sessionFileRef === "string" ? entry.sessionFileRef : null;
+      const summary = entry.summary === null || (typeof entry.summary === "object" && entry.summary.sessionId === id)
+        ? entry.summary
+        : undefined;
+      if (summary === undefined) continue;
+      entries.set(id, { fp: entry.fp, sessionFileRef, summary });
+    }
+    const lastTrashSweepAt =
+      typeof parsed.lastTrashSweepAt === "number" && Number.isFinite(parsed.lastTrashSweepAt)
+        ? parsed.lastTrashSweepAt
+        : null;
+    return { entries, lastTrashSweepAt };
+  } catch {
+    return { entries: new Map(), lastTrashSweepAt: null };
+  }
+}
+
 interface SessionCatalog {
   users: number;
   stopObserving: () => void;
@@ -1185,9 +1323,70 @@ interface SessionCatalog {
   rows: Map<string, SessionSummary | null>;
   dirty: Set<string>;
   snapshot?: SessionSummary[];
+  /** Unverified entries loaded once from session-catalog-cache.json on startup. */
+  diskCache: Map<string, DiskCatalogEntry>;
+  /** Verified entries ready to persist back to session-catalog-cache.json. */
+  cacheEntries: Map<string, DiskCatalogEntry>;
+  lastTrashSweepAt: number | null;
+  persistNeeded: boolean;
+  persistTimer?: ReturnType<typeof setTimeout>;
+  cacheHits: number;
 }
 
 const sessionCatalogs = new Map<string, SessionCatalog>();
+
+function readLastTrashSweepAt(root: string): number | null {
+  const catalog = sessionCatalogs.get(root);
+  if (catalog) return catalog.lastTrashSweepAt;
+  return readDiskCatalogFile(root).lastTrashSweepAt;
+}
+
+function recordTrashSweepTimestamp(root: string, timestamp: number): void {
+  const catalog = sessionCatalogs.get(root);
+  if (!catalog) return;
+  catalog.lastTrashSweepAt = timestamp;
+  scheduleCatalogPersist(root, catalog);
+}
+
+function flushCatalogCache(root: string, catalog: SessionCatalog): void {
+  if (catalog.persistTimer) {
+    clearTimeout(catalog.persistTimer);
+    catalog.persistTimer = undefined;
+  }
+  if (!catalog.persistNeeded) return;
+  catalog.persistNeeded = false;
+  try {
+    const entries: Record<string, DiskCatalogEntry> = {};
+    for (const [id, entry] of catalog.cacheEntries) {
+      entries[id] = entry;
+    }
+    const payload: DiskCatalogFile = {
+      version: CATALOG_CACHE_VERSION,
+      ...(catalog.lastTrashSweepAt !== null ? { lastTrashSweepAt: catalog.lastTrashSweepAt } : {}),
+      entries,
+    };
+    writeJsonAtomic(join(root, CATALOG_CACHE_FILE), payload);
+  } catch {
+    // Purely derived cache: never fail server operations on a cache write error.
+  }
+}
+
+function scheduleCatalogPersist(root: string, catalog: SessionCatalog): void {
+  catalog.persistNeeded = true;
+  if (catalog.persistTimer) return;
+  catalog.persistTimer = setTimeout(() => {
+    catalog.persistTimer = undefined;
+    flushCatalogCache(root, catalog);
+  }, CATALOG_PERSIST_DEBOUNCE_MS);
+  catalog.persistTimer.unref?.();
+}
+
+/** Startup/diagnostic snapshot of the warm catalog for a data directory. */
+export function getSessionCatalogStats(dataDir: string): { sessions: number; cacheHit: number } {
+  const catalog = sessionCatalogs.get(resolve(dataDir));
+  if (!catalog) return { sessions: 0, cacheHit: 0 };
+  return { sessions: catalog.rows.size, cacheHit: catalog.cacheHits };
+}
 
 /** One catalog for a running server, shared by REST, agent lookup and family operations. */
 export function retainSessionCatalog(dataDir: string): () => void {
@@ -1195,18 +1394,29 @@ export function retainSessionCatalog(dataDir: string): () => void {
   let catalog = sessionCatalogs.get(root);
   if (!catalog) {
     const dirty = new Set<string>();
-    catalog = {
+    const loaded = readDiskCatalogFile(root);
+    const created: SessionCatalog = {
       users: 0,
-      stopObserving: observeSessionCatalogChanges(root, (id) => dirty.add(id)),
+      stopObserving: observeSessionCatalogChanges(root, (id) => {
+        loaded.entries.delete(id);
+        dirty.add(id);
+      }),
       rows: new Map(),
       dirty,
+      diskCache: loaded.entries,
+      cacheEntries: new Map(),
+      lastTrashSweepAt: loaded.lastTrashSweepAt,
+      persistNeeded: false,
+      cacheHits: 0,
     };
+    catalog = created;
     sessionCatalogs.set(root, catalog);
   }
   const retained = catalog;
   retained.users++;
   return () => {
     if (--retained.users > 0) return;
+    flushCatalogCache(root, retained);
     retained.stopObserving();
     sessionCatalogs.delete(root);
   };
@@ -1232,7 +1442,10 @@ function allSessionSummaries(dataDir: string): SessionSummary[] {
     for (const id of catalog.rows.keys()) {
       if (!ids.has(id)) {
         catalog.rows.delete(id);
+        catalog.diskCache.delete(id);
+        catalog.cacheEntries.delete(id);
         catalog.snapshot = undefined;
+        scheduleCatalogPersist(root, catalog);
       }
     }
     for (const id of ids) {
@@ -1243,7 +1456,29 @@ function allSessionSummaries(dataDir: string): SessionSummary[] {
 
   for (const id of catalog.dirty) {
     catalog.snapshot = undefined;
-    catalog.rows.set(id, readSessionSummary(root, id));
+    const cached = catalog.diskCache.get(id);
+    if (cached) {
+      catalog.diskCache.delete(id);
+      const checkEvents = !cached.summary || !cached.summary.hasSessionFile;
+      const fp = sessionSummaryFingerprint(root, id, cached.sessionFileRef, checkEvents);
+      if (fp !== null && fp === cached.fp) {
+        catalog.rows.set(id, cached.summary);
+        catalog.cacheEntries.set(id, cached);
+        catalog.cacheHits += 1;
+        catalog.dirty.delete(id);
+        continue;
+      }
+    }
+    const { summary, sessionFileRef } = readSessionSummaryEntry(root, id);
+    catalog.rows.set(id, summary);
+    const checkEvents = !summary || !summary.hasSessionFile;
+    const fp = sessionSummaryFingerprint(root, id, sessionFileRef, checkEvents);
+    if (fp !== null) {
+      catalog.cacheEntries.set(id, { fp, sessionFileRef, summary });
+      scheduleCatalogPersist(root, catalog);
+    } else {
+      catalog.cacheEntries.delete(id);
+    }
     // Reading can migrate this row's snippet. The returned row already has it.
     catalog.dirty.delete(id);
   }

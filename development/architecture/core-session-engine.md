@@ -111,14 +111,18 @@ These are integration anchors, not a claim that one file owns every behavior:
 - `alt-theory-app/core/agent-assets.ts` — curated runtime asset roots and hashes.
 - `alt-theory-app/web-server/websocket-protocol.ts` — shared transport types.
 
-The running web server retains one derived session catalog per data directory.
-List requests and agent lookup share the catalog in `session-store.ts`. A
-change to a session's durable records refreshes that row on the next catalog
-read. Adding or removing folders reconciles directory names separately. The
-same lineage projection still runs over the resulting rows, including Trash.
-The WebSocket remains the source of live activity. Approval transitions update
-the badge in place, while changes to durable list fields can request a fresh
-snapshot from the catalog.
+The running web server retains one derived session catalog per data directory
+before startup invariant healing runs. List requests, startup heal, trash
+retention, and agent lookup share the catalog in `session-store.ts`. A change
+to a session's durable records refreshes that row on the next catalog read.
+Adding or removing folders reconciles directory names separately. The catalog
+persists a purely derived, stat-fingerprinted cache in
+`session-catalog-cache.json` (plus the last trash-sweep timestamp) so restarts
+skip re-parsing unchanged `runs.jsonl` and Pi JSONL tails; missing or corrupt
+cache entries rebuild cleanly from durable records. The same lineage projection
+still runs over the resulting rows, including Trash. The WebSocket remains the
+source of live activity. Approval transitions update the badge in place, while
+changes to durable list fields can request a fresh snapshot from the catalog.
 
 ### Persistence and authority
 

@@ -23,6 +23,7 @@ const path = require("path");
 const fs = require("fs");
 const os = require("os");
 const https = require("https");
+const { performance } = require("perf_hooks");
 const appUpdate = require("./app-update.cjs");
 
 // --- GPU/sandbox default-off (D4, 2026-06-19). ---
@@ -76,6 +77,16 @@ let backendInstance = null;
 let mainWindow = null;
 let loadedUrl = false;
 let backendStartError = null;
+const startup = {
+  startedAt: performance.now(),
+  importMs: null,
+  initMs: null,
+  listenMs: null,
+  loadStartedAt: null,
+  pageLoadMs: null,
+  pageLoadedAt: null,
+  logged: false,
+};
 
 function log(msg) {
   const line = `[${new Date().toISOString()}] ${msg}`;
@@ -108,7 +119,17 @@ async function startBackend(codeRoot, resourceRoot) {
     const started = await doStart(codeRoot, resourceRoot);
     backendInstance = started.instance;
     activePort = started.port;
-    log(`Backend started on port ${activePort}.`);
+    if (started.timings) {
+      startup.importMs = started.timings.importMs;
+      startup.initMs = started.timings.initMs;
+      startup.listenMs = started.timings.listenMs;
+      log(
+        `Backend started on port ${activePort} ` +
+        `(import=${startup.importMs}ms init=${startup.initMs}ms listen=${startup.listenMs}ms).`
+      );
+    } else {
+      log(`Backend started on port ${activePort}.`);
+    }
   } catch (err) {
     backendStartError = err;
     log(`Backend start FAILED: ${err && err.stack ? err.stack : err}`);
@@ -119,6 +140,7 @@ async function startBackend(codeRoot, resourceRoot) {
 function loadShell() {
   if (!mainWindow) return;
   const url = `http://127.0.0.1:${activePort}/`;
+  if (startup.loadStartedAt === null) startup.loadStartedAt = performance.now();
   log(`Loading ${url}`);
   mainWindow.loadURL(url).catch((err) => log(`loadURL failed: ${err.message}`));
 }
@@ -154,7 +176,13 @@ function createWindow() {
       preload: path.join(__dirname, "preload.cjs"),
     },
   });
-  mainWindow.webContents.on("did-finish-load", () => applyViewStop());
+  mainWindow.webContents.on("did-finish-load", () => {
+    if (startup.pageLoadedAt === null && startup.loadStartedAt !== null) {
+      startup.pageLoadedAt = performance.now();
+      startup.pageLoadMs = Math.round(startup.pageLoadedAt - startup.loadStartedAt);
+    }
+    applyViewStop();
+  });
   // Zoom keys by physical code: the default menu roles are gone, and zoomIn's
   // "Plus" accelerator never matched Ctrl+= anyway (Electron treats Plus as the
   // shifted key — electron#6731). Numpad variants included.
@@ -603,6 +631,24 @@ ipcMain.handle("alt:openExternal", async (_event, url) => {
   }
   await shell.openExternal(url);
   return true;
+});
+ipcMain.handle("alt:reportStartupReady", () => {
+  if (startup.logged) return;
+  startup.logged = true;
+  const now = performance.now();
+  const firstReadyMs = startup.pageLoadedAt !== null ? Math.round(now - startup.pageLoadedAt) : null;
+  const totalMs = Math.round(now - startup.startedAt);
+  const stats = backendInstance && typeof backendInstance.getCatalogStats === "function"
+    ? backendInstance.getCatalogStats()
+    : null;
+  const suffix = stats
+    ? ` (sessions=${stats.sessions}, cacheHit=${stats.cacheHit})`
+    : "";
+  log(
+    `[startup] import=${startup.importMs ?? "?"}ms init=${startup.initMs ?? "?"}ms ` +
+    `listen=${startup.listenMs ?? "?"}ms pageLoad=${startup.pageLoadMs ?? "?"}ms ` +
+    `firstReady=${firstReadyMs ?? "?"}ms total=${totalMs}ms${suffix}`
+  );
 });
 
 app.whenReady().then(async () => {

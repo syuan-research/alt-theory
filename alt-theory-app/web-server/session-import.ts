@@ -53,7 +53,19 @@ import {
   discoverClaudeCodeSessions,
   preflightClaudeCodeSession,
 } from "./claude-code-session-import.js";
-import { ImportRefusalError } from "./session-import-shared.js";
+import {
+  IMPORT_HARNESSES,
+  ImportHarnessNotImplementedError,
+  ImportRefusalError,
+  isImportHarness,
+  type ImportHarness,
+} from "./session-import-shared.js";
+export {
+  IMPORT_HARNESSES,
+  ImportHarnessNotImplementedError,
+  isImportHarness,
+  type ImportHarness,
+};
 
 /** Exact main-folder matches win; shared companions prefer recent project activity. */
 export function importProjectCandidates(
@@ -70,16 +82,6 @@ export function importProjectCandidates(
   ]));
   return candidates.sort((a, b) => activity.get(b.id)! - activity.get(a.id)! || a.primaryDir.localeCompare(b.primaryDir));
 }
-
-export const IMPORT_HARNESSES = [
-  "pi",
-  "codex",
-  "opencode",
-  "grok-build",
-  "claude-code",
-] as const;
-
-export type ImportHarness = (typeof IMPORT_HARNESSES)[number];
 
 export interface ImportSourceSession {
   sourceId: string;
@@ -196,16 +198,6 @@ export interface ImportAdapter {
   register(
     args: ImportRegistrationArgs,
   ): { sessionId: string; sourceFingerprint: string };
-}
-
-export class ImportHarnessNotImplementedError extends Error {
-  constructor(readonly harness: string) {
-    super(`Import adapter is not implemented for harness: ${harness}`);
-  }
-}
-
-export function isImportHarness(value: string): value is ImportHarness {
-  return (IMPORT_HARNESSES as readonly string[]).includes(value);
 }
 
 export function defaultPiSessionsDir(): string {

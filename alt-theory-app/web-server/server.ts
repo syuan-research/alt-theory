@@ -53,6 +53,7 @@ import {
   listSessionTextFiles,
   listSessionSummaries,
   retainSessionCatalog,
+  getSessionCatalogStats,
   deleteKeptFiles,
   permanentDeletionFiles,
   permanentlyDeleteSession,
@@ -144,12 +145,9 @@ import {
 import {
   IMPORT_HARNESSES,
   ImportHarnessNotImplementedError,
-  discoverImportSessions,
-  getImportAdapter,
-  importProjectCandidates,
+  ImportRefusalError,
   isImportHarness,
-} from "./session-import.js";
-import { ImportRefusalError } from "./session-import-shared.js";
+} from "./session-import-shared.js";
 import {
   knownWorkspacesOf,
   readAppSettings,
@@ -276,13 +274,6 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
   };
   applyExtraAssetDirs();
   setBackendLang(readAppSettings(dataDir).lang ?? null);
-  // One pass before any session opens: older builds could leave a fork tree
-  // split across working folders or with no listed representative (v1.4.1).
-  try {
-    healFamilyInvariants(dataDir);
-  } catch (error) {
-    console.warn("[alt-theory] family-invariant heal failed:", error);
-  }
   const soulDir = assetPaths.soulDir;
   const legacySoulPath = assetPaths.soulPath;
   const publicDir = resolve(options.publicDir ?? PUBLIC_DIR);
@@ -334,6 +325,16 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
 
   const app = express();
   const httpServer = createServer(app);
+  // Retain the warm session catalog BEFORE startup heal so heal, trash sweep,
+  // and the first GET /api/sessions all share one pass + persistent disk cache.
+  httpServer.once("close", retainSessionCatalog(dataDir));
+  // One pass before any session opens: older builds could leave a fork tree
+  // split across working folders or with no listed representative (v1.4.1).
+  try {
+    healFamilyInvariants(dataDir);
+  } catch (error) {
+    console.warn("[alt-theory] family-invariant heal failed:", error);
+  }
   const wss = new WebSocketServer({ server: httpServer });
   const heartbeatInterval = setInterval(() => {
     for (const client of wss.clients) {
@@ -366,12 +367,20 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
     express.json({ limit: "2mb" })
   );
   app.use(express.json({ limit: "600kb" }));
+  // Vite content-hashes files under /assets/, so they are safe to cache
+  // immutably (allowing Electron/Chromium to reuse V8 bytecode caches across
+  // launches), while index.html and any unhashed files stay no-store.
+  const assetsRoot = resolve(publicDir, "assets");
   app.use(
     express.static(publicDir, {
       etag: false,
       lastModified: false,
-      setHeaders: (res) => {
-        res.setHeader("Cache-Control", "no-store");
+      setHeaders: (res, filePath) => {
+        if (isPathInside(assetsRoot, filePath)) {
+          res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+        } else {
+          res.setHeader("Cache-Control", "no-store");
+        }
       },
     }),
   );
@@ -1114,6 +1123,9 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
       localConfig: await getVerifiedConfigStatus(agentConfigDir()),
     });
   });
+  let sessionImportMod: Promise<typeof import("./session-import.js")> | null = null;
+  const loadSessionImport = () => (sessionImportMod ??= import("./session-import.js"));
+
   app.get("/api/session-import/harnesses", (_req, res) => {
     res.json({
       harnesses: IMPORT_HARNESSES.map((harness) => ({
@@ -1129,6 +1141,7 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
       return;
     }
     try {
+      const { discoverImportSessions } = await loadSessionImport();
       const sessions = await discoverImportSessions({ harness, dataDir });
       res.json({ harness, sessions });
     } catch (error) {
@@ -1188,6 +1201,7 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
     const projectId = typeof body.projectId === "string" ? body.projectId : undefined;
 
     try {
+      const { discoverImportSessions, getImportAdapter, importProjectCandidates } = await loadSessionImport();
       const adapter = getImportAdapter(harness);
       const discovered = await discoverImportSessions({ harness, dataDir });
       const selected =
@@ -2391,7 +2405,6 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
     },
   });
 
-  httpServer.once("close", retainSessionCatalog(dataDir));
   const stopTrashSweep = sweepExpiredDeletedSessions(
     dataDir,
     (sessionId) => sessionService.isOpen(sessionId),
@@ -3431,6 +3444,7 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
         return resolveWorkingTrashTarget(dataDir, owner, root, path, expectedPath);
       },
     },
+    getCatalogStats: () => getSessionCatalogStats(dataDir),
     config: {
       dataDir,
       assetPaths,

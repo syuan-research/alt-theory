@@ -42,6 +42,7 @@ interface AltElectron {
   getViewSize?(): Promise<number>;
   setViewSize?(stop: number): Promise<number>;
   setTheme?(theme: "light" | "dark", surface?: TitlebarSurface): Promise<void>;
+  reportStartupReady?(): Promise<void>;
 }
 
 function bridge(): AltElectron | null {
@@ -156,6 +157,11 @@ export function onUpdateStatus(
   callback: (status: AppUpdateStatus) => void,
 ): () => void {
   return bridge()?.onUpdateStatus?.(callback) ?? (() => {});
+}
+
+/** One-shot milestone signal for Electron's startup timing summary. */
+export function reportStartupReady(): void {
+  void bridge()?.reportStartupReady?.().catch(() => {});
 }
 
 /**

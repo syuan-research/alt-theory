@@ -17,6 +17,7 @@
  */
 
 const path = require("path");
+const { performance } = require("perf_hooks");
 
 async function startBackend(codeRoot, resourceRoot) {
   // Keep cwd usable by libraries and tools that require a real filesystem
@@ -42,8 +43,13 @@ async function startBackend(codeRoot, resourceRoot) {
   );
   const { pathToFileURL } = require("url");
   const serverUrl = pathToFileURL(serverJsPath).href;
+  const importStart = performance.now();
   const serverMod = await import(serverUrl);
+  const importMs = Math.round(performance.now() - importStart);
+
+  const initStart = performance.now();
   const instance = serverMod.createAltTheoryServer();
+  const initMs = Math.round(performance.now() - initStart);
 
   const listenOn = (p) =>
     new Promise((resolve, reject) => {
@@ -58,6 +64,7 @@ async function startBackend(codeRoot, resourceRoot) {
       });
     });
 
+  const listenStart = performance.now();
   let port;
   try {
     port = await listenOn(preferred); // preferred === 0 => OS picks a free port
@@ -71,10 +78,11 @@ async function startBackend(codeRoot, resourceRoot) {
       throw err;
     }
   }
+  const listenMs = Math.round(performance.now() - listenStart);
 
   // Match the ready string main.cjs watches for.
   console.log("Alt Theory server running on http://127.0.0.1:" + port);
-  return { instance, port };
+  return { instance, port, timings: { importMs, initMs, listenMs } };
 }
 
 module.exports = { startBackend };

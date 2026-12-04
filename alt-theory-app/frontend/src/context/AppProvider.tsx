@@ -33,6 +33,7 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { defaultTranscriptView } from "@/lib/viewMode";
 import { pruneDrafts, setDraftScope } from "@/lib/draft";
 import { stepActivity, type ActivityChange, type ActivityMap, type ActivityMessage } from "@/lib/listActivity";
+import { reportStartupReady } from "@/lib/native";
 import { buildSessionIndex, type SessionIndex } from "@/lib/sessionList";
 
 /** Why a conversation in the list is asking for attention (alpha.3). */
@@ -176,6 +177,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     Record<string, { alias: string; snippet: string }>
   >({});
   const [sessionsLoading, setSessionsLoading] = useState(false);
+  const [sessionsSettled, setSessionsSettled] = useState(false);
   const [sessionsError, setSessionsError] = useState<string | null>(null);
 
   const [knownWorkspaces, setKnownWorkspaces] = useState<string[]>([]);
@@ -189,6 +191,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     null,
   );
   const sessionListRequestRef = useRef(0);
+  const startupReportedRef = useRef(false);
 
   const requestConfirm = useCallback((request: ConfirmRequest) => {
     setConfirmRequest(request);
@@ -199,10 +202,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // Drafts on this device: one scope, the editors open once it is set.
     setDraftScope("local");
     try {
-      const info = await fetchAppInfo();
+      const [info, discovered] = await Promise.all([
+        fetchAppInfo(),
+        fetchDiscovery().catch(() => null),
+      ]);
       setRuntimeMode(info.app?.runtimeMode ?? "alt-theory");
       setLocalConfig(info.localConfig ?? null);
-      setDiscovery(await fetchDiscovery());
+      setDiscovery(discovered);
     } catch {
       setDiscovery(null);
     } finally {
@@ -262,6 +268,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     } finally {
       if (requestId === sessionListRequestRef.current) {
         setSessionsLoading(false);
+        setSessionsSettled(true);
       }
     }
   }, []);
@@ -273,9 +280,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }));
   }, []);
 
+  // Kick off the session list on mount in parallel with loadApp() (setDraftScope
+  // runs synchronously at the top of loadApp before any await).
   useEffect(() => {
-    if (!loading) void refreshSessions();
-  }, [loading, refreshSessions]);
+    void refreshSessions();
+  }, [refreshSessions]);
+
+  useEffect(() => {
+    if (startupReportedRef.current || loading || !sessionsSettled) return;
+    startupReportedRef.current = true;
+    const raf = window.requestAnimationFrame(() => reportStartupReady());
+    return () => window.cancelAnimationFrame(raf);
+  }, [loading, sessionsSettled]);
 
   // List activity is pushed (WP-4): the socket brings the whole picture on
   // (re)connect and every change after it; nothing polls.
