@@ -38,7 +38,11 @@ export function arrangeMarked(
     return shown.length ? [{ sessionId: null, items: shown }] : [];
   }
   const bySession = new Map<string, MarkedItem[]>();
-  for (const item of shown) bySession.set(item.sessionId, [...(bySession.get(item.sessionId) ?? []), item]);
+  for (const item of shown) {
+    let bucket = bySession.get(item.sessionId);
+    if (!bucket) { bucket = []; bySession.set(item.sessionId, bucket); }
+    bucket.push(item);
+  }
   return [...bySession.entries()]
     .sort(([a], [b]) => (a === currentId ? -1 : b === currentId ? 1 : activityOf(b).localeCompare(activityOf(a))))
     .map(([sessionId, group]) => ({ sessionId, items: group.sort(inOrder) }));

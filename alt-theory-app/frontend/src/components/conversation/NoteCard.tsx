@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { scrollAffectsAnchor } from "@/components/shell/ContextMenu";
 import { t } from "@/i18n";
@@ -11,43 +11,136 @@ export function noteCardAt(rect: { left: number; bottom: number }) {
   };
 }
 
+const AUTOSAVE_MS = 650;
+
 /**
  * The one card for a reader's note (owner 2026-11-26): a bookmark's note and
- * a mark's note open the same card, so whatever it gains later (tags) both
- * gain. The caller owns the text and its saving; the card closes on Escape,
- * a click outside, a scroll that moves its anchor, or a resize.
+ * a mark's note open the same card, so whatever it gains later (tags, flag)
+ * both gain.
+ *
+ * When `onSave` is supplied, NoteCard itself owns debounced autosave (650ms),
+ * flush-on-close, flush-on-unmount, and inline error feedback — eliminating
+ * duplicated save/timer logic across BookmarkAction and useMarks.
  */
-export function NoteCard({ at, head, label, value, onChange, onClose, error, anchor, inside }: {
+export function NoteCard({
+  at,
+  head,
+  label,
+  value,
+  onChange,
+  onSave,
+  canSave = true,
+  onClose,
+  error: externalError,
+  onError,
+  anchor,
+  inside,
+}: {
   at: { left: number; top: number };
   /** Leading part of the head: what this note belongs to. */
   head: ReactNode;
   label: string;
   value: string;
   onChange: (value: string) => void;
+  /** Persist a note value when autosaving, closing, or unmounting. */
+  onSave?: (value: string) => Promise<void>;
+  /** When false (e.g., bookmark toggled off while card stays open), skip autosave. */
+  canSave?: boolean;
   onClose: () => void;
   error?: string;
+  onError?: (reason: unknown) => void;
   anchor: HTMLElement | null;
   /** Clicks on these do not count as outside (e.g. the control that opened the card). */
   inside?: (target: Node) => boolean;
 }) {
   const panel = useRef<HTMLDivElement>(null);
-  const close = useRef(onClose);
-  close.current = onClose;
+  const [saveError, setSaveError] = useState("");
+  const draftRef = useRef(value);
+  draftRef.current = value;
+  const savedRef = useRef(value);
+  const canSaveRef = useRef(canSave);
+  canSaveRef.current = canSave;
+  const onSaveRef = useRef(onSave);
+  onSaveRef.current = onSave;
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
+  const writesRef = useRef(Promise.resolve());
+  const mountedRef = useRef(true);
+
+  const flush = () => {
+    const save = onSaveRef.current;
+    if (!save) return Promise.resolve();
+    const next = writesRef.current
+      .catch(() => undefined)
+      .then(async () => {
+        if (!canSaveRef.current) return;
+        const target = draftRef.current;
+        if (target === savedRef.current) return;
+        await save(target);
+        savedRef.current = target;
+        if (mountedRef.current) setSaveError("");
+      });
+    writesRef.current = next;
+    return next;
+  };
+
+  const requestClose = useRef<() => void>(() => {});
+  requestClose.current = () => {
+    if (!onSaveRef.current) {
+      onClose();
+      return;
+    }
+    void flush()
+      .then(() => {
+        if (canSaveRef.current && draftRef.current !== savedRef.current) {
+          requestClose.current();
+          return;
+        }
+        onClose();
+      })
+      .catch((reason) => {
+        const message = reason instanceof Error ? reason.message : String(reason);
+        if (mountedRef.current) setSaveError(message);
+        onErrorRef.current?.(reason);
+      });
+  };
+
   const within = useRef(inside);
   within.current = inside;
 
   useEffect(() => {
+    if (!onSave || !canSave) return;
+    if (value === savedRef.current) return;
+    const timer = window.setTimeout(() => {
+      void flush().catch((reason) => {
+        const message = reason instanceof Error ? reason.message : String(reason);
+        if (mountedRef.current) setSaveError(message);
+        onErrorRef.current?.(reason);
+      });
+    }, AUTOSAVE_MS);
+    return () => window.clearTimeout(timer);
+  }, [value, canSave, onSave]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      void flush().catch((reason) => onErrorRef.current?.(reason));
+    };
+  }, []);
+
+  useEffect(() => {
     const outside = (event: PointerEvent) => {
       const target = event.target as Node;
-      if (!panel.current?.contains(target) && !within.current?.(target)) close.current();
+      if (!panel.current?.contains(target) && !within.current?.(target)) requestClose.current();
     };
     const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") { event.stopPropagation(); close.current(); }
+      if (event.key === "Escape") { event.stopPropagation(); requestClose.current(); }
     };
     const scroll = (event: Event) => {
-      if (scrollAffectsAnchor(anchor, event.target)) close.current();
+      if (scrollAffectsAnchor(anchor, event.target)) requestClose.current();
     };
-    const resize = () => close.current();
+    const resize = () => requestClose.current();
     document.addEventListener("pointerdown", outside);
     document.addEventListener("keydown", escape, true);
     document.addEventListener("scroll", scroll, true);
@@ -60,15 +153,26 @@ export function NoteCard({ at, head, label, value, onChange, onClose, error, anc
     };
   }, [anchor]);
 
+  const errorText = externalError || saveError;
   return createPortal(
     <div ref={panel} className="bookmark-popover" style={at} role="dialog" aria-label={label}>
       <div className="bookmark-popover-head">
         <div className="bookmark-popover-title">{head}</div>
-        <button type="button" className="flat" onClick={onClose} aria-label={t("Close")}><i className="ph ph-x" aria-hidden="true" /></button>
+        <button type="button" className="flat" onClick={() => requestClose.current()} aria-label={t("Close")}>
+          <i className="ph ph-x" aria-hidden="true" />
+        </button>
       </div>
-      <textarea autoFocus className="ui-field" rows={5} maxLength={20000} aria-label={label} value={value}
-        onChange={(event) => onChange(event.target.value)} placeholder={t("Note…")} />
-      {error ? <p role="alert">{error}</p> : null}
+      <textarea
+        autoFocus
+        className="ui-field"
+        rows={5}
+        maxLength={20000}
+        aria-label={label}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder={t("Note…")}
+      />
+      {errorText ? <p role="alert">{errorText}</p> : null}
     </div>,
     document.body,
   );

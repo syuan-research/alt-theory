@@ -1,4 +1,4 @@
-import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { RunMark } from "@/components/ui/RunMark";
 import { isAgentTool, type AgentReference } from "../../../../shared/agent-tool-inspection";
 import { describeAgentToolInput, describeAgentToolResult } from "@/lib/agentToolCopy";
@@ -37,17 +37,12 @@ import { fileMenuItems } from "@/lib/fileMenu";
 import { useFindTarget } from "@/lib/find";
 import { useMarks } from "@/components/conversation/useMarks";
 import { BookmarkAction } from "./BookmarkAction";
-import { loadBookmarks, useBookmarks } from "@/lib/bookmarks";
-import { marksOf, railMarksOf, subscribeMarks } from "@/lib/marks";
+import { useSessionAnnotations } from "@/lib/annotations";
+import { railMarksOf } from "@/lib/markAnchoring";
 
 export function MessageList() {
   const conv = useConversationContext();
   const shell = useShell();
-  useEffect(() => {
-    if (conv.sessionId) void loadBookmarks(conv.sessionId).catch((reason) =>
-      conv.notify({ kind: "text", text: reason instanceof Error ? reason.message : String(reason), icon: "warning" }),
-    );
-  }, [conv.sessionId, conv.notify]);
   const actions = useTranscriptActions();
   const streamParts = useTurnParts();
   const messages = conv.messages;
@@ -90,8 +85,7 @@ export function MessageList() {
   // Every user row of the conversation, loaded or not (WP 2.2 ii).
   const userRows = conv.userRows;
   // The rail shows each turn's bookmark (a dot) and mark colors (along the tick).
-  const bookmarks = useBookmarks(conv.sessionId);
-  const textMarks = useSyncExternalStore(subscribeMarks, () => marksOf(conv.sessionId));
+  const { bookmarks, marks: textMarks } = useSessionAnnotations(conv.sessionId);
   const railMarks = useMemo(
     () => railMarksOf(userRows, bookmarks.map((bookmark) => bookmark.row), textMarks),
     [userRows, bookmarks, textMarks],

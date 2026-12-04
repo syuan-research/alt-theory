@@ -11,8 +11,8 @@
 
 import { Type } from "typebox";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
-import { mkdirSync, writeFileSync } from "fs";
-import { dirname } from "path";
+import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "fs";
+import { dirname, join } from "path";
 import { setImmediate as yieldTurn } from "timers/promises";
 import type { TranscriptMessage } from "./websocket-protocol.js";
 import {
@@ -110,6 +110,8 @@ function fullRow(dataDir: string, sessionId: string, row: TranscriptMessage): st
 
 /** One bookmark or mark as the user's collection shows it (owner 2026-11-26). */
 export interface MarkedItem {
+  /** Stable identifier (`bookmark:<row>` for bookmarks, `mark.id` for reader marks). */
+  id?: string;
   sessionId: string;
   /** The node's row id; a mark in thinking keeps its "#thinking" row in `markRow`. */
   row: string;
@@ -125,16 +127,61 @@ export interface MarkedItem {
   createdAt?: string;
   /** A bookmark: the latest message when it was made. */
   at?: { row: string; text: string };
+  tags?: string[];
+  flagged?: boolean;
 }
 
 const ITEM_TEXT = 20000;
+const MARKED_CACHE_MAX = 500;
+const markedSessionCache = new Map<string, { stamp: string; items: MarkedItem[] }>();
+
+function sessionMarkedStamp(dataDir: string, sessionId: string): string | null {
+  const dirs = getSessionDirs(dataDir, sessionId);
+  if (!dirs) return null;
+  const marksPath = join(dirs.recordsDir, "marks.json");
+  if (!existsSync(marksPath)) return "";
+  try {
+    const marksStat = statSync(marksPath);
+    let historyMtime = 0;
+    if (existsSync(dirs.piSessionDir)) {
+      for (const name of readdirSync(dirs.piSessionDir)) {
+        if (!name.endsWith(".jsonl")) continue;
+        try {
+          const ms = statSync(join(dirs.piSessionDir, name)).mtimeMs;
+          if (ms > historyMtime) historyMtime = ms;
+        } catch {
+          /* skip unreadable file */
+        }
+      }
+    }
+    return `${marksStat.mtimeMs}:${marksStat.size}:${historyMtime}`;
+  } catch {
+    return null;
+  }
+}
 
 /** The collection of the given conversations: their bookmarks and marks with the text they point at. */
 export function markedItems(dataDir: string, ids: string[]): MarkedItem[] {
   const items: MarkedItem[] = [];
   for (const sessionId of ids) {
+    const cacheKey = `${dataDir}\0${sessionId}`;
+    const stamp = sessionMarkedStamp(dataDir, sessionId);
+    if (stamp === "") {
+      markedSessionCache.delete(cacheKey);
+      continue;
+    }
+    if (stamp !== null) {
+      const cached = markedSessionCache.get(cacheKey);
+      if (cached && cached.stamp === stamp) {
+        items.push(...cached.items);
+        continue;
+      }
+    }
     const notes = marksOf(dataDir, sessionId);
-    if (!notes.bookmarks.length && !notes.marks.length) continue;
+    if (!notes.bookmarks.length && !notes.marks.length) {
+      if (stamp !== null) markedSessionCache.set(cacheKey, { stamp, items: [] });
+      continue;
+    }
     let transcript: TranscriptMessage[] = [];
     try {
       transcript = readVisibleTranscript(dataDir, sessionId);
@@ -147,20 +194,39 @@ export function markedItems(dataDir: string, ids: string[]): MarkedItem[] {
       const row = order >= 0 ? transcript[order] : undefined;
       return { order, timestamp: row?.timestamp ?? null, role: row ? rowKind(row) : null, row };
     };
+    const sessionItems: MarkedItem[] = [];
     for (const bookmark of notes.bookmarks) {
       const { row, ...where } = node(bookmark.row);
-      items.push({
+      sessionItems.push({
+        id: `bookmark:${bookmark.row}`,
         sessionId, row: bookmark.row, ...where, kind: "bookmark",
         text: clipText(row?.text ?? "", ITEM_TEXT).text,
         note: bookmark.note, createdAt: bookmark.createdAt,
         ...(bookmark.at ? { at: bookmark.at } : {}),
+        ...(bookmark.tags?.length ? { tags: bookmark.tags } : {}),
+        ...(bookmark.flagged ? { flagged: true } : {}),
       });
     }
     for (const mark of notes.marks) {
       const rowId = mark.row.replace(/#thinking$/, "");
       const { row: _row, ...where } = node(rowId);
-      items.push({ sessionId, row: rowId, ...where, kind: mark.kind, text: mark.quote, ...(mark.note ? { note: mark.note } : {}), ...(rowId !== mark.row ? { thinking: true } : {}) });
+      sessionItems.push({
+        id: mark.id,
+        sessionId, row: rowId, ...where, kind: mark.kind, text: mark.quote,
+        ...(mark.note ? { note: mark.note } : {}),
+        ...(rowId !== mark.row ? { thinking: true } : {}),
+        ...(mark.tags?.length ? { tags: mark.tags } : {}),
+        ...(mark.flagged ? { flagged: true } : {}),
+      });
     }
+    if (stamp !== null) {
+      if (markedSessionCache.size >= MARKED_CACHE_MAX) {
+        const oldest = markedSessionCache.keys().next().value;
+        if (oldest !== undefined) markedSessionCache.delete(oldest);
+      }
+      markedSessionCache.set(cacheKey, { stamp, items: sessionItems });
+    }
+    items.push(...sessionItems);
   }
   return items;
 }

@@ -274,6 +274,7 @@ export async function retractQueuedText(
 
 /** Reader marks (highlight / underline / strikethrough) on a conversation's text. */
 export interface TextMark {
+  id: string;
   row: string;
   kind: "hl-1" | "hl-2" | "hl-3" | "hl-4" | "hl-5" | "under" | "strike";
   quote: string;
@@ -281,6 +282,10 @@ export interface TextMark {
   suffix: string;
   /** The reader's note, edited in the same card as a bookmark's note. */
   note?: string;
+  /** Reserved for annotation-level tags. */
+  tags?: string[];
+  /** Reserved for the Important flag. */
+  flagged?: boolean;
 }
 
 export interface NodeBookmark {
@@ -290,6 +295,15 @@ export interface NodeBookmark {
   updatedAt: string;
   /** The latest message when the bookmark was made. */
   at?: { row: string; text: string };
+  /** Reserved for annotation-level tags. */
+  tags?: string[];
+  /** Reserved for the Important flag. */
+  flagged?: boolean;
+}
+
+export interface SessionAnnotations {
+  bookmarks: NodeBookmark[];
+  marks: TextMark[];
 }
 
 /** Scope of the collection pane: this conversation, or extended to its family, project or every conversation. */
@@ -297,6 +311,7 @@ export type MarkedScope = "this" | "family" | "project" | "all";
 
 /** One bookmark or mark with the text it points at (backend history-tools markedItems). */
 export interface MarkedItem {
+  id?: string;
   sessionId: string;
   row: string;
   /** Position in the conversation; -1 = not on the current branch. */
@@ -309,6 +324,8 @@ export interface MarkedItem {
   thinking?: boolean;
   createdAt?: string;
   at?: { row: string; text: string };
+  tags?: string[];
+  flagged?: boolean;
 }
 
 export async function fetchMarkedItems(sessionId: string, scope: MarkedScope): Promise<MarkedItem[]> {
@@ -317,17 +334,28 @@ export async function fetchMarkedItems(sessionId: string, scope: MarkedScope): P
   return ((await res.json()) as { items: MarkedItem[] }).items;
 }
 
+export async function fetchSessionAnnotations(sessionId: string): Promise<SessionAnnotations> {
+  const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/annotations`);
+  if (!res.ok) throw new Error(`Annotations failed (${res.status})`);
+  return (await res.json()) as SessionAnnotations;
+}
+
 export async function fetchBookmarks(sessionId: string): Promise<NodeBookmark[]> {
   const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/bookmarks`);
   if (!res.ok) throw new Error(`Bookmarks failed (${res.status})`);
   return ((await res.json()) as { bookmarks: NodeBookmark[] }).bookmarks;
 }
 
-export async function saveBookmark(sessionId: string, row: string, note: string | null): Promise<NodeBookmark[]> {
+export async function saveBookmark(
+  sessionId: string,
+  row: string,
+  note: string | null,
+  patch?: { tags?: string[]; flagged?: boolean },
+): Promise<NodeBookmark[]> {
   const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/bookmarks`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ row, note }),
+    body: JSON.stringify({ row, note, ...(patch ?? {}) }),
   });
   if (!res.ok) throw new Error(`Saving bookmark failed (${res.status})`);
   return ((await res.json()) as { bookmarks: NodeBookmark[] }).bookmarks;
@@ -346,4 +374,17 @@ export async function saveMarks(sessionId: string, marks: TextMark[]): Promise<v
     body: JSON.stringify({ marks }),
   });
   if (!res.ok) throw new Error(`Saving marks failed (${res.status})`);
+}
+
+export async function patchSessionMarks(
+  sessionId: string,
+  ops: { upsert?: TextMark[]; removeIds?: string[] },
+): Promise<TextMark[]> {
+  const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/marks`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(ops),
+  });
+  if (!res.ok) throw new Error(`Saving marks failed (${res.status})`);
+  return ((await res.json()) as { marks: TextMark[] }).marks;
 }

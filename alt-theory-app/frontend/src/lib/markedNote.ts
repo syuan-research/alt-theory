@@ -1,5 +1,6 @@
 import type { MarkedItem, MarkedScope } from "@/api/sessions";
 import type { MarkedArrangement, MarkedGroup } from "@/lib/markedItems";
+import { COLOR_SIGN } from "@/lib/markAnchoring";
 import { t } from "@/i18n";
 
 /**
@@ -10,8 +11,6 @@ import { t } from "@/i18n";
  * bookmarked message is quoted in full. Written once; it does not follow
  * later changes.
  */
-
-const COLOR_SIGN: Record<string, string> = { "hl-1": "🟨", "hl-2": "🟩", "hl-3": "🟧", "hl-4": "🟦", "hl-5": "🟥" };
 
 /** A conversation as a heading: its name, or when it has none its opening words quoted and its id after them. */
 export function conversationLabel(name: string | null, opening: string, sessionId: string): string {
@@ -34,7 +33,7 @@ function entry(item: MarkedItem, source: string | null): string {
   const note = item.note?.trim() ? `\n\n${t("Note: {note}", { note: item.note.trim() })}` : "";
   const quoted = (text: string) => text.trim().split("\n").map((line) => `> ${line}`.trimEnd()).join("\n");
   if (item.kind === "bookmark") return `🔖 **${where}** ${link}\n\n${quoted(item.text)}${note}`;
-  const sign = COLOR_SIGN[item.kind] ?? (item.kind === "under" ? t("Underlined") : t("Struck through"));
+  const sign = COLOR_SIGN[item.kind as keyof typeof COLOR_SIGN] ?? (item.kind === "under" ? t("Underlined") : t("Struck through"));
   return `${sign} **${where}**${t(": ")}“${item.text.trim()}” ${link}${note}`;
 }
 

@@ -169,7 +169,7 @@ import {
 } from "./app-settings.js";
 import { discoverSkillResources } from "./resource-discovery.js";
 import { adoptStagedAttachments, stageAttachment } from "./attachment-staging.js";
-import { readMarks, writeMarks, readBookmarks, writeBookmark } from "./session-marks.js";
+import { patchMarks, readMarks, writeMarks, readBookmarks, writeBookmark, readSessionAnnotations } from "./session-marks.js";
 import { latestMessage, markedItems } from "./history-tools.js";
 import { reviewerRecommendations } from "./reviewer-recommendations.js";
 import {
@@ -1863,6 +1863,11 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
     }
     res.json({ text });
   });
+  app.get("/api/sessions/:sessionId/annotations", (req, res) => {
+    const { sessionId } = req.params;
+    if (!requireSessionRestContentAccess(req, res, sessionId)) return;
+    res.json(readSessionAnnotations(join(resolveSessionRoot(dataDir, sessionId)!, "records")));
+  });
   app.get("/api/sessions/:sessionId/marks", (req, res) => {
     const { sessionId } = req.params;
     if (!requireSessionRestContentAccess(req, res, sessionId)) return;
@@ -1873,6 +1878,20 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
     if (!requireSessionRestContentAccess(req, res, sessionId)) return;
     try {
       const marks = writeMarks(join(resolveSessionRoot(dataDir, sessionId)!, "records"), asObject(req.body).marks);
+      res.json({ marks });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+  app.patch("/api/sessions/:sessionId/marks", (req, res) => {
+    const { sessionId } = req.params;
+    if (!requireSessionRestContentAccess(req, res, sessionId)) return;
+    try {
+      const body = asObject(req.body);
+      const marks = patchMarks(join(resolveSessionRoot(dataDir, sessionId)!, "records"), {
+        upsert: body.upsert,
+        removeIds: body.removeIds,
+      });
       res.json({ marks });
     } catch (error) {
       res.status(400).json({ error: error instanceof Error ? error.message : String(error) });
@@ -1892,9 +1911,17 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
     if (!requireSessionRestContentAccess(req, res, sessionId)) return;
     try {
       const body = asObject(req.body);
-      res.json({ bookmarks: writeBookmark(join(resolveSessionRoot(dataDir, sessionId)!, "records"), body.row, body.note, () => {
-        try { return latestMessage(dataDir, sessionId); } catch { return undefined; }
-      }) });
+      res.json({
+        bookmarks: writeBookmark(
+          join(resolveSessionRoot(dataDir, sessionId)!, "records"),
+          body.row,
+          body.note,
+          () => {
+            try { return latestMessage(dataDir, sessionId); } catch { return undefined; }
+          },
+          { tags: body.tags, flagged: body.flagged },
+        ),
+      });
     } catch (error) {
       res.status(400).json({ error: error instanceof Error ? error.message : String(error) });
     }

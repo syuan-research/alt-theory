@@ -1,10 +1,9 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useConversationContext } from "@/context/ConversationContext";
 import { useMainView } from "@/context/MainView";
 import { useApp } from "@/context/AppProvider";
 import { fetchMarkedItems, type MarkedItem, type MarkedScope } from "@/api/sessions";
-import { useBookmarks } from "@/lib/bookmarks";
-import { marksOf, subscribeMarks } from "@/lib/marks";
+import { useAnnotationsCommitted } from "@/lib/annotations";
 import { usePaneMemory } from "@/lib/paneMemory";
 import { sessionTitle } from "@/lib/sessionList";
 import { arrangeMarked, type MarkedArrangement } from "@/lib/markedItems";
@@ -38,9 +37,8 @@ export function MarksPanel() {
   const [searchOpen, setSearchOpen] = useState(Boolean(query));
   const [items, setItems] = useState<MarkedItem[] | null>(null);
   const [error, setError] = useState("");
-  // Changes made here refresh the list.
-  const bookmarks = useBookmarks(sessionId);
-  const marks = useSyncExternalStore(subscribeMarks, () => marksOf(sessionId));
+  // Refreshes only after server writes commit (eliminates optimistic PUT-vs-GET races).
+  const committed = useAnnotationsCommitted();
 
   useEffect(() => {
     if (!sessionId) return;
@@ -49,7 +47,7 @@ export function MarksPanel() {
       .then((next) => { if (live) { setItems(next); setError(""); } })
       .catch((reason) => { if (live) setError(reason instanceof Error ? reason.message : String(reason)); });
     return () => { live = false; };
-  }, [sessionId, scope, bookmarks, marks]);
+  }, [sessionId, scope, committed]);
 
   const arrangement = chosen ?? (scope === "this" ? "time" : "source");
   const summaries = app.sessionIndex.byId;

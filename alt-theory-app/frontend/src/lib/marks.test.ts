@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { anchorAt, lineBoxes, locate, railMarksOf, type TextMark } from "./marks.ts";
+import { anchorAt, lineBoxes, locate, railMarksOf, type TextMark } from "./markAnchoring.ts";
 
 test("anchorAt trims whitespace and keeps context on both sides", () => {
   const text = "\n第一次贴着原话，第二次找关系。\n";

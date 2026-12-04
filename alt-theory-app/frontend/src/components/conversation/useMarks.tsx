@@ -4,21 +4,18 @@ import { t } from "@/i18n";
 import { copyText } from "@/lib/clipboard";
 import { useContextMenu, type ContextMenuItem } from "@/components/shell/ContextMenu";
 import { NoteCard, noteCardAt } from "@/components/conversation/NoteCard";
+import { isColorMark, type MarkKind, type TextMark } from "@/lib/markAnchoring";
 import {
   addMark,
-  isColorMark,
   markEndRect,
   markOfNoteDot,
   marksAt,
   recolorMark,
   registerMarksHost,
   removeMarks,
-  replaceMark,
   rowsInRange,
-  withNote,
-  type MarkKind,
-  type TextMark,
-} from "@/lib/marks";
+  setMarkNote,
+} from "@/lib/markPainter";
 
 /** Menu order is the spectrum; the kind ids are storage and stay as they were. */
 const SWATCHES: Array<[MarkKind, string]> = [
@@ -65,10 +62,8 @@ const INTERACTIVE = "a, button, input, textarea, select, summary, [role=button],
  * Reader marks for one conversation pane (center or side): registers the
  * pane so its rows' marks paint, and gives the menus — on a selection:
  * highlight colors, underline, strikethrough, copy; on a mark: recolor, note,
- * remove. A mark's menu opens on right-click or a plain left click (a drag
- * still selects, a double click still selects a word). After a selection a
- * small triangle at its end opens the same menu as a right-click. A mark's
- * note opens in the bookmark's note card; a noted mark shows a dot.
+ * remove. A mark's note opens in the shared NoteCard, which owns autosave,
+ * close flush, unmount flush, and inline error reporting.
  */
 export function useMarks(
   ref: RefObject<HTMLElement | null>,
@@ -80,10 +75,13 @@ export function useMarks(
   const [cue, setCue] = useState<Range | null>(null);
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const clickTimer = useRef(0);
-  const [note, setNote] = useState<{ at: { left: number; top: number }; anchor: HTMLElement | null; kind: MarkKind } | null>(null);
+  const [note, setNote] = useState<{
+    markId: string;
+    at: { left: number; top: number };
+    anchor: HTMLElement | null;
+    kind: MarkKind;
+  } | null>(null);
   const [noteText, setNoteText] = useState("");
-  const editing = useRef<TextMark | null>(null);
-  const savedNote = useRef("");
 
   useEffect(() => {
     const el = ref.current;
@@ -108,29 +106,9 @@ export function useMarks(
     };
   }, [cue, ref]);
 
-  const saveNote = (value: string) => {
-    const previous = editing.current;
-    if (!previous || !sessionId || value === savedNote.current) return;
-    const next = withNote(previous, value);
-    editing.current = next;
-    savedNote.current = value;
-    replaceMark(sessionId, previous, next).catch(onError);
-  };
-  useEffect(() => {
-    if (!note) return;
-    const timer = window.setTimeout(() => saveNote(noteText), 650);
-    return () => window.clearTimeout(timer);
-  }, [note, noteText]);
-
   const openNote = (mark: TextMark, rect: { left: number; bottom: number }, anchor: HTMLElement | null) => {
-    editing.current = mark;
-    savedNote.current = mark.note ?? "";
-    setNoteText(savedNote.current);
-    setNote({ at: noteCardAt(rect), anchor, kind: mark.kind });
-  };
-  const closeNote = () => {
-    saveNote(noteText);
-    setNote(null);
+    setNoteText(mark.note ?? "");
+    setNote({ markId: mark.id, at: noteCardAt(rect), anchor, kind: mark.kind });
   };
 
   const selectionItems = (host: HTMLElement, range: Range): ContextMenuItem[] => {
@@ -164,7 +142,7 @@ export function useMarks(
         separator: Boolean(color),
         onSelect: () => {
           const row = host.querySelector<HTMLElement>(`[data-mark-row="${CSS.escape(target.row)}"]`);
-          openNote(target, markEndRect(host, sessionId!, target) ?? at, row);
+          openNote(target, markEndRect(host, sessionId!, target.id) ?? at, row);
         },
       },
       { label: t("Remove mark"), icon: "ph-eraser", onSelect: () => removeMarks(sessionId!, hits).catch(onError) },
@@ -228,46 +206,53 @@ export function useMarks(
   };
 
   const cueRect = cue ? lastRect(cue) : null;
-  const element = <>
-    {menu.element}
-    {note ? (
-      <NoteCard
-        at={note.at}
-        label={t("Note")}
-        anchor={note.anchor}
-        value={noteText}
-        onChange={setNoteText}
-        onClose={closeNote}
-        head={<>
-          {isColorMark(note.kind)
-            ? <span className="note-swatch" style={{ background: `var(--${note.kind})` }} aria-hidden="true" />
-            : <i className={`ph ${note.kind === "under" ? "ph-text-underline" : "ph-text-strikethrough"}`} aria-hidden="true" />}
-          <span>{t("Note")}</span>
-        </>}
-      />
-    ) : null}
-    {cueRect && !menu.element && !note ? createPortal(
-      <button
-        type="button"
-        className="selection-cue"
-        style={{ left: cueRect.right - 7, top: cueRect.top - 13 }}
-        aria-label={t("Mark the selection")}
-        data-tip={t("Mark the selection")}
-        onPointerDown={(event) => event.preventDefault()}
-        onClick={(event) => {
-          const host = ref.current;
-          if (!host || !cue) return;
-          const box = event.currentTarget.getBoundingClientRect();
-          const range = cue;
-          setCue(null);
-          menu.openAt(box.left, box.bottom + 2, selectionItems(host, range), event.currentTarget);
-        }}
-      >
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.6 14 13.4H2Z" /></svg>
-      </button>,
-      document.body,
-    ) : null}
-  </>;
+  const element = (
+    <>
+      {menu.element}
+      {note && sessionId ? (
+        <NoteCard
+          key={`${sessionId}:${note.markId}`}
+          at={note.at}
+          label={t("Note")}
+          anchor={note.anchor}
+          value={noteText}
+          onChange={setNoteText}
+          onSave={(value) => setMarkNote(sessionId, note.markId, value)}
+          onError={onError}
+          onClose={() => setNote(null)}
+          head={
+            <>
+              {isColorMark(note.kind)
+                ? <span className="note-swatch" style={{ background: `var(--${note.kind})` }} aria-hidden="true" />
+                : <i className={`ph ${note.kind === "under" ? "ph-text-underline" : "ph-text-strikethrough"}`} aria-hidden="true" />}
+              <span>{t("Note")}</span>
+            </>
+          }
+        />
+      ) : null}
+      {cueRect && !menu.element && !note ? createPortal(
+        <button
+          type="button"
+          className="selection-cue"
+          style={{ left: cueRect.right - 7, top: cueRect.top - 13 }}
+          aria-label={t("Mark the selection")}
+          data-tip={t("Mark the selection")}
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={(event) => {
+            const host = ref.current;
+            if (!host || !cue) return;
+            const box = event.currentTarget.getBoundingClientRect();
+            const range = cue;
+            setCue(null);
+            menu.openAt(box.left, box.bottom + 2, selectionItems(host, range), event.currentTarget);
+          }}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.6 14 13.4H2Z" /></svg>
+        </button>,
+        document.body,
+      ) : null}
+    </>
+  );
 
   return { onContextMenu, onClick, onMouseUp, menu: element };
 }
