@@ -40,7 +40,7 @@ export function ComposerDeck({ cards, front, onFront, awayKey }: {
     setAwayState(next);
     try { window.localStorage.setItem(awayKey, next ? "1" : "0"); } catch { /* per-device convenience only */ }
   };
-  const foldOnBlank = useFoldOnBlankDoubleClick(!away, () => setAway(true), ".deck, .deck-front, .deck-content, .steer-chips");
+  const foldOnBlank = useFoldOnBlankDoubleClick(!away, () => setAway(true));
   // Clip the front card's contents only while it travels, so its menus can open above it at rest.
   useEffect(() => {
     if (firstRender.current) { firstRender.current = false; return; }

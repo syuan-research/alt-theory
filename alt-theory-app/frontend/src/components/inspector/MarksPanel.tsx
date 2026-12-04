@@ -12,6 +12,7 @@ import { putSessionFileContent } from "@/api/session-files";
 import { createAndOpenNote } from "@/lib/fileMenu";
 import { conversationAddress } from "@/lib/sessionDrag";
 import { useShell } from "@/context/ShellContext";
+import { useFindTarget } from "@/lib/find";
 import { conversationLabel, markedNote } from "@/lib/markedNote";
 import { fileNameDate } from "@/lib/format";
 import { currentLang, t } from "@/i18n";
@@ -37,6 +38,17 @@ export function MarksPanel() {
   const [searchOpen, setSearchOpen] = useState(Boolean(query));
   const [items, setItems] = useState<MarkedItem[] | null>(null);
   const [error, setError] = useState("");
+  const filterRowRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  useFindTarget(filterRowRef, {
+    focus: () => {
+      setSearchOpen(true);
+      window.setTimeout(() => {
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+      }, 0);
+    },
+  });
   // Refreshes only after server writes commit (eliminates optimistic PUT-vs-GET races).
   const committed = useAnnotationsCommitted();
 
@@ -106,7 +118,7 @@ export function MarksPanel() {
   if (!sessionId) return <div className="rp-empty">{t("Open a conversation to see its bookmarks and marks.")}</div>;
   return (
     <div className="marks-panel">
-      <div className="frow">
+      <div className="frow" ref={filterRowRef}>
         <MenuButton
           icon="ph-sort-ascending"
           label={arrangement === "time" ? t("By time") : t("By source")}
@@ -145,7 +157,7 @@ export function MarksPanel() {
       </div>
       {searchOpen ? (
         <div className="fsearch">
-          <input autoFocus placeholder={t("Search…")} value={query} onChange={(event) => setQuery(event.target.value)}
+          <input ref={searchInputRef} autoFocus placeholder={t("Search…")} value={query} onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setSearchOpen(false); setQuery(""); } }} />
         </div>
       ) : null}

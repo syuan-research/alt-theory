@@ -44,6 +44,7 @@ export function Grab({ folded, onFold, toward, className, fullEdge = false }: { 
           openedByClick.current = folded;
           if (start.onHandle || folded) onFold(!folded);
         } else if (event.detail === 2 && !openedByClick.current) {
+          window.getSelection()?.removeAllRanges();
           onFold(true);
         }
       }}

@@ -1,5 +1,4 @@
 import { Fragment, memo, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { SlideMark } from "@/components/ui/SlideMark";
 import { Grab } from "@/components/ui/Grab";
 import type { SessionSummary } from "@/api/types";
 import { useConversationContext } from "@/context/ConversationContext";
@@ -23,10 +22,8 @@ import {
 import { Workbench } from "@/components/shell/Workbench";
 import { SessionImportDialog } from "@/components/shell/SessionImportDialog";
 import { HelpMenu } from "@/components/shell/HelpMenu";
+import { SettingsRail } from "@/components/shell/SettingsRail";
 import { useFoldOnBlankDoubleClick } from "@/lib/blankDoubleClick";
-
-/** The left pane's own containers: a double-click there folds the pane. */
-const LEFT_BLANK = ".left, .left .full, .left-head, .user-nav, .sessions, .workspaces, .left-foot, .left-foot-tools, .set-rail";
 import { VersionsEntry } from "@/components/shell/VersionsDialog";
 import { useContextMenu, type ContextMenuItem } from "@/components/shell/ContextMenu";
 import { useSessionActions } from "@/components/shell/sessionActions";
@@ -96,7 +93,7 @@ export function LeftNav({ hidden = false }: { hidden?: boolean }) {
     };
   }, []);
 
-  const foldOnDoubleClick = useFoldOnBlankDoubleClick(!shell.leftCollapsed, () => shell.setLeftCollapsed(true), LEFT_BLANK);
+  const foldOnDoubleClick = useFoldOnBlankDoubleClick(!shell.leftCollapsed, () => shell.setLeftCollapsed(true));
   // Settings surface: same persistent rail instance, content swapped for the
   // settings nav (foot is only "Back to app"; collapsed strip is logo + ←).
   if (shell.surface === "settings") {
@@ -208,117 +205,6 @@ export function LeftNav({ hidden = false }: { hidden?: boolean }) {
         open={shell.importOpen}
         onClose={() => shell.setImportOpen(false)}
       />
-    </aside>
-  );
-}
-
-/**
- * The settings surface's view of the shared left rail. Expanded: brand head,
- * the settings nav (same .set-item rows the old set-nav rendered), and a foot
- * with only "Back to app". Collapsed: the logo (expands) and ← (back to app),
- * nothing else.
- */
-function SettingsRail({ hidden, runningCount }: { hidden?: boolean; runningCount: number }) {
-  const shell = useShell();
-
-  const setRailRef = useRef<HTMLElement>(null);
-  const foldOnDoubleClick = useFoldOnBlankDoubleClick(!shell.leftCollapsed, () => shell.setLeftCollapsed(true), LEFT_BLANK);
-  const items = [
-    { key: "general", label: t("General"), icon: "ph-gear" },
-    { key: "models", label: t("Models"), icon: "ph-cpu" },
-    { key: "agents", label: t("Subagents"), icon: "ph-arrow-elbow-down-right" },
-    { key: "folders", label: t("Projects & folders"), icon: "ph-folders" },
-    { key: "rolekb", label: t("Role & knowledge"), icon: "ph-book-open" },
-    { key: "skills", label: t("Skills"), icon: "ph-magic-wand" },
-    { key: "features", label: t("Help center"), icon: "ph-lifebuoy" },
-    { key: "trash", label: t("Trash"), icon: "ph-trash" },
-    { key: "about", label: t("About"), icon: "ph-info" },
-  ];
-
-  if (shell.leftCollapsed) {
-    // The expanded markup stays and only the ink is hidden: the logo, the nav
-    // icons and the back arrow keep their expanded positions by construction,
-    // with no hand-tuned offsets left to drift when type or padding changes.
-    return (
-      <aside className="left" hidden={hidden} {...foldOnDoubleClick} onClick={(event) => {
-        if (!(event.target as HTMLElement).closest("button")) shell.setLeftCollapsed(false);
-      }}>
-        <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
-          <div className="left-head">
-            <button
-              className="brand-btn"
-              data-tip={t("Expand")}
-              onClick={() => shell.setLeftCollapsed(false)}
-            >
-              <BrandMark count={runningCount} />
-            </button>
-          </div>
-          <nav className="set-rail" ref={setRailRef}>
-            {items.map((item) => (
-              <button
-                key={item.key}
-                className={`set-item${shell.settingsPanel === item.key ? " on" : ""}`}
-                data-tip={item.label}
-                onClick={() => shell.setSettingsPanel(item.key)}
-              >
-                <i className={`ph ${item.icon}`} />
-                <span className="lbl">{item.label}</span>
-              </button>
-            ))}
-            <SlideMark within={setRailRef} at={shell.settingsPanel} />
-          </nav>
-          <div className="left-foot">
-            <button className="gear" data-tip={t("Back to app")} onClick={() => shell.openApp()}>
-              <i className="ph ph-arrow-left" />
-              <span className="lbl">{t("Back to app")}</span>
-            </button>
-          </div>
-        </div>
-      </aside>
-    );
-  }
-
-  return (
-    <aside className="left" hidden={hidden} {...foldOnDoubleClick}>
-      <div
-        className="full"
-        style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}
-      >
-        <div className="left-head">
-          <span className="brand-lockup">
-            <BrandMark count={runningCount} />
-            <span className="wordmark">{t("Alt Theory")}</span>
-          </span>
-          <div className="icons">
-            <button
-              className="icon-btn"
-              data-tip={t("Collapse")}
-              onClick={() => shell.setLeftCollapsed(true)}
-            >
-              <i className="ph ph-sidebar-simple" />
-            </button>
-          </div>
-        </div>
-        <nav className="set-rail" ref={setRailRef}>
-          {items.map((item) => (
-            <button
-              key={item.key}
-              className={`set-item${shell.settingsPanel === item.key ? " on" : ""}`}
-              onClick={() => shell.setSettingsPanel(item.key)}
-            >
-              <i className={`ph ${item.icon}`} />
-              <span className="lbl">{item.label}</span>
-            </button>
-          ))}
-          <SlideMark within={setRailRef} at={shell.settingsPanel} />
-        </nav>
-        <div className="left-foot">
-          <button className="gear" onClick={() => shell.openApp()}>
-            <i className="ph ph-arrow-left" />
-            <span className="lbl">{t("Back to app")}</span>
-          </button>
-        </div>
-      </div>
     </aside>
   );
 }

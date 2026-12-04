@@ -7,6 +7,7 @@ import {
   initialConversationState,
   isReady,
   isBusy,
+  latestMessageIndexes,
   queuedTexts,
   recoveryOf,
   reduce,
@@ -342,4 +343,17 @@ test("the same text sent again with other files does not land on the first row",
   const first = "see\n\n(Attachments: /data/sessions/s/workspace/uploads/a.png)";
   assert.equal(sentLanded(sent("see\n\n(Attachments: /data/attachment-staging/u2/uploads/b.png)"), [first], []), false);
   assert.equal(sentLanded(sent("see\n\n(Attachments: /data/attachment-staging/u2/uploads/a.png)"), [first], []), true);
+});
+
+test("latestMessageIndexes skips blank stopped assistant turns for latestAssistantIndex", () => {
+  const rows = [
+    { role: "user", text: "first", rowId: "r1" },
+    { role: "assistant", text: "real answer", rowId: "r2" },
+    { role: "user", text: "second", rowId: "r3" },
+    { role: "assistant", text: "   ", rowId: "r4" },
+  ] as unknown as ReturnType<typeof displayMessages>;
+  assert.deepEqual(latestMessageIndexes(rows), {
+    latestUserIndex: 2,
+    latestAssistantIndex: 1,
+  });
 });

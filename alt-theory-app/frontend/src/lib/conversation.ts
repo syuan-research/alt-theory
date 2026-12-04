@@ -831,3 +831,25 @@ function draftSource(
     workspacePrimaryDir: pick("workspacePrimaryDir") ?? null,
   };
 }
+
+/**
+ * Locate the latest user message and the latest assistant message that carries
+ * non-empty text (a stopped turn may end without text, so actions stay on the
+ * last real answer). Shared by the main transcript and child conversations.
+ */
+export function latestMessageIndexes(messages: readonly DisplayMessage[]): {
+  latestUserIndex: number;
+  latestAssistantIndex: number;
+} {
+  let latestUserIndex = -1;
+  let latestAssistantIndex = -1;
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const message = messages[i];
+    if (latestUserIndex < 0 && message?.role === "user") latestUserIndex = i;
+    if (latestAssistantIndex < 0 && message?.role === "assistant" && message.text?.trim()) {
+      latestAssistantIndex = i;
+    }
+    if (latestUserIndex >= 0 && latestAssistantIndex >= 0) break;
+  }
+  return { latestUserIndex, latestAssistantIndex };
+}

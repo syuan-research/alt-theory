@@ -9,6 +9,7 @@ import { useEarlierRows } from "@/hooks/useEarlierRows";
 import { useFindTarget } from "@/lib/find";
 import { useMarks } from "@/components/conversation/useMarks";
 import { SettledMessages, StreamPartsView, useTranscriptActions } from "@/components/conversation/MessageList";
+import { latestMessageIndexes } from "@/lib/conversation";
 import { updateDraft } from "@/lib/draft";
 import { Composer } from "./Composer";
 
@@ -87,18 +88,10 @@ function ChildPane({ sessionId }: { sessionId: string }) {
     else conversation.setDraftText(seed.text);
   }, [conversation, main, seed, sessionId]);
 
-  const latestUserIndex = useMemo(() => {
-    for (let i = messages.length - 1; i >= 0; i -= 1) {
-      if (messages[i]?.role === "user") return i;
-    }
-    return -1;
-  }, [messages]);
-  const latestAssistantIndex = useMemo(() => {
-    for (let i = messages.length - 1; i >= 0; i -= 1) {
-      if (messages[i]?.role === "assistant") return i;
-    }
-    return -1;
-  }, [messages]);
+  const { latestUserIndex, latestAssistantIndex } = useMemo(
+    () => latestMessageIndexes(messages),
+    [messages],
+  );
 
   return (
     <div className="child-conv panel">

@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { syncTitlebarTheme } from "@/lib/native";
+import { applyTheme } from "@/lib/theme";
 import { useVersions } from "@/lib/versions";
 import { draftKey as fileDraftKey, remapFileDraft } from "@/lib/fileDrafts";
 import { evictSessions } from "@/lib/sessionEviction";
@@ -190,9 +191,8 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    const theme = darkMode ? "dark" : "light";
-    document.documentElement.setAttribute("data-theme", theme);
-    syncTitlebarTheme(theme);
+    applyTheme(darkMode);
+    syncTitlebarTheme(darkMode ? "dark" : "light");
   }, [darkMode]);
 
   const toggleRail = useCallback((rail: RailKey) => dispatchPane({ type: "toggle", rail }), [dispatchPane]);

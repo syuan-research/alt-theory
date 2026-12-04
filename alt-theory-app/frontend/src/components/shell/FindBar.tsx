@@ -21,7 +21,7 @@ function paint(ranges: Range[], current: number): void {
   if (ranges.length) {
     const all = new Highlight();
     for (const range of ranges) all.add(range);
-    all.priority = 1; // above reader marks (lib/marks.ts)
+    all.priority = 1; // above reader marks (lib/markPainter.ts)
     CSS.highlights.set("find", all);
   } else CSS.highlights.delete("find");
   const range = ranges[current];

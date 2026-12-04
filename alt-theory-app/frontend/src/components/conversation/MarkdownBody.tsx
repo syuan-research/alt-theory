@@ -11,11 +11,8 @@ import { sessionLinkText, writeSessionDrag } from "@/lib/sessionDrag";
 import { MermaidViewer } from "@/components/conversation/MermaidViewer";
 import { contentLink, selectionMarkdown } from "@/lib/contentLinks";
 import type { FileRef } from "@/lib/fileContent";
-import { renderMermaidSvg, type MermaidTheme } from "@/lib/mermaidRenderer";
-
-function currentMermaidTheme(): MermaidTheme {
-  return document.documentElement.dataset.theme === "dark" ? "dark" : "light";
-}
+import { renderMermaidSvg } from "@/lib/mermaidRenderer";
+import { useTheme } from "@/lib/theme";
 
 /**
  * Split on blank lines: prefix is treated as finished blocks; suffix is still
@@ -55,7 +52,7 @@ export function MarkdownBody({
   baseFile?: FileRef;
   baseFolderPath?: string | null;
   draftPrimaryDir?: string | null;
-  /** Transcript row id: this text takes reader marks (lib/marks.ts). */
+  /** Transcript row id: this text takes reader marks (lib/markAnchoring.ts). */
   markRow?: string;
 }) {
   const conversation = useConversationContext();
@@ -105,17 +102,11 @@ export function MarkdownBody({
     source: string;
     svg: string;
   } | null>(null);
-  const [mermaidTheme, setMermaidTheme] = useState<MermaidTheme>(currentMermaidTheme);
+  const hasMermaid = renderMermaid && !streaming && sourceHtml.includes("language-mermaid");
+  const mermaidTheme = useTheme(hasMermaid);
 
   useEffect(() => {
-    const root = document.documentElement;
-    const observer = new MutationObserver(() => setMermaidTheme(currentMermaidTheme()));
-    observer.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
-    return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
-    if (!renderMermaid || streaming) return;
+    if (!hasMermaid) return;
     const host = document.createElement("div");
     host.innerHTML = sourceHtml;
     const blocks = host.querySelectorAll<HTMLElement>("code.language-mermaid");
@@ -163,7 +154,7 @@ export function MarkdownBody({
     return () => {
       cancelled = true;
     };
-  }, [renderMermaid, sourceHtml, streaming, mermaidTheme]);
+  }, [hasMermaid, sourceHtml, mermaidTheme]);
 
   const html =
     renderMermaid && diagramHtml?.source === sourceHtml

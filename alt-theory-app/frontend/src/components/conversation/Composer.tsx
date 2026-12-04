@@ -13,6 +13,7 @@ import { useComposerRow } from "@/components/conversation/useComposerRow";
 import { ContextRing } from "@/components/conversation/ContextRing";
 import { CtxPicker } from "@/components/conversation/CtxPicker";
 import { ComposerDeck } from "@/components/conversation/ComposerDeck";
+import { useFoldOnBlankDoubleClick } from "@/lib/blankDoubleClick";
 import { DESK_ICON, DeskChips, useDeskDrop, useDeskPlaces } from "@/components/shell/Desks";
 import { useMainView } from "@/context/MainView";
 import { QueuedCards } from "@/components/conversation/QueuedCards";
@@ -64,15 +65,22 @@ export function Composer({ variant, placement = "center" }: {
   const presetOpen = deckFront === "steer";
   // Folded, the composer keeps only the message and the send button (owner 2026-11-27).
   const [folded, setFoldedState] = useState(() => { try { return window.localStorage.getItem(foldedKey) === "1"; } catch { return false; } });
+  const [deckHoverHold, setDeckHoverHold] = useState(false);
+  useEffect(() => {
+    if (!deckHoverHold) return;
+    const release = () => setDeckHoverHold(false);
+    window.addEventListener("pointermove", release, { once: true });
+    return () => window.removeEventListener("pointermove", release);
+  }, [deckHoverHold]);
   const setFolded = (next: boolean) => {
     setFoldedState(next);
     setMenu(null);
     // Folding drops the deck under a still pointer (the handle sits below its spines):
-    // the spines wait for the pointer to move before they answer hover.
-    document.body.classList.add("deck-hover-hold");
-    window.addEventListener("pointermove", () => document.body.classList.remove("deck-hover-hold"), { once: true });
+    // keep this composer's spines quiet until the pointer moves (scoped to .composer-col).
+    setDeckHoverHold(true);
     try { window.localStorage.setItem(foldedKey, next ? "1" : "0"); } catch { /* per-device convenience */ }
   };
+  const toggleFoldOnBlank = useFoldOnBlankDoubleClick(!folded, () => setFolded(!folded), { toggle: true });
   const [moreHelpStarters, setMoreHelpStarters] = useState(false);
   const [helpQuestionArmed, setHelpQuestionArmed] = useState(false);
   const bringFront = (key: string) => {
@@ -247,7 +255,7 @@ export function Composer({ variant, placement = "center" }: {
 
   return (
     <div className={right ? "composer-wrap right-composer-wrap" : "composer-wrap"}>
-      <div className="composer-col">
+      <div className={`composer-col${deckHoverHold ? " deck-hover-hold" : ""}`}>
         {approval ? (
           <ApprovalDock
             request={approval}
@@ -534,11 +542,7 @@ export function Composer({ variant, placement = "center" }: {
         <div
           className={`composer${folded ? " folded" : ""}${dragOver ? " file-drag-over" : ""}`}
           {...dropHandlers}
-          onDoubleClick={(event) => {
-            if (event.target !== rowRef.current && !(folded && event.target === event.currentTarget)) return;
-            window.getSelection()?.removeAllRanges();
-            setFolded(!folded);
-          }}
+          {...toggleFoldOnBlank}
         >
           <Grab className="composer-grab" folded={folded} onFold={setFolded} toward="down" fullEdge />
           <textarea
