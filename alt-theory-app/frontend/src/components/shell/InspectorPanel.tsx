@@ -1,5 +1,5 @@
 import { useFoldOnBlankDoubleClick } from "@/lib/blankDoubleClick";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useConversationContext } from "@/context/ConversationContext";
 import { useMainView } from "@/context/MainView";
 import { useApp } from "@/context/AppProvider";
@@ -30,17 +30,12 @@ import { LocalPage } from "@/components/inspector/LocalPage";
 import { OpenFilesPanel } from "@/components/inspector/OpenFilesPanel";
 import { MarksPanel } from "@/components/inspector/MarksPanel";
 import { MenuButton, NameForm } from "@/components/inspector/FolderList";
-import { useContextMenu, type ContextMenuItem } from "@/components/shell/ContextMenu";
-import { agentStopActions } from "@/components/shell/agentStopActions";
+import { useContextMenu } from "@/components/shell/ContextMenu";
+import { isSessionRunning, useSessionActions } from "@/components/shell/sessionActions";
 import { TabStrip } from "@/components/shell/TabStrip";
 import { SlideMark } from "@/components/ui/SlideMark";
-import { CenterIcon } from "@/components/ui/CenterIcon";
 import { PaneActions, PaneActionsHost } from "@/components/shell/PaneActions";
-import { fetchSessionDetail, promoteToMainline } from "@/api/sessions";
-import { copyText } from "@/lib/clipboard";
-import { revealPath } from "@/lib/native";
 import { paneMemory, usePaneMemory } from "@/lib/paneMemory";
-import { downloadMarkdown, markdownFileName, sessionTranscriptToMarkdown } from "@/lib/sessionMarkdown";
 import { useFindTarget } from "@/lib/find";
 import { conversationState } from "@/lib/listActivity";
 import { ConversationState } from "@/components/conversation/ConversationState";
@@ -363,61 +358,12 @@ function RelatedConversations({ list }: { list: ReturnType<typeof useRelatedList
     shell.openTarget({ kind: "conversation", sessionId: row.session.sessionId });
   };
 
-  const sessionMenuItems = (child: RelatedRow["session"]): ContextMenuItem[] => {
-    const title = titleOf(child);
-    const sessionRoot = async () => {
-      const detail = await fetchSessionDetail(child.sessionId);
-      if (!detail.sessionRoot) throw new Error(t("Session folder is available in the desktop app."));
-      return detail.sessionRoot;
-    };
-    const copyFolder = () => void sessionRoot().then(copyText).catch((error) =>
-      window.alert(error instanceof Error ? error.message : String(error)));
-    const openFolder = () => void sessionRoot().then(revealPath).catch((error) =>
-      window.alert(error instanceof Error ? error.message : String(error)));
-    const familyCount = app.sessionIndex.livingFamilyCountOf(child);
-    const remove = () => app.requestConfirm({
-      message: t("Delete this conversation?"),
-      confirmLabel: t("Delete"),
-      onConfirm: () => main.deleteSession(child.sessionId),
+  const sessionActions = useSessionActions();
+  const sessionMenuItems = (child: RelatedRow["session"]) =>
+    sessionActions.buildMenu(child, {
+      surface: "related",
+      onRename: (target, name) => setRenaming({ sessionId: target.sessionId, name }),
     });
-    const removeFamily = () => app.requestConfirm({
-      message: t("Delete all {count} conversations in this family?", {
-        count: String(familyCount),
-      }),
-      confirmLabel: t("Delete entire family"),
-      onConfirm: () => main.deleteSessionFamily(child.sessionId),
-    });
-    const exportMarkdown = () => void fetchSessionDetail(child.sessionId)
-      .then((detail) => downloadMarkdown(
-        markdownFileName(title),
-        sessionTranscriptToMarkdown(title, detail.transcript ?? []),
-      ))
-      .catch((error) => window.alert(error instanceof Error ? error.message : String(error)));
-    return [
-      ...agentStopActions(child.sessionId).items,
-      ...(!isListMember(child) ? [{
-        label: t("Show in conversation list"), icon: "ph-list-plus", onSelect: () => void main.setRelatedSessionListed(child.sessionId, true),
-      }] : child.forkedFrom && child.forkedFrom.purpose !== "fork" ? [{
-        label: t("Hide from conversation list"), icon: "ph-list-minus", onSelect: () => void main.setRelatedSessionListed(child.sessionId, false),
-      }] : []),
-      ...(app.sessionIndex.canTakeMainline(child) ? [{
-        label: t("Make this the main conversation"), icon: "ph-crown-simple", onSelect: () => void promoteToMainline(child.sessionId)
-          .then(() => app.refreshSessions())
-          .catch((error) => window.alert(error instanceof Error ? error.message : String(error))),
-      }] : []),
-      { label: t("Rename"), icon: "ph-pencil-simple", onSelect: () => setRenaming({
-        sessionId: child.sessionId,
-        name: app.sessionDisplayNames[child.sessionId]?.alias || title,
-      }) },
-      { label: t("Duplicate"), icon: "ph-copy", onSelect: () => main.duplicateSession(child.sessionId) },
-      { label: t("Delete"), icon: "ph-trash", danger: true, onSelect: remove },
-      { label: t("Delete entire family"), icon: "ph-tree-structure", danger: true, onSelect: removeFamily },
-      { label: t("Export Markdown"), icon: "ph-download-simple", separator: true, onSelect: exportMarkdown },
-      { label: t("Copy Session ID"), icon: "ph-identification-card", onSelect: () => void copyText(child.sessionId) },
-      { label: t("Copy session folder path"), icon: "ph-copy", onSelect: copyFolder },
-      { label: t("Open session folder"), icon: "ph-folder-open", onSelect: openFolder },
-    ];
-  };
 
   const activeChild = activeChildId ? app.sessionIndex.byId.get(activeChildId) : undefined;
   // Adding a subagent to the list lives in its menu now; say so the first
@@ -431,63 +377,38 @@ function RelatedConversations({ list }: { list: ReturnType<typeof useRelatedList
     conv.notify({ kind: "text", text: t("This conversation is not in your list. Add it from ⋯ at the top right.") });
   }, [activeChild?.sessionId]);
   const childActions = activeChild ? (
-    <PaneActions>
-      <button
-        type="button"
-        className="rp-act rp-center"
-        aria-label={t("Show in the center")}
-        data-tip={t("Show in the center")}
-        onClick={() => main.toCenter({ kind: "conversation", sessionId: activeChild.sessionId })}
-      >
-        <CenterIcon />
-      </button>
-      <button
-        type="button"
-        className="rp-act"
-        aria-label={t("More actions")}
-        aria-haspopup="menu"
-        data-tip={t("More actions")}
-        onClick={(event) => {
-          const rect = event.currentTarget.getBoundingClientRect();
-          menu.openAt(rect.right - 220, rect.bottom + 4, sessionMenuItems(activeChild), event.currentTarget);
-        }}
-      >
-        <i className="ph ph-dots-three" aria-hidden="true" />
-      </button>
-    </PaneActions>
+    <PaneActions
+      onToCenter={() => main.toCenter({ kind: "conversation", sessionId: activeChild.sessionId })}
+      menuItems={() => sessionMenuItems(activeChild)}
+    />
   ) : null;
 
-  const openMenuFromKey = (
-    event: ReactKeyboardEvent<HTMLButtonElement>,
-    child: RelatedRow["session"],
-  ) => {
-    if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
-    event.preventDefault();
-    const rect = event.currentTarget.getBoundingClientRect();
-    menu.openAt(rect.left + 18, rect.bottom, sessionMenuItems(child), event.currentTarget);
-  };
-
   const stopCurrentButton = (row: RelatedRow) => {
-    if (row.runStatus !== "running" && row.runStatus !== "awaiting-approval") return null;
-    const action = agentStopActions(row.session.sessionId).current;
-    const label = `${action.label} · ${titleOf(row.session)}`;
+    if (!isSessionRunning(row)) return null;
+    const label = `${t("Stop this agent")} · ${titleOf(row.session)}`;
     return (
-      <button type="button" className="related-stop" aria-label={label} data-tip={label} onClick={action.onSelect}>
+      <button
+        type="button"
+        className="related-stop"
+        aria-label={label}
+        data-tip={label}
+        onClick={() => sessionActions.stopCurrent(row.session.sessionId)}
+      >
         <i className="ph ph-square" aria-hidden="true" />
       </button>
     );
   };
-  const stopFamily = conv.sessionId && agentStopActions(conv.sessionId).family;
+  const showFamilyStop = Boolean(conv.sessionId && sessionActions.canStopFamily(conv.sessionId));
   const switcher =
     visible.length > 0 || activeChildId ? (
       <div className="child-switch-row">
-      {stopFamily && (
+      {showFamilyStop && conv.sessionId && (
         <button
           type="button"
           className="related-stop-family"
-          aria-label={stopFamily.label}
-          data-tip={stopFamily.label}
-          onClick={stopFamily.onSelect}
+          aria-label={t("Stop all subagents in this family")}
+          data-tip={t("Stop all subagents in this family")}
+          onClick={() => sessionActions.stopFamily(conv.sessionId!)}
         >
           <i className="ph ph-square" aria-hidden="true" />
         </button>
@@ -500,8 +421,7 @@ function RelatedConversations({ list }: { list: ReturnType<typeof useRelatedList
               {...draggableSession(row.session.sessionId, titleOf(row.session))}
               className={row.session.sessionId === activeChildId ? "on" : ""}
               data-tip={row.kind ? `${t({ subagent: "Subagent", fork: "Branch", side: "BTW", advisor: "Advisor" }[row.kind])} · ${titleOf(row.session)}` : titleOf(row.session)}
-              onContextMenu={(event) => menu.open(event, sessionMenuItems(row.session))}
-              onKeyDown={(event) => openMenuFromKey(event, row.session)}
+              {...menu.bind(() => sessionMenuItems(row.session))}
               onClick={() => {
                 shell.openApp();
                 if (row.session.sessionId === activeChildId) shell.closeTarget();
@@ -576,8 +496,7 @@ function RelatedConversations({ list }: { list: ReturnType<typeof useRelatedList
         type="button"
         className="sc-item-open"
         {...draggableSession(row.session.sessionId, titleOf(row.session))}
-        onContextMenu={(event) => menu.open(event, sessionMenuItems(row.session))}
-        onKeyDown={(event) => openMenuFromKey(event, row.session)}
+        {...menu.bind(() => sessionMenuItems(row.session))}
         onClick={() => openRow(row)}
       >
         <div className="t">

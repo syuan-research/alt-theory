@@ -1,33 +1,31 @@
-import { useEffect, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useState } from "react";
 import type { ChangeGroup, FileChange } from "@/api/types";
-import { createNoteFile, renameFile } from "@/api/session-files";
+import { renameFile } from "@/api/session-files";
 import { NameForm } from "@/components/inspector/FolderList";
-import { currentLang, t } from "@/i18n";
+import { t } from "@/i18n";
 import { useConversationContext } from "@/context/ConversationContext";
-import { useApp } from "@/context/AppProvider";
+import { useApp, type ConfirmRequest } from "@/context/AppProvider";
 import { useShell } from "@/context/ShellContext";
 import { FilePreview } from "@/components/inspector/FilePreview";
 import { TabStrip } from "@/components/shell/TabStrip";
 import { useContextMenu, type ContextMenuItem } from "@/components/shell/ContextMenu";
-import { confirmTrash, fileMenuItems } from "@/lib/fileMenu";
+import {
+  confirmTrash,
+  createAndOpenNote,
+  draggableWorkspacePath,
+  fileMenuItems,
+  fileTargetAbsolutePath,
+  openFileAddress,
+  openFileDisplayPath,
+  openFileName,
+  renamableFileTarget,
+} from "@/lib/fileMenu";
 import { NEW_DRAFT, stageInDraft, unstageInDraft, useDraft } from "@/lib/draft";
 import { paneMemory, usePaneMemory } from "@/lib/paneMemory";
 import { changesMemoryKey, refreshSessionChanges } from "@/lib/sessionChanges";
 import { useMainView } from "@/context/MainView";
 import { PaneActions } from "@/components/shell/PaneActions";
-import { CenterIcon } from "@/components/ui/CenterIcon";
-import { fileNameDate } from "@/lib/format";
-import { targetTitle, type ChangeTarget, type FileTarget, type OpenFile } from "@/lib/viewTarget";
-import { WORKSPACE_PATH_MIME } from "@/lib/workspace";
-
-/** The display path of an open file: the file's, else the change's. */
-const displayPath = (file: OpenFile): string =>
-  file.file ? targetTitle(file.file) ?? file.file.path : file.change?.title ?? "";
-
-const absoluteOf = (target: FileTarget): string | undefined => ("absolutePath" in target ? target.absolutePath : undefined);
-/** The address every file action uses: the absolute one when it is known. */
-const addressOf = (file: OpenFile): string =>
-  (file.file && (file.file.root === "local" ? file.file.path : absoluteOf(file.file))) ?? file.change?.path ?? displayPath(file);
+import type { ChangeTarget, FileTarget, OpenFile } from "@/lib/viewTarget";
 
 const findChange = (groups: ChangeGroup[] | null | undefined, path: string): FileChange | null =>
   groups?.flatMap((group) => group.files).find((file) => file.resolvedPath === path || file.path === path) ?? null;
@@ -54,6 +52,7 @@ function useChangeEntry(sessionId: string | null, path: string | undefined): Fil
  * as they were when it comes back.
  */
 export function OpenFilesPanel() {
+  const { requestConfirm } = useApp();
   const shell = useShell();
   const { sessionId, workspacePrimaryDir } = useConversationContext();
   const menu = useContextMenu();
@@ -63,21 +62,22 @@ export function OpenFilesPanel() {
   const main = useMainView();
   const [renaming, setRenaming] = useState<FileTarget | null>(null);
   const [creatingNote, setCreatingNote] = useState(false);
+
   const newNote = async () => {
     setCreatingNote(true);
     try {
-      const date = fileNameDate(new Date(), currentLang());
-      const note = await createNoteFile(sessionId ?? { primaryDir: workspacePrimaryDir }, `${t("Untitled {date}", { date })}.md`);
-      const absolutePath = `${note.folderPath}/${note.path.slice(note.path.indexOf("/") + 1)}`;
-      shell.openTarget(sessionId
-        ? { kind: "file", root: "working", sessionId, path: note.path, absolutePath }
-        : { kind: "file", root: "working", sessionId: null, draftPrimaryDir: workspacePrimaryDir, path: note.path, absolutePath }, "edit");
+      await createAndOpenNote({
+        sessionId,
+        draftPrimaryDir: workspacePrimaryDir,
+        openTarget: shell.openTarget,
+      });
     } catch (error) {
       window.alert(error instanceof Error ? error.message : String(error));
     } finally {
       setCreatingNote(false);
     }
   };
+
   const rename = async (name: string): Promise<boolean> => {
     if (!renaming || renaming.root === "local") return false;
     try {
@@ -91,6 +91,7 @@ export function OpenFilesPanel() {
       return false;
     }
   };
+
   return (
     <div className="open-files">
       <TabStrip
@@ -101,7 +102,13 @@ export function OpenFilesPanel() {
         onFocusKey={shell.activateFile}
       >
         {files.map((file) => (
-          <OpenFileTab key={file.key} file={file} active={file.key === activeKey} menu={menu} onRename={setRenaming} />
+          <OpenFileTab
+            key={file.key}
+            file={file}
+            active={file.key === activeKey}
+            menu={menu}
+            onRename={setRenaming}
+          />
         ))}
       </TabStrip>
       {renaming ? (
@@ -125,91 +132,83 @@ export function OpenFilesPanel() {
         </div>
       ) : null}
       {activeFile ? (
-        <PaneActions>
-          <button
-            type="button"
-            className="rp-act rp-center"
-            aria-label={t("Show in the center")}
-            data-tip={t("Show in the center")}
-            onClick={() => main.toCenter({ kind: "file", file: activeFile })}
-          >
-            <CenterIcon />
-          </button>
-          <button
-            type="button"
-            className="rp-act"
-            aria-label={t("More actions")}
-            aria-haspopup="menu"
-            data-tip={t("More actions")}
-            onClick={(event) => {
-              const rect = event.currentTarget.getBoundingClientRect();
-              menu.openAt(rect.right - 220, rect.bottom + 4, openFileItems(activeFile, shell, setRenaming), event.currentTarget);
-            }}
-          >
-            <i className="ph ph-dots-three" aria-hidden="true" />
-          </button>
-        </PaneActions>
+        <PaneActions
+          onToCenter={() => main.toCenter({ kind: "file", file: activeFile })}
+          menuItems={() => openFileItems(activeFile, shell, requestConfirm, setRenaming, false)}
+        />
       ) : null}
       {menu.element}
     </div>
   );
 }
 
-/** An open file's menu: the same file menu the file tree and Changes offer,
- *  plus Rename for the user's own files. */
-function openFileItems(file: OpenFile, shell: ReturnType<typeof useShell>, onRename: (target: FileTarget) => void): ContextMenuItem[] {
+/** Shared open-file menu for both the tab strip and the right-pane header ⋯. */
+function openFileItems(
+  file: OpenFile,
+  shell: ReturnType<typeof useShell>,
+  requestConfirm: (request: ConfirmRequest) => void,
+  onRename: (target: FileTarget) => void,
+  includeTabClose: boolean,
+): ContextMenuItem[] {
   const change = file.change;
-  const address = addressOf(file);
+  const address = openFileAddress(file);
+  const entry = change
+    ? findChange(paneMemory.get<ChangeGroup[] | null>(changesMemoryKey(change.sessionId)), change.path)
+    : null;
   // A file outside every root, or one the desktop opened from anywhere, is in no tree.
-  const inTree = file.file ? file.file.root !== "local" : Boolean(change && changeFileInTree(change.sessionId, change.path));
-  // The user's own files rename here; attachments keep the names messages point at.
-  const renamable = file.file && file.file.root !== "local" && !(file.file.root === "workspace" && /^(uploads|extracted)\//.test(file.file.path))
-    ? file.file : null;
-  return [
-    ...fileMenuItems(address, inTree ? () => shell.revealWorkspacePath(address) : undefined),
-    ...(renamable ? [{ label: t("Rename"), icon: "ph-pencil-simple", onSelect: () => onRename(renamable) }] : []),
-  ];
+  const inTree = file.file ? file.file.root !== "local" : Boolean(entry?.contentRef);
+  const renamable = renamableFileTarget(file.file);
+  const trashTarget = file.file && file.file.root !== "local"
+    ? file.file
+    : entry?.contentRef && change
+      ? { ...entry.contentRef, sessionId: entry.contentRef.sessionId ?? change.sessionId }
+      : null;
+  const fullPath = entry?.resolvedPath ?? (file.file ? fileTargetAbsolutePath(file.file) : undefined);
+
+  return fileMenuItems(address, inTree ? () => shell.revealWorkspacePath(address) : undefined, {
+    onRename: renamable ? () => onRename(renamable) : undefined,
+    onDelete: trashTarget && fullPath
+      ? () => {
+          const owner = trashTarget.sessionId ?? {
+            primaryDir: "draftPrimaryDir" in trashTarget ? trashTarget.draftPrimaryDir : null,
+          };
+          confirmTrash(requestConfirm, { owner, root: trashTarget.root, path: trashTarget.path, fullPath }, () => shell.closeFile(file.key));
+        }
+      : undefined,
+    deleteDisabled: !trashTarget || !fullPath,
+    extraBottom: includeTabClose
+      ? [
+          { label: t("Close"), icon: "ph-x", separator: true, onSelect: () => shell.closeFile(file.key) },
+          { label: t("Close other files"), disabled: shell.openedFiles.length < 2, onSelect: () => shell.closeFiles(file.key) },
+          { label: t("Close all files"), onSelect: () => shell.closeFiles(null) },
+        ]
+      : undefined,
+  });
 }
 
 /** One tab: the Related chip, with room for a file name and a close over its
  *  right end. It opens the panel's one context menu. */
-function OpenFileTab({ file, active, menu, onRename }: { file: OpenFile; active: boolean; menu: ReturnType<typeof useContextMenu>; onRename: (target: FileTarget) => void }) {
+function OpenFileTab({ file, active, menu, onRename }: {
+  file: OpenFile;
+  active: boolean;
+  menu: ReturnType<typeof useContextMenu>;
+  onRename: (target: FileTarget) => void;
+}) {
   const { requestConfirm } = useApp();
   const shell = useShell();
-  const name = displayPath(file).split(/[\\/]/).at(-1) ?? displayPath(file);
+  const name = openFileName(file);
   // The stem ellipsizes when the tab is narrow; its extension never does.
   const dot = name.lastIndexOf(".");
   const change = file.change;
-  const address = addressOf(file);
-  const items = (): ContextMenuItem[] => {
-    const entry = change && findChange(paneMemory.get<ChangeGroup[] | null>(`${change.sessionId}:changes:groups`), change.path);
-    const target = file.file?.root !== "local" && file.file
-      ? file.file
-      : entry?.contentRef && change
-        ? { ...entry.contentRef, sessionId: entry.contentRef.sessionId ?? change.sessionId }
-        : null;
-    const fullPath = entry?.resolvedPath ?? (file.file && absoluteOf(file.file));
-    return [
-      ...openFileItems(file, shell, onRename),
-      {
-        label: t("Delete"), icon: "ph-trash", danger: true, separator: true, disabled: !target || !fullPath,
-        onSelect: () => {
-          if (!target || !fullPath) return;
-          const owner = target.sessionId ?? { primaryDir: "draftPrimaryDir" in target ? target.draftPrimaryDir : null };
-          confirmTrash(requestConfirm, { owner, root: target.root, path: target.path, fullPath }, () => shell.closeFile(file.key));
-        },
-      },
-      { label: t("Close"), icon: "ph-x", separator: true, onSelect: () => shell.closeFile(file.key) },
-      { label: t("Close other files"), disabled: shell.openedFiles.length < 2, onSelect: () => shell.closeFiles(file.key) },
-      { label: t("Close all files"), onSelect: () => shell.closeFiles(null) },
-    ];
+  const address = openFileAddress(file);
+  const resolvedDragPath = () => {
+    const entry = change
+      ? findChange(paneMemory.get<ChangeGroup[] | null>(changesMemoryKey(change.sessionId)), change.path)
+      : null;
+    return entry?.resolvedPath ?? address;
   };
-  const openMenuFromKey = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
-    if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
-    event.preventDefault();
-    const rect = event.currentTarget.getBoundingClientRect();
-    menu.openAt(rect.left + 18, rect.bottom, items(), event.currentTarget);
-  };
+  const menuBind = menu.bind(() => openFileItems(file, shell, requestConfirm, onRename, true));
+
   return (
     <div className={`open-file-tab${active ? " on" : ""}`} role="presentation">
       <button
@@ -219,15 +218,9 @@ function OpenFileTab({ file, active, menu, onRename }: { file: OpenFile; active:
         data-tab-key={file.key}
         data-tip={address}
         className={active ? "on" : ""}
-        draggable={Boolean(address)}
-        onDragStart={(event) => {
-          const changeEntry = change && findChange(paneMemory.get<ChangeGroup[] | null>(`${change.sessionId}:changes:groups`), change.path);
-          event.dataTransfer.setData(WORKSPACE_PATH_MIME, changeEntry?.resolvedPath ?? address);
-          event.dataTransfer.effectAllowed = "copy";
-        }}
+        {...draggableWorkspacePath(resolvedDragPath())}
         onClick={() => shell.activateFile(file.key)}
-        onContextMenu={(event) => menu.open(event, items())}
-        onKeyDown={openMenuFromKey}
+        {...menuBind}
       >
         <i className={`ph ${change ? "ph-pencil-simple-line" : "ph-file-text"}`} />
         <span className="file-name">
@@ -257,7 +250,7 @@ export function OpenFileReader({ file, active, onViewChange }: {
   const fileRef = target && target.root !== "local"
     ? { root: target.root, path: target.path }
     : entry?.contentRef ? { root: entry.contentRef.root, path: entry.contentRef.path } : null;
-  const absolutePath = target?.root === "local" ? target.path : (target && absoluteOf(target)) ?? change?.path;
+  const absolutePath = target?.root === "local" ? target.path : (target && fileTargetAbsolutePath(target)) ?? change?.path;
   // Attaching goes to the message of the conversation the file belongs to.
   const attachments = useDraft(target?.sessionId ?? NEW_DRAFT).draft.attachments;
   const staged = target?.root === "workspace" && attachments.includes(target.path);
@@ -266,7 +259,7 @@ export function OpenFileReader({ file, active, onViewChange }: {
       <FilePreview
         sessionId={entry?.contentRef?.sessionId ?? target?.sessionId ?? null}
         draftPrimaryDir={target?.sessionId === null ? target.draftPrimaryDir : undefined}
-        path={displayPath(file)}
+        path={openFileDisplayPath(file)}
         fileRef={fileRef}
         absolutePath={absolutePath}
         diff={change ? entry?.diff : undefined}
@@ -290,9 +283,4 @@ export function OpenFileReader({ file, active, onViewChange }: {
       />
     </div>
   );
-}
-
-/** Whether the file of a change sits in a tree, for the tab's menu. */
-function changeFileInTree(sessionId: string, path: string): boolean {
-  return Boolean(findChange(paneMemory.get<ChangeGroup[] | null>(`${sessionId}:changes:groups`), path)?.contentRef);
 }

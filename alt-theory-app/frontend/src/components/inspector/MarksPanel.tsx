@@ -9,7 +9,9 @@ import { usePaneMemory } from "@/lib/paneMemory";
 import { sessionTitle } from "@/lib/sessionList";
 import { arrangeMarked, type MarkedArrangement } from "@/lib/markedItems";
 import { MenuButton } from "@/components/inspector/FolderList";
-import { createNoteFile, putSessionFileContent } from "@/api/session-files";
+import { putSessionFileContent } from "@/api/session-files";
+import { createAndOpenNote } from "@/lib/fileMenu";
+import { conversationAddress } from "@/lib/sessionDrag";
 import { useShell } from "@/context/ShellContext";
 import { conversationLabel, markedNote } from "@/lib/markedNote";
 import { fileNameDate } from "@/lib/format";
@@ -79,10 +81,21 @@ export function MarksPanel() {
         return conversationLabel(names?.alias ?? null, names?.snippet ?? titleOf(id), id);
       };
       const content = markedNote(groups, { date, scope, arrangement, labelOf });
-      const note = await createNoteFile(sessionId, `${t("Bookmarks {date}", { date })}.md`);
-      await putSessionFileContent(sessionId, { root: "working", path: note.path, content, expectedUpdatedAt: note.updatedAt ?? undefined, expectedFolderPath: note.folderPath });
-      const rel = note.path.slice(note.path.indexOf("/") + 1);
-      shell.openTarget({ kind: "file", sessionId, root: "working", path: note.path, absolutePath: `${note.folderPath}/${rel}` }, "rendered");
+      await createAndOpenNote({
+        sessionId,
+        draftPrimaryDir: null,
+        openTarget: shell.openTarget,
+        name: `${t("Bookmarks {date}", { date })}.md`,
+        mode: "rendered",
+        writeContent: (note) =>
+          putSessionFileContent(sessionId, {
+            root: "working",
+            path: note.path,
+            content,
+            expectedUpdatedAt: note.updatedAt ?? undefined,
+            expectedFolderPath: note.folderPath,
+          }),
+      });
     } catch (reason) {
       window.alert(reason instanceof Error ? reason.message : String(reason));
     } finally {
@@ -184,7 +197,7 @@ function MarkedCard({ item, source, onJump }: {
     if (el && !open) setLong(el.scrollHeight > el.clientHeight + 1);
   }, [item.text, open]);
   const reachable = item.order >= 0;
-  const reference = `conversation:${item.sessionId}#${item.row}`;
+  const reference = conversationAddress(item.sessionId, item.row);
   const dragText = [
     reference,
     item.kind === "bookmark" ? "" : `> ${item.text.replace(/\n/g, "\n> ")}`,

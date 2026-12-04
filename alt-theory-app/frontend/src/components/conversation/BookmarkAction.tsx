@@ -5,6 +5,8 @@ import { useConversationContext } from "@/context/ConversationContext";
 import { useContextMenu } from "@/components/shell/ContextMenu";
 import { NoteCard, noteCardAt } from "@/components/conversation/NoteCard";
 import { t } from "@/i18n";
+import { copyText } from "@/lib/clipboard";
+import { conversationAddress } from "@/lib/sessionDrag";
 
 function BookmarkGlyph({ marked }: { marked: boolean }) {
   return <svg className={`bookmark-glyph${marked ? " is-bookmarked" : ""}`} viewBox="0 0 24 24" aria-hidden="true">
@@ -113,7 +115,7 @@ export function BookmarkAction({ row }: { row: string }) {
             } }] : []),
             // The model reads this back in one call (read_conversation).
             { label: t("Copy reference"), icon: "ph-link-simple", onSelect: () => {
-              navigator.clipboard?.writeText(`conversation:${sessionId}#${row}`).catch(report);
+              void copyText(conversationAddress(sessionId, row));
             } },
           ], source);
         } catch (reason) { report(reason); }

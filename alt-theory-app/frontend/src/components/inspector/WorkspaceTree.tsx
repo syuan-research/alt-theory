@@ -7,7 +7,6 @@ import {
 import { useTree } from "@headless-tree/react";
 import type { WorkingFolderDescriptor, WorkingTreeEntry, WorkspaceFileEntry } from "@/api/types";
 import {
-  createNoteFile,
   listWorkingDirectory,
   listRecentWorkingFiles,
   listWorkingFolders,
@@ -20,7 +19,6 @@ import { currentLang, t } from "@/i18n";
 import { useConversationContext } from "@/context/ConversationContext";
 import { useApp } from "@/context/AppProvider";
 import { useShell } from "@/context/ShellContext";
-import { WORKSPACE_PATH_MIME } from "@/lib/workspace";
 import { FolderHead, ListTools, MenuButton, NameForm } from "@/components/inspector/FolderList";
 import type { FileTarget } from "@/lib/viewTarget";
 import { fileNameDate, fmtTime } from "@/lib/format";
@@ -28,8 +26,8 @@ import { buildFileTreeModel, getFileTreeNode, withFolderEntries, type FileTreeNo
 import { usePaneMemory } from "@/lib/paneMemory";
 import { useFindTarget } from "@/lib/find";
 import { copyText } from "@/lib/clipboard";
-import { confirmTrash, fileMenuItems } from "@/lib/fileMenu";
-import { useContextMenu, type ContextMenuItem } from "@/components/shell/ContextMenu";
+import { confirmTrash, createAndOpenNote, draggableWorkspacePath, fileMenuItems } from "@/lib/fileMenu";
+import { useContextMenu } from "@/components/shell/ContextMenu";
 import { fileQueryScore, parseFileQuery } from "../../../../shared/quick-find";
 
 type ManagedTreeEntry = WorkspaceFileEntry | { path: string; isDirectory: true };
@@ -203,10 +201,13 @@ export function WorkspaceTree() {
     try {
       const from = naming?.from;
       if (!from) {
-        const note = await createNoteFile(fileOwner, name);
-        const rel = note.path.slice(note.path.indexOf("/") + 1);
-        // A new note opens ready to write.
-        shell.openTarget(workingTarget(note.path, `${note.folderPath}/${rel}`), "edit");
+        await createAndOpenNote({
+          sessionId,
+          draftPrimaryDir: conv.workspacePrimaryDir,
+          openTarget: shell.openTarget,
+          name,
+          mode: "edit",
+        });
       } else if (from.root === "working" || from.root === "workspace") {
         const moved = await renameFile(fileOwner, from.root, from.path, name);
         shell.renameFile(from, { ...from, path: moved.path, absolutePath: moved.absolutePath });
@@ -294,9 +295,12 @@ export function WorkspaceTree() {
                     key={`${scopeKey}:${folder.id}`}
                     owner={fileOwner}
                     folderId={folder.id}
+                    basePath={folder.path}
                     refreshSignal={runCount}
                     query={normalizedQuery}
                     onOpenFile={openWorkingFile}
+                    onRename={(entry) => startRename(workingEntryTarget(entry))}
+                    onDelete={(path, fullPath) => deleteEntry("working", `${folder.id}/${path}`, fullPath, false)}
                   />
                 </div>
               ) : folder.available && !folder.managed ? (
@@ -337,7 +341,15 @@ export function WorkspaceTree() {
               entries={[...referenceEntries, ...conversationFolderEntries]
                 .filter((entry): entry is WorkspaceFileEntry => "kind" in entry)
                 .sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""))}
+              basePath={managedFolderPath}
+              dragPath={(entry) => entry.path}
               onOpen={openFile}
+              onRename={(entry) => {
+                if (/^(uploads|extracted)\//.test(entry.path)) return;
+                startRename(workspaceTarget(entry));
+              }}
+              canRename={(entry) => !/^(uploads|extracted)\//.test(entry.path)}
+              onDelete={(path, fullPath) => deleteManaged(path, fullPath, false)}
             />
           ) : null}
           {!recent && referenceEntries.length > 0 ? (
@@ -397,29 +409,73 @@ export function WorkspaceTree() {
 }
 
 /** Flat newest-first rows (Files' "Recently modified" order). */
-function RecentList<T extends { path: string; updatedAt: string | null }>({ entries, onOpen }: {
+function RecentList<T extends { path: string; updatedAt: string | null }>({
+  entries,
+  basePath,
+  dragPath,
+  onOpen,
+  onRename,
+  canRename,
+  onDelete,
+}: {
   entries: T[];
+  basePath?: string;
+  dragPath?: (entry: T) => string;
   onOpen: (entry: T) => void;
+  onRename?: (entry: T) => void;
+  canRename?: (entry: T) => boolean;
+  onDelete?: (path: string, fullPath: string) => void;
 }) {
+  const menu = useContextMenu();
+  const fullPathOf = (entry: T) => (basePath ? `${basePath}/${entry.path}` : entry.path);
   return (
     <>
-      {entries.map((entry) => (
-        <button key={entry.path} className="file-item" data-tip={entry.path} onClick={() => onOpen(entry)}>
-          <i className="ph ph-file-text" />
-          <span className="s-title">{entry.path}</span>
-          <span className="delta">{entry.updatedAt ? fmtTime(entry.updatedAt) : ""}</span>
-        </button>
-      ))}
+      {entries.map((entry) => {
+        const fullPath = fullPathOf(entry);
+        const allowRename = Boolean(onRename && (!canRename || canRename(entry)));
+        return (
+          <button
+            key={entry.path}
+            className="file-item"
+            data-tip={fullPath}
+            {...draggableWorkspacePath(dragPath ? dragPath(entry) : fullPath)}
+            {...menu.bind(() =>
+              fileMenuItems(fullPath, undefined, {
+                onRename: allowRename ? () => onRename!(entry) : undefined,
+                onDelete: onDelete ? () => onDelete(entry.path, fullPath) : undefined,
+              }),
+            )}
+            onClick={() => onOpen(entry)}
+          >
+            <i className="ph ph-file-text" />
+            <span className="s-title">{entry.path}</span>
+            <span className="delta">{entry.updatedAt ? fmtTime(entry.updatedAt) : ""}</span>
+          </button>
+        );
+      })}
+      {menu.element}
     </>
   );
 }
 
-function RecentWorkingFiles({ owner, folderId, refreshSignal, query, onOpenFile }: {
+function RecentWorkingFiles({
+  owner,
+  folderId,
+  basePath,
+  refreshSignal,
+  query,
+  onOpenFile,
+  onRename,
+  onDelete,
+}: {
   owner: FileOwner;
   folderId: string;
+  basePath: string;
   refreshSignal: number;
   query: string;
   onOpenFile: (entry: WorkingTreeEntry) => void;
+  onRename?: (entry: WorkingTreeEntry) => void;
+  onDelete?: (path: string, fullPath: string) => void;
 }) {
   const [result, setResult] = useState<{ entries: WorkingTreeEntry[]; truncated: boolean } | null>(null);
   useEffect(() => {
@@ -438,7 +494,13 @@ function RecentWorkingFiles({ owner, folderId, refreshSignal, query, onOpenFile 
   if (shown.length === 0) return <div className="wb-note">{t("No matching files.")}</div>;
   return (
     <div className="working-tree">
-      <RecentList entries={shown} onOpen={onOpenFile} />
+      <RecentList
+        entries={shown}
+        basePath={basePath}
+        onOpen={onOpenFile}
+        onRename={onRename}
+        onDelete={onDelete}
+      />
       {result.truncated ? <div className="wb-note">{t("Showing the 200 most recently modified files.")}</div> : null}
     </div>
   );
@@ -796,11 +858,12 @@ function FileTree<T extends { path: string; isDirectory?: boolean }>({
         const pathWasCopied = copiedPath === node.fullPath;
         const copyLabel = t(pathWasCopied ? "Path copied" : "Copy path");
         const entry = node.entry;
-        const contextItems: ContextMenuItem[] = [
-          ...fileMenuItems(node.fullPath),
-          ...(onRename && entry && !node.isFolder ? [{ label: t("Rename"), icon: "ph-pencil-simple", onSelect: () => onRename(entry) }] : []),
-          { label: t("Delete"), icon: "ph-trash", danger: true, separator: true, onSelect: () => onDelete(node.path, node.fullPath, isFolder) },
-        ];
+        const menuBind = menu.bind(() =>
+          fileMenuItems(node.fullPath, undefined, {
+            onRename: onRename && entry && !node.isFolder ? () => onRename(entry) : undefined,
+            onDelete: () => onDelete(node.path, node.fullPath, isFolder),
+          }),
+        );
         return (
           <div
             {...item.getProps()}
@@ -816,12 +879,8 @@ function FileTree<T extends { path: string; isDirectory?: boolean }>({
             style={{ paddingLeft: 8 + item.getItemMeta().level * 20 }}
             aria-disabled={!canOpenItem || undefined}
             data-tip={!canOpenItem ? "Too large to preview" : node.fullPath}
-            draggable={Boolean(dragPath)}
-            onDragStart={dragPath ? (event) => {
-              event.dataTransfer.setData(WORKSPACE_PATH_MIME, dragPath(node.path));
-              event.dataTransfer.effectAllowed = "copy";
-            } : undefined}
-            onContextMenu={(event) => menu.open(event, contextItems)}
+            {...draggableWorkspacePath(dragPath ? dragPath(node.path) : null)}
+            {...menuBind}
           >
             {isFolder ? (
               <i className={`ph ph-caret-down tree-caret${item.isExpanded() ? "" : " closed"}`} />

@@ -401,19 +401,43 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   // --- Pins and workspaces (owner 2026-11-26), kept in app settings ---
   const [navigation, setNavigation] = useState<NavigationSettings>({ pinnedSessions: [], autoWorkspace: "project" });
+  const navRef = useRef(navigation);
+  navRef.current = navigation;
+  const navQueueRef = useRef(Promise.resolve());
   useEffect(() => {
-    void getNavigationSettings().then(setNavigation).catch(() => undefined);
+    void getNavigationSettings().then((loaded) => {
+      navRef.current = loaded;
+      setNavigation(loaded);
+    }).catch(() => undefined);
   }, []);
-  const saveNavigation = useCallback((change: Partial<NavigationSettings>) => {
-    setNavigation((current) => ({ ...current, ...change }));
-    void saveNavigationSettings(change).then(setNavigation).catch((error) =>
-      window.alert(error instanceof Error ? error.message : String(error)));
+  const commitNavigation = useCallback((compute: (current: NavigationSettings) => Partial<NavigationSettings>) => {
+    const previous = navRef.current;
+    const patch = compute(previous);
+    const optimistic = { ...previous, ...patch };
+    navRef.current = optimistic;
+    setNavigation(optimistic);
+    navQueueRef.current = navQueueRef.current
+      .then(() => saveNavigationSettings(patch))
+      .then((saved) => {
+        navRef.current = saved;
+        setNavigation(saved);
+      })
+      .catch((error) => {
+        navRef.current = previous;
+        setNavigation(previous);
+        window.alert(error instanceof Error ? error.message : String(error));
+      });
   }, []);
   const togglePin = useCallback((sessionId: string) => {
-    const pins = navigation.pinnedSessions;
-    saveNavigation({ pinnedSessions: pins.includes(sessionId) ? pins.filter((id) => id !== sessionId) : [...pins, sessionId] });
-  }, [navigation.pinnedSessions, saveNavigation]);
-  const setAutoWorkspace = useCallback((autoWorkspace: NavigationSettings["autoWorkspace"]) => saveNavigation({ autoWorkspace }), [saveNavigation]);
+    commitNavigation((current) => ({
+      pinnedSessions: current.pinnedSessions.includes(sessionId)
+        ? current.pinnedSessions.filter((id) => id !== sessionId)
+        : [...current.pinnedSessions, sessionId],
+    }));
+  }, [commitNavigation]);
+  const setAutoWorkspace = useCallback((autoWorkspace: NavigationSettings["autoWorkspace"]) => {
+    commitNavigation(() => ({ autoWorkspace }));
+  }, [commitNavigation]);
 
   // --- Situational preset buttons (v1.4 round 1 experiment) ---
   // ponytail: config in localStorage, active state in memory only — promote

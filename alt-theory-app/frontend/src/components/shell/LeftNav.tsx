@@ -28,27 +28,22 @@ import { useFoldOnBlankDoubleClick } from "@/lib/blankDoubleClick";
 /** The left pane's own containers: a double-click there folds the pane. */
 const LEFT_BLANK = ".left, .left .full, .left-head, .user-nav, .sessions, .workspaces, .left-foot, .left-foot-tools, .set-rail";
 import { VersionsEntry } from "@/components/shell/VersionsDialog";
-import { scrollAffectsAnchor, useContextMenu, type ContextMenuItem } from "@/components/shell/ContextMenu";
-import { agentStopActions } from "@/components/shell/agentStopActions";
+import { useContextMenu, type ContextMenuItem } from "@/components/shell/ContextMenu";
+import { useSessionActions } from "@/components/shell/sessionActions";
+import { NameForm } from "@/components/inspector/FolderList";
 import { DesksBlock, useDeskPlaces } from "@/components/shell/Desks";
-import { promoteToMainline as promoteToMainlineRequest, searchSessionContent } from "@/api/sessions";
+import { searchSessionContent } from "@/api/sessions";
 import { getWorkingFolders, saveWorkingFolders, type ProjectFolder } from "@/api/config";
 import {
   pickDirectory,
   revealPath,
 } from "@/lib/native";
-import { fetchSessionDetail } from "@/api/sessions";
 import {
   getSessionListSort,
   saveSessionListSort,
   type SessionListSort,
 } from "@/api/config";
 import { BrandMark } from "@/components/shell/BrandMark";
-import {
-  downloadMarkdown,
-  markdownFileName,
-  sessionTranscriptToMarkdown,
-} from "@/lib/sessionMarkdown";
 import { copyText } from "@/lib/clipboard";
 import { NEW_DRAFT, readDraft } from "@/lib/draft";
 import { useFindTarget } from "@/lib/find";
@@ -57,7 +52,7 @@ import { ConversationState } from "@/components/conversation/ConversationState";
 import { usePaneMemory } from "@/lib/paneMemory";
 import { CONTEXT_DIM_DELAY_MS } from "@/lib/pane-layout";
 import { clearLocate, showInList, useListLocate } from "@/lib/listLocate";
-import { draggableSession, draggedSession } from "@/lib/sessionDrag";
+import { draggableSession, draggedSession, hasDraggedSession } from "@/lib/sessionDrag";
 import { isPathQuery, quickFindScore, quickFindTerms } from "../../../../shared/quick-find";
 
 /** Hover text saying where a listed child came from (alpha.6). */
@@ -71,41 +66,6 @@ function originTitle(session: SessionSummary): string | undefined {
   }[label];
 }
 
-/** A <details> menu never closes itself when an item is clicked — close it here. */
-function closeMenu(e: { currentTarget: HTMLElement }) {
-  e.currentTarget.closest("details")?.removeAttribute("open");
-}
-
-/**
- * Position a `position: fixed` `.list-menu` from the summary it belongs to.
- * With top:auto the browser uses the menu's static spot, which for rows deep
- * in a scrolled list lands far below the row or off-screen. Anchor to the
- * clicked row and flip above when the bottom overflows the viewport. Then add
- * `.anchored` so CSS reveals it (kept opacity:0 until now, so the first paint
- * after `open` never shows the wrong spot). Shared by the session-row and
- * folder-group kebab menus (same `.list-menu`).
- */
-function anchorMenuToSummary(details: HTMLDetailsElement) {
-  const menu = details.querySelector<HTMLElement>(".list-menu");
-  const summary = details.querySelector<HTMLElement>("summary");
-  if (!menu || !summary) return;
-  const rect = summary.getBoundingClientRect();
-  menu.style.left = `${Math.max(8, rect.right - menu.offsetWidth)}px`;
-  const below = rect.bottom + 4;
-  menu.style.top =
-    below + menu.offsetHeight > window.innerHeight - 8
-      ? `${Math.max(8, rect.top - 4 - menu.offsetHeight)}px`
-      : `${below}px`;
-  menu.classList.add("anchored");
-}
-
-/** Clear JS positioning + reveal so the next open starts from a clean state. */
-function unanchorMenu(details: HTMLDetailsElement) {
-  details
-    .querySelector(".list-menu")
-    ?.classList.remove("anchored");
-}
-
 export function LeftNav({ hidden = false }: { hidden?: boolean }) {
   const app = useApp();
   const main = useMainView();
@@ -115,22 +75,13 @@ export function LeftNav({ hidden = false }: { hidden?: boolean }) {
   const railRef = useRef<HTMLElement>(null);
   useEffect(() => {
     const closeOpenMenus = (event: PointerEvent) => {
-      railRef.current?.querySelectorAll<HTMLDetailsElement>(
-        "details.list-more[open], details.help-menu[open]",
-      ).forEach((details) => {
+      railRef.current?.querySelectorAll<HTMLDetailsElement>("details.help-menu[open]").forEach((details) => {
         if (!details.contains(event.target as Node)) details.open = false;
-      });
-    };
-    const closeAllMenus = (event: Event) => {
-      railRef.current?.querySelectorAll<HTMLDetailsElement>("details.list-more[open]").forEach((details) => {
-        if (scrollAffectsAnchor(details, event.target)) details.open = false;
       });
     };
     const closeTopMenu = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      const open = railRef.current?.querySelectorAll<HTMLDetailsElement>(
-        "details.list-more[open], details.help-menu[open]",
-      );
+      const open = railRef.current?.querySelectorAll<HTMLDetailsElement>("details.help-menu[open]");
       const details = open?.[open.length - 1];
       if (!details) return;
       event.preventDefault();
@@ -138,11 +89,9 @@ export function LeftNav({ hidden = false }: { hidden?: boolean }) {
       details.querySelector<HTMLElement>("summary")?.focus();
     };
     document.addEventListener("pointerdown", closeOpenMenus);
-    document.addEventListener("scroll", closeAllMenus, { capture: true });
     document.addEventListener("keydown", closeTopMenu);
     return () => {
       document.removeEventListener("pointerdown", closeOpenMenus);
-      document.removeEventListener("scroll", closeAllMenus, { capture: true });
       document.removeEventListener("keydown", closeTopMenu);
     };
   }, []);
@@ -522,6 +471,7 @@ function UserNav({ onImport }: { onImport: () => void }) {
     return () => window.clearTimeout(timer);
   }, [canDimHistory, historyHovered]);
   const navRef = useRef<HTMLDivElement>(null);
+  const menu = useContextMenu();
   const deskPlaces = useDeskPlaces();
   // Ctrl+F with the list last touched opens and focuses this filter.
   useFindTarget(navRef, {
@@ -923,7 +873,7 @@ function UserNav({ onImport }: { onImport: () => void }) {
         // clear button and the scope select take the click focus, so the
         // input's own handler is not enough.
         if (!shell.searchOpen || event.key !== "Escape" || event.nativeEvent.isComposing) return;
-        if (navRef.current?.querySelector("details.list-more[open], details.help-menu[open]")) return;
+        if (menu.isOpen || navRef.current?.querySelector("details.help-menu[open]")) return;
         const target = event.target instanceof HTMLElement ? event.target : null;
         if (target?.closest("input, textarea, select") && !target.closest(".inline-search")) return;
         event.preventDefault();
@@ -934,70 +884,42 @@ function UserNav({ onImport }: { onImport: () => void }) {
       <div className="pad">
         <div className="new-row">
           <div className="split-new">
-            <details className="list-more ws-pick">
-              <summary
-                data-tip={conv.workspacePrimaryDir ?? t("Standalone conversations")}
-              >
-                <i className={`ph ${conv.workspacePrimaryDir ? "ph-stack" : "ph-note"}`} />
-                <span className="ws-label">
-                  {conv.workspacePrimaryDir
-                    ? folderLabel(conv.workspacePrimaryDir)
-                    : t("Standalone conversations")}
-                </span>
-                <i className="ph ph-caret-down caret" />
-              </summary>
-              <div className="list-menu">
-                <button
-                  onClick={(e) => {
-                    closeMenu(e);
-                    onImport();
-                  }}
-                >
-                  <i className="ph ph-download-simple" />
-                  {t("Import conversations…")}
-                </button>
-                <button
-                  onClick={(e) => {
-                    closeMenu(e);
-                    void addFolder();
-                  }}
-                >
-                  <i className="ph ph-folder-plus" />
-                  {t("Add project…")}
-                </button>
-                <div className="sep" />
-                <button
-                  onClick={(e) => {
-                    e.currentTarget.closest("details")?.removeAttribute("open");
-                    chooseProjectForNew(null);
-                  }}
-                >
-                  <i className="ph ph-note" />
-                  {t("Standalone conversations")}
-                  {!nextProject ? (
-                    <i className="ph ph-check check" />
-                  ) : null}
-                </button>
-                {workspaceDirs.map((dir) => (
-                  <button
-                    key={dir}
-                    data-tip={dir}
-                    onClick={(e) => {
-                      e.currentTarget
-                        .closest("details")
-                        ?.removeAttribute("open");
-                      chooseProjectForNew(dir);
-                    }}
-                  >
-                    <i className="ph ph-stack" />
-                    {folderLabel(dir)}
-                    {nextProject === dir ? (
-                      <i className="ph ph-check check" />
-                    ) : null}
-                  </button>
-                ))}
-              </div>
-            </details>
+            <button
+              type="button"
+              className="ws-pick-btn"
+              aria-haspopup="menu"
+              aria-expanded={menu.isOpen && menu.anchor instanceof HTMLElement && menu.anchor.classList.contains("ws-pick-btn")}
+              data-tip={conv.workspacePrimaryDir ?? t("Standalone conversations")}
+              onClick={(event) => {
+                const items: ContextMenuItem[] = [
+                  { label: t("Import conversations…"), icon: "ph-download-simple", onSelect: onImport },
+                  { label: t("Add project…"), icon: "ph-folder-plus", onSelect: () => void addFolder() },
+                  {
+                    label: t("Standalone conversations"),
+                    icon: "ph-note",
+                    separator: true,
+                    checked: !nextProject,
+                    onSelect: () => chooseProjectForNew(null),
+                  },
+                  ...workspaceDirs.map((dir) => ({
+                    label: folderLabel(dir),
+                    icon: "ph-stack",
+                    tip: dir,
+                    checked: nextProject === dir,
+                    onSelect: () => chooseProjectForNew(dir),
+                  })),
+                ];
+                menu.openFor(event.currentTarget, items, "left", Math.min(320, window.innerWidth - 24));
+              }}
+            >
+              <i className={`ph ${conv.workspacePrimaryDir ? "ph-stack" : "ph-note"}`} />
+              <span className="ws-label">
+                {conv.workspacePrimaryDir
+                  ? folderLabel(conv.workspacePrimaryDir)
+                  : t("Standalone conversations")}
+              </span>
+              <i className="ph ph-caret-down caret" />
+            </button>
             {/* One row for the pane's own tools (owner 2026-11-26): conversation
                 files joined search and new. */}
             <button
@@ -1114,9 +1036,10 @@ function UserNav({ onImport }: { onImport: () => void }) {
                   className={`history-section${dropTarget === "" ? " drop-target" : ""}${sectionTarget === "standalone" ? " section-reorder-target" : ""}`}
                   onDragOver={
                     (e) => {
-                          e.preventDefault();
-                          setDropTarget("");
-                        }
+                      if (!hasDraggedSession(e)) return;
+                      e.preventDefault();
+                      setDropTarget("");
+                    }
                   }
                   onDragLeave={
                     () =>
@@ -1222,47 +1145,33 @@ function UserNav({ onImport }: { onImport: () => void }) {
                 >
                   <i className="ph ph-folder-plus" aria-hidden="true" />
                 </button>
-                <details
-                  className="list-more list-sort"
-                  onToggle={(event) => {
-                    const details = event.currentTarget;
-                    if (details.open) anchorMenuToSummary(details);
-                    else unanchorMenu(details);
+                <button
+                  type="button"
+                  className="list-more-btn list-sort-btn"
+                  aria-label={t("Sort conversations")}
+                  aria-haspopup="menu"
+                  aria-expanded={menu.isOpen && menu.anchor instanceof HTMLElement && menu.anchor.classList.contains("list-sort-btn")}
+                  data-tip={t("Sort conversations")}
+                  onClick={(event) => {
+                    const items: ContextMenuItem[] = [
+                      { label: t("Folders"), heading: true, onSelect: () => {} },
+                      ...(["name", "modified"] as const).map((value) => ({
+                        label: t(value === "name" ? "Name" : "Modified"),
+                        checked: listSort.folders === value,
+                        onSelect: () => chooseSort({ ...listSort, folders: value }),
+                      })),
+                      { label: t("Conversations"), heading: true, separator: true, onSelect: () => {} },
+                      ...(["name", "modified"] as const).map((value) => ({
+                        label: t(value === "name" ? "Name" : "Modified"),
+                        checked: listSort.conversations === value,
+                        onSelect: () => chooseSort({ ...listSort, conversations: value }),
+                      })),
+                    ];
+                    menu.openFor(event.currentTarget, items, "right");
                   }}
                 >
-                  <summary data-tip={t("Sort conversations")}>
-                    <i className="ph ph-sort-ascending" />
-                  </summary>
-                  <div className="list-menu">
-                    <div className="list-menu-label">{t("Folders")}</div>
-                    {(["name", "modified"] as const).map((value) => (
-                      <button
-                        key={`folder-${value}`}
-                        onClick={(event) => {
-                          closeMenu(event);
-                          chooseSort({ ...listSort, folders: value });
-                        }}
-                      >
-                        {t(value === "name" ? "Name" : "Modified")}
-                        {listSort.folders === value ? <i className="ph ph-check check" /> : null}
-                      </button>
-                    ))}
-                    <div className="sep" />
-                    <div className="list-menu-label">{t("Conversations")}</div>
-                    {(["name", "modified"] as const).map((value) => (
-                      <button
-                        key={`conversation-${value}`}
-                        onClick={(event) => {
-                          closeMenu(event);
-                          chooseSort({ ...listSort, conversations: value });
-                        }}
-                      >
-                        {t(value === "name" ? "Name" : "Modified")}
-                        {listSort.conversations === value ? <i className="ph ph-check check" /> : null}
-                      </button>
-                    ))}
-                  </div>
-                </details>
+                  <i className="ph ph-sort-ascending" aria-hidden="true" />
+                </button>
               </div>
               {projectsCollapsed && visibleIds === null ? (
                 <span className="history-section-count">{projectGroups.reduce((count, group) => count + countConversations(group.roots), 0)}</span>
@@ -1304,9 +1213,10 @@ function UserNav({ onImport }: { onImport: () => void }) {
                 className={`history-section${dropTarget === group.dir ? " drop-target" : ""}`}
                 onDragOver={
                   (e) => {
-                        e.preventDefault();
-                        setDropTarget(group.dir);
-                      }
+                    if (!hasDraggedSession(e)) return;
+                    e.preventDefault();
+                    setDropTarget(group.dir);
+                  }
                 }
                 onDragLeave={
                   () =>
@@ -1326,73 +1236,34 @@ function UserNav({ onImport }: { onImport: () => void }) {
                     <span className="group-name">{group.label}</span>
                   </button>
                   <div className="reveal-layer -fade">
-                      <details
-                        className="list-more group-folder-more"
-                        onToggle={(event) => {
-                          const details = event.currentTarget;
-                          if (details.open) anchorMenuToSummary(details);
-                          else unanchorMenu(details);
-                        }}
-                      >
-                        <summary data-tip={t("Project actions")}>
-                          <i className="ph ph-dots-three" />
-                        </summary>
-                        <div className="list-menu">
-                          <button
-                            onClick={(event) => {
-                              closeMenu(event);
-                              void revealPath(group.dir);
-                            }}
-                          >
-                            <i className="ph ph-folder-open" />
-                            {t("Show in file manager")}
-                          </button>
-                          <button
-                            onClick={(event) => {
-                              closeMenu(event);
-                              void navigator.clipboard?.writeText(group.dir);
-                            }}
-                          >
-                            <i className="ph ph-copy" />
-                            {t("Copy folder path")}
-                          </button>
-                          <div className="sep" />
-                          {project ? (
-                            <button
-                              onClick={(event) => {
-                                closeMenu(event);
-                                void addProjectFolder(project);
-                              }}
-                            >
-                              <i className="ph ph-folder-plus" />
-                              {t("Add a folder to this project")}
-                            </button>
-                          ) : null}
-                          {project ? (
-                            <button
-                              onClick={(event) => {
-                                closeMenu(event);
-                                shell.openSettings("folders");
-                              }}
-                            >
-                              <i className="ph ph-folders" />
-                              {t("Manage folders in this project")}
-                            </button>
-                          ) : null}
-                          <button
-                            onClick={(event) => {
-                              closeMenu(event);
-                              removeFolder(
-                                group.dir,
-                                group.roots.map((root) => root.sessionId),
-                              );
-                            }}
-                          >
-                            <i className="ph ph-minus-circle" />
-                            {t("Remove this project from the list")}
-                          </button>
-                        </div>
-                      </details>
+                    <button
+                      type="button"
+                      className="list-more-btn group-folder-more-btn"
+                      aria-label={t("Project actions")}
+                      aria-haspopup="menu"
+                      aria-expanded={menu.isOpen && menu.anchor instanceof HTMLElement && menu.anchor.dataset.projectMenu === group.dir}
+                      data-project-menu={group.dir}
+                      data-tip={t("Project actions")}
+                      onClick={(event) => {
+                        const items: ContextMenuItem[] = [
+                          { label: t("Show in file manager"), icon: "ph-folder-open", onSelect: () => void revealPath(group.dir) },
+                          { label: t("Copy folder path"), icon: "ph-copy", onSelect: () => void copyText(group.dir) },
+                          ...(project ? [
+                            { label: t("Add a folder to this project"), icon: "ph-folder-plus", separator: true, onSelect: () => void addProjectFolder(project) },
+                            { label: t("Manage folders in this project"), icon: "ph-folders", onSelect: () => shell.openSettings("folders") },
+                          ] : []),
+                          {
+                            label: t("Remove this project from the list"),
+                            icon: "ph-minus-circle",
+                            separator: !project,
+                            onSelect: () => removeFolder(group.dir, group.roots.map((root) => root.sessionId)),
+                          },
+                        ];
+                        menu.openFor(event.currentTarget, items, "right");
+                      }}
+                    >
+                      <i className="ph ph-dots-three" aria-hidden="true" />
+                    </button>
                     <button
                       className="group-add"
                       data-tip={t("New conversation in {label}", { label: group.label })}
@@ -1462,6 +1333,7 @@ function UserNav({ onImport }: { onImport: () => void }) {
           </>
         )}
       </div>
+      {menu.element}
     </div>
   );
 }
@@ -1494,9 +1366,8 @@ const SessionNode = memo(function SessionNode({
   const app = useApp();
   const main = useMainView();
   const menu = useContextMenu();
-  const [renaming, setRenaming] = useState(false);
-  const [renameValue, setRenameValue] = useState("");
-  const [detailsOpen, setDetailsOpen] = useState(false);
+  const sessionActions = useSessionActions();
+  const [renaming, setRenaming] = useState<string | null>(null);
   const active = main.selectedCatalogSessionId === session.sessionId;
   const children = (childrenByParent.get(session.sessionId) ?? []).filter(
     (child) => visibleIds === null || visibleIds.has(child.sessionId),
@@ -1507,81 +1378,17 @@ const SessionNode = memo(function SessionNode({
   const editedLabel = state ? null : relativeTimeLabel(session.updatedAt);
   const title = sessionTitle(session, app.sessionDisplayNames, app.sessions);
   const folded = visibleIds === null && foldedFamilies.has(session.sessionId);
-  const familyCount = app.sessionIndex.livingFamilyCountOf(session);
-
-  const exportMarkdown = async () => {
-    try {
-      const detail = await fetchSessionDetail(session.sessionId);
-      downloadMarkdown(
-        markdownFileName(title),
-        sessionTranscriptToMarkdown(title, detail.transcript ?? []),
-      );
-    } catch (error) {
-      window.alert(error instanceof Error ? error.message : String(error));
-    }
-  };
-
-  const getSessionRoot = async () => {
-    const detail = await fetchSessionDetail(session.sessionId);
-    if (!detail.sessionRoot) throw new Error(t("Session folder is available in the desktop app."));
-    return detail.sessionRoot;
-  };
-  const rename = () => {
-    setRenameValue(app.sessionDisplayNames[session.sessionId]?.alias || title);
-    setRenaming(true);
-  };
-  const promote = () => {
-    void promoteToMainlineRequest(session.sessionId)
-      .then(() => app.refreshSessions())
-      .catch((error) => window.alert(error instanceof Error ? error.message : String(error)));
-  };
-  const copySessionFolder = () => {
-    void getSessionRoot()
-      .then(copyText)
-      .catch((error) => window.alert(error instanceof Error ? error.message : String(error)));
-  };
-  const openSessionFolder = () => {
-    void getSessionRoot()
-      .then(revealPath)
-      .catch((error) => window.alert(error instanceof Error ? error.message : String(error)));
-  };
-  const remove = () => app.requestConfirm({
-    message: t("Delete this conversation?"),
-    confirmLabel: t("Delete"),
-    onConfirm: () => main.deleteSession(session.sessionId),
-  });
-  const removeFamily = () => app.requestConfirm({
-    message: t("Delete all {count} conversations in this family?", {
-      count: String(familyCount),
-    }),
-    confirmLabel: t("Delete entire family"),
-    onConfirm: () => main.deleteSessionFamily(session.sessionId),
-  });
-  const pinned = app.pinnedSessions.includes(session.sessionId);
-  const contextItems = (): ContextMenuItem[] => [
-    ...agentStopActions(session.sessionId).items,
-    { label: t("Open on a new desk"), icon: "ph-squares-four", onSelect: () => onOpen(session.sessionId, true) },
-    { label: pinned ? t("Unpin") : t("Pin"), icon: pinned ? "ph-push-pin-slash" : "ph-push-pin", onSelect: () => app.togglePin(session.sessionId) },
-    ...(session.forkedFrom && session.forkedFrom.purpose !== "fork" && isListMember(session) ? [{
-      label: t("Hide from conversation list"), icon: "ph-list-minus", onSelect: () => void main.setRelatedSessionListed(session.sessionId, false),
-    }] : []),
-    ...(app.sessionIndex.canTakeMainline(session) ? [{
-      label: t("Make this the main conversation"), icon: "ph-crown-simple", onSelect: promote,
-    }] : []),
-    { label: t("Rename"), icon: "ph-pencil-simple", onSelect: rename },
-    { label: t("Duplicate"), icon: "ph-copy", onSelect: () => main.duplicateSession(session.sessionId) },
-    { label: t("Delete"), icon: "ph-trash", danger: true, onSelect: remove },
-    { label: t("Delete entire family"), icon: "ph-tree-structure", danger: true, onSelect: removeFamily },
-    { label: t("Export Markdown"), icon: "ph-download-simple", separator: true, onSelect: () => void exportMarkdown() },
-    { label: t("Copy Session ID"), icon: "ph-identification-card", onSelect: () => void copyText(session.sessionId) },
-    { label: t("Copy session folder path"), icon: "ph-copy", onSelect: copySessionFolder },
-    { label: t("Open session folder"), icon: "ph-folder-open", onSelect: openSessionFolder },
-  ];
+  const contextItems = () =>
+    sessionActions.buildMenu(session, {
+      surface: "list",
+      onOpen,
+      onRename: (_target, currentName) => setRenaming(currentName),
+    });
 
   return (
     <>
       <div className="session-row reveal-row">
-        {!renaming && children.length ? (
+        {renaming === null && children.length ? (
           <button
             type="button"
             className={`family-fold${folded ? " folded" : ""}`}
@@ -1592,33 +1399,22 @@ const SessionNode = memo(function SessionNode({
             <i className="ph ph-caret-down" aria-hidden="true" />
           </button>
         ) : null}
-        {renaming ? (
-          <form
-            className="session-rename-inline"
+        {renaming !== null ? (
+          <div
+            className="session-rename-wrap"
             style={indent ? { marginLeft: 10 + indent * 16 } : undefined}
-            onSubmit={(event) => {
-              event.preventDefault();
-              void main.renameSession(session.sessionId, renameValue).then((saved) =>
-                saved && setRenaming(false),
-              );
-            }}
           >
-            <input
-              autoFocus
-              aria-label={t("Conversation name")}
-              value={renameValue}
-              onChange={(event) => setRenameValue(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") setRenaming(false);
+            <NameForm
+              initial={renaming}
+              label={t("Conversation name")}
+              onSubmit={async (name) => {
+                const saved = await main.renameSession(session.sessionId, name);
+                if (saved) setRenaming(null);
+                return saved;
               }}
+              onCancel={() => setRenaming(null)}
             />
-            <button type="button" data-tip={t("Cancel")} onClick={() => setRenaming(false)}>
-              <i className="ph ph-x" />
-            </button>
-            <button type="submit" data-tip={t("Save")}>
-              <i className="ph ph-check" />
-            </button>
-          </form>
+          </div>
         ) : (
           <button
             className={`sess${active ? " active" : ""}`}
@@ -1626,13 +1422,7 @@ const SessionNode = memo(function SessionNode({
             data-find-attention="center"
             style={{ paddingLeft: 28 + indent * 16 }}
             onClick={(event) => onOpen(session.sessionId, event.metaKey || event.ctrlKey)}
-            onContextMenu={(event) => menu.open(event, contextItems())}
-            onKeyDown={(event) => {
-              if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
-              event.preventDefault();
-              const rect = event.currentTarget.getBoundingClientRect();
-              menu.openAt(rect.left + 18, rect.bottom, contextItems(), event.currentTarget);
-            }}
+            {...menu.bind(contextItems)}
             data-tip={title}
             {...draggableSession(draggable ? session.sessionId : undefined, title)}
           >
@@ -1660,40 +1450,23 @@ const SessionNode = memo(function SessionNode({
             to everything the old default state yielded to — the run badge
             replaces it (rendered only when state is null), and hover/focus
             fades it out for the reveal layer. */}
-        {!renaming && editedLabel ? (
+        {renaming === null && editedLabel ? (
           <span className="s-time">{editedLabel}</span>
         ) : null}
-        {!renaming ? (
-        <details
-          className="list-more session-more reveal-layer -fade"
-          onToggle={(event) => {
-            const details = event.currentTarget;
-            setDetailsOpen(details.open);
-            if (!details.open) {
-              unanchorMenu(details);
-              return;
-            }
-            anchorMenuToSummary(details);
-          }}
-        >
-          <summary data-tip={t("Conversation actions")}>
-            <i className="ph ph-dots-three" />
-          </summary>
-          {detailsOpen ? (
-            <div className="list-menu">
-              {/* The same items as the right-click menu: one list, two ways in. */}
-              {contextItems().map((item, index, items) => (
-                <Fragment key={item.label}>
-                  {item.separator || items[index - 1]?.separatorAfter ? <div className="sep" /> : null}
-                  <button onClick={(event) => { closeMenu(event); item.onSelect(); }}>
-                    {item.icon ? <i className={`ph ${item.icon}`} /> : null}
-                    {item.label}
-                  </button>
-                </Fragment>
-              ))}
-            </div>
-          ) : null}
-        </details>
+        {renaming === null ? (
+          <div className="reveal-layer -fade">
+            <button
+              type="button"
+              className="list-more-btn session-more-btn"
+              aria-label={t("Conversation actions")}
+              aria-haspopup="menu"
+              aria-expanded={menu.isOpen}
+              data-tip={t("Conversation actions")}
+              onClick={(event) => menu.openFor(event.currentTarget, contextItems(), "right")}
+            >
+              <i className="ph ph-dots-three" aria-hidden="true" />
+            </button>
+          </div>
         ) : null}
       </div>
       {menu.element}

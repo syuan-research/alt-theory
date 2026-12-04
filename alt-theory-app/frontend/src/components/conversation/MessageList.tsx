@@ -23,18 +23,16 @@ import { shouldToggleCollapseOnClick } from "@/lib/collapseAnywhere";
 import { replyStopLine, retryDroppedLine } from "@/lib/replyStop";
 import { toolOutcome, type ToolOutcome } from "@/lib/toolOutcome";
 import { relatedDisplayMarker } from "@/lib/sessionList";
-import { isListMember } from "@/lib/listMember";
-import { locateInList, useListHover } from "@/lib/listLocate";
+import { useListHover } from "@/lib/listLocate";
 import { draggableSession } from "@/lib/sessionDrag";
 import { isVisibleSessionWarning } from "@/lib/manifest";
 import { copyText } from "@/lib/clipboard";
-import { useMainView } from "@/context/MainView";
 import { t } from "@/i18n";
 import { autosizeTextarea } from "@/lib/autosizeTextarea";
 import { useStickToBottom } from "@/hooks/useStickToBottom";
 import { useEarlierRows } from "@/hooks/useEarlierRows";
-import { useContextMenu, type ContextMenuItem } from "@/components/shell/ContextMenu";
-import { agentStopActions } from "@/components/shell/agentStopActions";
+import { useContextMenu } from "@/components/shell/ContextMenu";
+import { useSessionActions } from "@/components/shell/sessionActions";
 import { fileMenuItems } from "@/lib/fileMenu";
 import { useFindTarget } from "@/lib/find";
 import { useMarks } from "@/components/conversation/useMarks";
@@ -478,20 +476,8 @@ function absoluteOrWorkspacePath(path: string, workspace: string | null): string
   return `${workspace.replace(/[\\/]+$/, "")}${separator}${path.replace(/[\\/]/g, separator)}`;
 }
 
-function fileContextItems(path: string, shell: ReturnType<typeof useShell>): ContextMenuItem[] {
-  return fileMenuItems(path, () => shell.revealWorkspacePath(path));
-}
-
 function fileRowMenu(path: string, shell: ReturnType<typeof useShell>, menu: ReturnType<typeof useContextMenu>) {
-  return {
-    onContextMenu: (event) => menu.open(event, fileContextItems(path, shell)),
-    onKeyDown: (event) => {
-      if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
-      event.preventDefault();
-      const rect = event.currentTarget.getBoundingClientRect();
-      menu.openAt(rect.left + 18, rect.bottom, fileContextItems(path, shell), event.currentTarget);
-    },
-  } satisfies Pick<React.HTMLAttributes<HTMLElement>, "onContextMenu" | "onKeyDown">;
+  return menu.bind(() => fileMenuItems(path, () => shell.revealWorkspacePath(path)));
 }
 
 function countLines(text: string): number {
@@ -526,24 +512,12 @@ function RunElapsed({ since }: { since: number }) {
 function AgentReferenceLink({ agent }: { agent: AgentReference }) {
   const shell = useShell();
   const app = useApp();
-  const main = useMainView();
   const menu = useContextMenu();
+  const sessionActions = useSessionActions();
   const [unavailable, setUnavailable] = useState(false);
   // Hovering shows where the agent is in the conversation list; leaving puts the list back.
   const listHover = useListHover();
   const listed = agent.sessionId ? app.sessionIndex.byId.get(agent.sessionId) : undefined;
-  const items = (): ContextMenuItem[] => {
-    if (!agent.sessionId) return [];
-    return [
-      ...agentStopActions(agent.sessionId).items,
-      ...(listed && !isListMember(listed) ? [{
-        label: t("Show in conversation list"), icon: "ph-list-plus",
-        onSelect: () => void main.setRelatedSessionListed(agent.sessionId!, true),
-      }] : []),
-      { label: t("Find in list"), icon: "ph-magnifying-glass", onSelect: () => { shell.openApp(); locateInList(agent.sessionId!); } },
-      { label: t("Copy ID"), icon: "ph-identification-card", onSelect: () => void copyText(agent.sessionId!) },
-    ];
-  };
   const familyId = listed ? app.sessionIndex.familyKeyOf(listed) : undefined;
   const open = async () => {
     setUnavailable(false);
@@ -564,14 +538,10 @@ function AgentReferenceLink({ agent }: { agent: AgentReference }) {
       event.stopPropagation();
       void open();
     }}
-      onContextMenu={(event) => { if (agent.sessionId) menu.open(event, items()); }}
-      onKeyDown={(event) => {
-        if (!agent.sessionId || (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10"))) return;
-        event.preventDefault();
-        event.stopPropagation();
-        const rect = event.currentTarget.getBoundingClientRect();
-        menu.openAt(rect.left, rect.bottom, items(), event.currentTarget);
-      }}
+      {...menu.bind(
+        () => (agent.sessionId ? sessionActions.buildMenu(listed ?? agent.sessionId, { surface: "reference" }) : []),
+        { stopPropagation: true, enabled: Boolean(agent.sessionId) },
+      )}
       {...draggableSession(agent.sessionId, agentDisplay(app, agent).alias)}
       {...listHover(agent.sessionId, familyId)}
     >{agent.label}</button>
@@ -1016,7 +986,7 @@ function UserBubble({
         <button
           data-tip={t("Copy")}
           aria-label={t("Copy message")}
-          onClick={() => void navigator.clipboard?.writeText(trimmed)}
+          onClick={() => void copyText(trimmed)}
         >
           <i className="ph ph-copy" aria-hidden="true" />
         </button>
@@ -1088,7 +1058,7 @@ export function AssistantBubble({
           <button
             data-tip={t("Copy")}
             aria-label={t("Copy message")}
-            onClick={() => void navigator.clipboard?.writeText(trimmed)}
+            onClick={() => void copyText(trimmed)}
           >
             <i className="ph ph-copy" aria-hidden="true" />
           </button>

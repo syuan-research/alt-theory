@@ -6,9 +6,9 @@ import { useShell } from "@/context/ShellContext";
 import { useDraftProjectDir } from "@/lib/draft";
 import { folderLabel, sessionTitle } from "@/lib/sessionList";
 import { useContextMenu, type ContextMenuItem } from "@/components/shell/ContextMenu";
-import { targetTitle } from "@/lib/viewTarget";
+import { openFileName } from "@/lib/fileMenu";
 import { Grab } from "@/components/ui/Grab";
-import { draggableSession, draggedSession, SESSION_MIME } from "@/lib/sessionDrag";
+import { draggableSession, draggedSession, hasDraggedSession } from "@/lib/sessionDrag";
 import { useListHover } from "@/lib/listLocate";
 
 /**
@@ -59,7 +59,7 @@ export function useDeskRows() {
       const dir = desk.sessionId ? summary?.workspacePrimaryDir : draftProject;
       const conversationTitle = summary ? sessionTitle(summary, app.sessionDisplayNames, app.sessions) : undefined;
       // A file sent to the center names the desk while it is there (owner 2026-11-27).
-      const file = desk.file ? (desk.file.file ? targetTitle(desk.file.file) ?? desk.file.file.path : desk.file.change?.title ?? "").split(/[\\/]/).at(-1) : null;
+      const file = desk.file ? openFileName(desk.file) : null;
       return {
         id: desk.id,
         sessionId: desk.sessionId,
@@ -94,7 +94,7 @@ export function useDeskDrop() {
   const { addConversationDesk } = useMainView();
   return {
     onDragOver(event: DragEvent<HTMLElement>) {
-      if (!event.dataTransfer.types.includes(SESSION_MIME)) return;
+      if (!hasDraggedSession(event)) return;
       event.preventDefault();
       event.dataTransfer.dropEffect = "copy";
     },

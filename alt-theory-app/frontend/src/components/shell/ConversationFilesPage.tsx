@@ -12,9 +12,9 @@ import { useMainView } from "@/context/MainView";
 import { useShell } from "@/context/ShellContext";
 import { FolderHead, ListTools } from "@/components/inspector/FolderList";
 import { useContextMenu, type ContextMenuItem } from "@/components/shell/ContextMenu";
-import { copyText } from "@/lib/clipboard";
 import { fmtTime, relativeTimeLabel } from "@/lib/format";
-import { openPath, revealPath } from "@/lib/native";
+import { openPath } from "@/lib/native";
+import { draggableWorkspacePath, fileMenuItems } from "@/lib/fileMenu";
 import { useFindTarget } from "@/lib/find";
 import { fileQueryScore, parseFileQuery } from "../../../../shared/quick-find";
 
@@ -68,20 +68,15 @@ export function ConversationFilesPage() {
       window.open(conversationFileUrl(group.sessionId, file.path), "_blank", "noopener");
     }
   };
-  const itemsFor = (group: ConversationFilesGroup, file: ConversationFile): ContextMenuItem[] => [
-    { label: t("Copy path"), icon: "ph-copy", onSelect: () => void copyText(fullPath(group, file)) },
-    // The file tree lists documents of a conversation that is open-able.
-    ...(group.state === "live" && file.kind === "doc"
-      ? [{
-          label: t("Show in file tree"),
-          icon: "ph-tree-structure",
-          onSelect: () => {
-            if (main.openCatalogSession(group.sessionId)) shell.revealWorkspacePath(fullPath(group, file));
-          },
-        }]
-      : []),
-    { label: t("Show in file manager"), icon: "ph-folder-open", onSelect: () => void revealPath(fullPath(group, file)) },
-  ];
+  const itemsFor = (group: ConversationFilesGroup, file: ConversationFile): ContextMenuItem[] => {
+    const path = fullPath(group, file);
+    const showInTree = group.state === "live" && file.kind === "doc"
+      ? () => {
+          if (main.openCatalogSession(group.sessionId)) shell.revealWorkspacePath(path);
+        }
+      : undefined;
+    return fileMenuItems(path, showInTree);
+  };
   const deleteGroup = (group: ConversationFilesGroup) => {
     app.requestConfirm({
       message: t("Delete these files?"),
@@ -101,7 +96,8 @@ export function ConversationFilesPage() {
       key={`${group.sessionId}:${file.path}`}
       className="file-item"
       onClick={() => void open(group, file)}
-      onContextMenu={(event) => menu.open(event, itemsFor(group, file))}
+      {...draggableWorkspacePath(fullPath(group, file))}
+      {...menu.bind(() => itemsFor(group, file))}
     >
       <i className={`ph ${file.kind === "image" ? "ph-file-image" : file.kind === "video" ? "ph-file-video" : "ph-file-text"}`} />
       <span className="s-title">{shownName(file)}</span>
@@ -122,7 +118,8 @@ export function ConversationFilesPage() {
         className="thumb"
         data-tip={shownName(file)}
         onClick={() => void open(group, file)}
-        onContextMenu={(event) => menu.open(event, itemsFor(group, file))}
+        {...draggableWorkspacePath(fullPath(group, file))}
+        {...menu.bind(() => itemsFor(group, file))}
       >
         {file.kind === "video" ? (
           <video src={src} preload="metadata" muted />

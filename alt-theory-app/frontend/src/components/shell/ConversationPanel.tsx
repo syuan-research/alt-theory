@@ -12,7 +12,8 @@ import { useMainView } from "@/context/MainView";
 import { sessionTitle } from "@/lib/sessionList";
 import { shortId } from "@/lib/format";
 import { CONTEXT_DIM_DELAY_MS } from "@/lib/pane-layout";
-import { targetTitle, type OpenFile } from "@/lib/viewTarget";
+import { openFileName } from "@/lib/fileMenu";
+import type { OpenFile } from "@/lib/viewTarget";
 import { useEffect, useState } from "react";
 
 export function ConversationPanel() {
@@ -81,7 +82,7 @@ function CenterBack() {
 /** A file sent to the center: it covers the conversation until Back. */
 function CenterFile({ file }: { file: OpenFile }) {
   const shell = useShell();
-  const name = (file.file ? targetTitle(file.file) ?? file.file.path : file.change?.title ?? "").split(/[\\/]/).at(-1);
+  const name = openFileName(file);
   return (
     <div className="center-file">
       <div className="center-head">

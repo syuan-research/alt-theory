@@ -6,7 +6,7 @@ import { useShell } from "@/context/ShellContext";
 import { useApp } from "@/context/AppProvider";
 import { FolderHead, ListTools, MenuButton } from "@/components/inspector/FolderList";
 import { useContextMenu, type ContextMenuItem } from "@/components/shell/ContextMenu";
-import { fileMenuItems } from "@/lib/fileMenu";
+import { draggableWorkspacePath, fileMenuItems } from "@/lib/fileMenu";
 import { fmtTime } from "@/lib/format";
 import { sessionTitle } from "@/lib/sessionList";
 import { agentMatches, changeAuthors, changeSections, passesAgentFilter, type AgentFilter, type ChangeSort } from "@/lib/changeList";
@@ -240,13 +240,8 @@ export function ChangesPanel() {
                   <button
                     key={file.resolvedPath}
                     className="file-item"
-                    onContextMenu={(event) => menu.open(event, fileItems(file))}
-                    onKeyDown={(event) => {
-                      if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
-                      event.preventDefault();
-                      const rect = event.currentTarget.getBoundingClientRect();
-                      menu.openAt(rect.left + 18, rect.bottom, fileItems(file), event.currentTarget);
-                    }}
+                    {...draggableWorkspacePath(file.resolvedPath)}
+                    {...menu.bind(() => fileItems(file))}
                     onClick={() => {
                       if (!sessionId) return;
                       shell.openTarget({ kind: "change", sessionId, path: file.resolvedPath, title: file.displayPath });

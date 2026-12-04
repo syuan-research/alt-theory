@@ -6,7 +6,8 @@ import { useContextMenu, type ContextMenuItem } from "@/components/shell/Context
 import { contentLink, resolveFileLink } from "@/lib/contentLinks";
 import type { FileRef } from "@/lib/fileContent";
 import { copyText } from "@/lib/clipboard";
-import { desktopFiles, openExternal, openPath, revealPath } from "@/lib/native";
+import { fileMenuItems } from "@/lib/fileMenu";
+import { desktopFiles, openExternal, openPath } from "@/lib/native";
 import { t } from "@/i18n";
 
 export function useContentLinks(sessionId: string | null, base?: FileRef, baseFolderPath?: string | null, draftPrimaryDir?: string | null) {
@@ -93,14 +94,22 @@ export function useContentLinks(sessionId: string | null, base?: FileRef, baseFo
     const anchor = event.target as Node;
     void resolve(href).then(({ link, ref }) => {
       if (!link || link.kind === "anchor" || !anchor.isConnected) return;
+      if (link.kind === "file") {
+        const items = fileMenuItems(
+          link.address,
+          ref ? () => shell.revealWorkspacePath(link.address) : undefined,
+          {
+            extraTop: [{ label: t("Copy link"), icon: "ph-link", onSelect: () => void copyText(href) }],
+            openWithDefault: () => void open(href, true).catch(report),
+          },
+        );
+        menu.openAt(clientX, clientY, items, anchor);
+        return;
+      }
       const items: ContextMenuItem[] = [
         { label: t("Copy link"), icon: "ph-link", onSelect: () => void copyText(href) },
         ...(link.kind === "conversation" ? [] : [{ label: t("Open with default app"), icon: "ph-arrow-square-out", onSelect: () => void open(href, true).catch(report) }]),
       ];
-      if (link.kind === "file") {
-        if (ref) items.push({ label: t("Show in file tree"), icon: "ph-tree-structure", onSelect: () => shell.revealWorkspacePath(link.address) });
-        items.push({ label: t("Show in file manager"), icon: "ph-folder-open", onSelect: () => void revealPath(link.address) });
-      }
       menu.openAt(clientX, clientY, items, anchor);
     }).catch(report);
   };
