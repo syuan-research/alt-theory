@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { RunMark } from "@/components/ui/RunMark";
 import { useConversationContext } from "@/context/ConversationContext";
+import { useDraft } from "@/lib/draft";
 import { t } from "@/i18n";
 import { GENERAL_TIPS, productTipText } from "@/config/productTips";
 import { noticeText, noticeWarns } from "@/lib/runState";
@@ -80,7 +81,8 @@ export function RunStatusSlot({ tips = false }: { tips?: boolean }) {
  * line carries the notices).
  */
 export function NoticeLine() {
-  const { notice, draftSaveFailed, lastFailure, isRunning, stoppedByUser } = useConversationContext();
+  const { notice, draftKey, lastFailure, isRunning, stoppedByUser } = useConversationContext();
+  const { saveFailed: draftSaveFailed } = useDraft(draftKey);
   const stopHint = stoppedByUser && !isRunning ? t("Editing after Stop won't branch. Use /branch if needed.") : "";
   const unsaved = draftSaveFailed ? (
     <span className="run-tip">
@@ -120,7 +122,11 @@ export function NoticeLine() {
 
 /** Whether any of the rows above has something to show. `continueInSend`: the
  *  caller offers Continue on its send button, so that alone needs no row. */
-export function hasRunNotes(conversation: ReturnType<typeof useConversationContext>, continueInSend = false): boolean {
+export function hasRunNotes(
+  conversation: ReturnType<typeof useConversationContext>,
+  continueInSend = false,
+  draftSaveFailed = false,
+): boolean {
   const { phase } = conversation.runState;
   return Boolean(
     conversation.isRunning ||
@@ -128,7 +134,7 @@ export function hasRunNotes(conversation: ReturnType<typeof useConversationConte
       phase === "error" ||
       conversation.notice ||
       conversation.lastFailure ||
-      conversation.draftSaveFailed ||
+      draftSaveFailed ||
       (conversation.stoppedByUser && !conversation.isRunning) ||
       (!continueInSend && conversation.recovery?.canContinue),
   );

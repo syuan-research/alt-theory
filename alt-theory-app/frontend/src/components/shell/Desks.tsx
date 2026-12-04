@@ -3,7 +3,7 @@ import { t } from "@/i18n";
 import { useApp } from "@/context/AppProvider";
 import { useMainView } from "@/context/MainView";
 import { useShell } from "@/context/ShellContext";
-import { NEW_DRAFT, useDraft } from "@/lib/draft";
+import { useDraftProjectDir } from "@/lib/draft";
 import { folderLabel, sessionTitle } from "@/lib/sessionList";
 import { useContextMenu, type ContextMenuItem } from "@/components/shell/ContextMenu";
 import { targetTitle } from "@/lib/viewTarget";
@@ -50,11 +50,10 @@ function togglePlace(place: Place) {
 export function useDeskRows() {
   const app = useApp();
   const main = useMainView();
-  const { draft } = useDraft(NEW_DRAFT);
-  const draftProject = draft.settings?.workspacePrimaryDir;
+  const draftProject = useDraftProjectDir();
   return useMemo(() => {
-    const byId = new Map(app.sessions.map((session) => [session.sessionId, session]));
-    const projectByDir = new Map(app.projects.map((project) => [project.primaryDir, project]));
+    const byId = app.sessionIndex.byId;
+    const projectByDir = app.projectsByDir;
     return main.workspaces.map((desk) => {
       const summary = desk.sessionId ? byId.get(desk.sessionId) : undefined;
       const dir = desk.sessionId ? summary?.workspacePrimaryDir : draftProject;
@@ -64,7 +63,7 @@ export function useDeskRows() {
       return {
         id: desk.id,
         sessionId: desk.sessionId,
-        familyId: summary?.lineagePath?.[0],
+        familyId: summary ? app.sessionIndex.familyKeyOf(summary) : undefined,
         active: desk.active,
         file: Boolean(file),
         title: file || conversationTitle || t("New conversation"),
@@ -72,7 +71,7 @@ export function useDeskRows() {
         place: dir ? projectByDir.get(dir)?.name ?? folderLabel(dir) : t("Standalone"),
       };
     });
-  }, [app.sessions, app.projects, app.sessionDisplayNames, main.workspaces, draftProject]);
+  }, [app.sessions, app.sessionIndex, app.projectsByDir, app.sessionDisplayNames, main.workspaces, draftProject]);
 }
 
 /** Right-click on desks anywhere: where they show, and (in the left list) fold. */

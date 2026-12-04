@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { Fragment, memo, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { SlideMark } from "@/components/ui/SlideMark";
 import { Grab } from "@/components/ui/Grab";
 import type { SessionSummary } from "@/api/types";
@@ -10,11 +10,8 @@ import { t } from "@/i18n";
 import { relativeTimeLabel } from "@/lib/format";
 import {
   buildWorkspaceTree,
-  canTakeMainline,
   contentRailMatchIds,
-  familyMembersOf,
   folderLabel,
-  isFamilyHead,
   isListMember,
   listedOriginLabel,
   nearestAncestor,
@@ -721,7 +718,7 @@ function UserNav({ onImport }: { onImport: () => void }) {
   const unlistedHits = contentIds
     ? app.sessions.filter((session) => contentIds.has(session.sessionId) && !isListMember(session) && !session.deletedAt)
     : [];
-  const sessionsById = new Map(app.sessions.map((session) => [session.sessionId, session]));
+  const sessionsById = app.sessionIndex.byId;
 
   const chooseSort = (next: SessionListSort) => {
     setListSort(next);
@@ -865,7 +862,7 @@ function UserNav({ onImport }: { onImport: () => void }) {
     const sessionId = draggedSession(event);
     if (!sessionId) return;
     const target = dir || null;
-    const dragged = app.sessions.find((s) => s.sessionId === sessionId);
+    const dragged = app.sessionIndex.byId.get(sessionId);
     const sourceDir = dragged?.workspacePrimaryDir || "";
     if ((target ?? "") === sourceDir) return; // dropped back on its own folder
     const label = target ? folderLabel(target) : t("Standalone conversations");
@@ -1471,7 +1468,7 @@ function UserNav({ onImport }: { onImport: () => void }) {
 
 const NO_CHILDREN = new Map<string, SessionSummary[]>();
 
-function SessionNode({
+const SessionNode = memo(function SessionNode({
   session,
   childrenByParent,
   indent,
@@ -1499,6 +1496,7 @@ function SessionNode({
   const menu = useContextMenu();
   const [renaming, setRenaming] = useState(false);
   const [renameValue, setRenameValue] = useState("");
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const active = main.selectedCatalogSessionId === session.sessionId;
   const children = (childrenByParent.get(session.sessionId) ?? []).filter(
     (child) => visibleIds === null || visibleIds.has(child.sessionId),
@@ -1509,9 +1507,7 @@ function SessionNode({
   const editedLabel = state ? null : relativeTimeLabel(session.updatedAt);
   const title = sessionTitle(session, app.sessionDisplayNames, app.sessions);
   const folded = visibleIds === null && foldedFamilies.has(session.sessionId);
-  const familyCount = familyMembersOf(session, app.sessions).filter(
-    (member) => !member.deletedAt,
-  ).length;
+  const familyCount = app.sessionIndex.livingFamilyCountOf(session);
 
   const exportMarkdown = async () => {
     try {
@@ -1569,7 +1565,7 @@ function SessionNode({
     ...(session.forkedFrom && session.forkedFrom.purpose !== "fork" && isListMember(session) ? [{
       label: t("Hide from conversation list"), icon: "ph-list-minus", onSelect: () => void main.setRelatedSessionListed(session.sessionId, false),
     }] : []),
-    ...(canTakeMainline(session, app.sessions) ? [{
+    ...(app.sessionIndex.canTakeMainline(session) ? [{
       label: t("Make this the main conversation"), icon: "ph-crown-simple", onSelect: promote,
     }] : []),
     { label: t("Rename"), icon: "ph-pencil-simple", onSelect: rename },
@@ -1641,7 +1637,7 @@ function SessionNode({
             {...draggableSession(draggable ? session.sessionId : undefined, title)}
           >
             {session.forkedFrom ? (
-              !isFamilyHead(session, app.sessions) ? (
+              !app.sessionIndex.isFamilyHead(session) ? (
               <i
                 className={`ph ${purposeIcon(session)} s-fork`}
                 aria-hidden
@@ -1672,6 +1668,7 @@ function SessionNode({
           className="list-more session-more reveal-layer -fade"
           onToggle={(event) => {
             const details = event.currentTarget;
+            setDetailsOpen(details.open);
             if (!details.open) {
               unanchorMenu(details);
               return;
@@ -1682,18 +1679,20 @@ function SessionNode({
           <summary data-tip={t("Conversation actions")}>
             <i className="ph ph-dots-three" />
           </summary>
-          <div className="list-menu">
-            {/* The same items as the right-click menu: one list, two ways in. */}
-            {contextItems().map((item, index, items) => (
-              <Fragment key={item.label}>
-                {item.separator || items[index - 1]?.separatorAfter ? <div className="sep" /> : null}
-                <button onClick={(event) => { closeMenu(event); item.onSelect(); }}>
-                  {item.icon ? <i className={`ph ${item.icon}`} /> : null}
-                  {item.label}
-                </button>
-              </Fragment>
-            ))}
-          </div>
+          {detailsOpen ? (
+            <div className="list-menu">
+              {/* The same items as the right-click menu: one list, two ways in. */}
+              {contextItems().map((item, index, items) => (
+                <Fragment key={item.label}>
+                  {item.separator || items[index - 1]?.separatorAfter ? <div className="sep" /> : null}
+                  <button onClick={(event) => { closeMenu(event); item.onSelect(); }}>
+                    {item.icon ? <i className={`ph ${item.icon}`} /> : null}
+                    {item.label}
+                  </button>
+                </Fragment>
+              ))}
+            </div>
+          ) : null}
         </details>
         ) : null}
       </div>
@@ -1714,4 +1713,4 @@ function SessionNode({
       ))}
     </>
   );
-}
+});

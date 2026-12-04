@@ -8,8 +8,6 @@ import { t } from "@/i18n";
 import { targetKey, targetTitle } from "@/lib/viewTarget";
 import {
   RELATED_KINDS,
-  canTakeMainline,
-  familyMembersOf,
   filterRelatedRows,
   folderLabel,
   isListMember,
@@ -331,7 +329,7 @@ function RelatedConversations({ list }: { list: ReturnType<typeof useRelatedList
   const countOf = (kind: RelatedKind) => rows.filter((row) => row.kind === kind).length;
   const presentKinds = RELATED_KINDS.filter((kind) => countOf(kind) > 0);
   const chain = visible.filter((row) => row.kind === null);
-  const ownFolder = app.sessions.find((s) => s.sessionId === conv.sessionId)?.workspacePrimaryDir ?? null;
+  const ownFolder = (conv.sessionId ? app.sessionIndex.byId.get(conv.sessionId)?.workspacePrimaryDir : null) ?? null;
 
   const toggleKind = (kind: RelatedKind) =>
     setKinds((prev) => {
@@ -376,9 +374,7 @@ function RelatedConversations({ list }: { list: ReturnType<typeof useRelatedList
       window.alert(error instanceof Error ? error.message : String(error)));
     const openFolder = () => void sessionRoot().then(revealPath).catch((error) =>
       window.alert(error instanceof Error ? error.message : String(error)));
-    const familyCount = familyMembersOf(child, app.sessions).filter(
-      (member) => !member.deletedAt,
-    ).length;
+    const familyCount = app.sessionIndex.livingFamilyCountOf(child);
     const remove = () => app.requestConfirm({
       message: t("Delete this conversation?"),
       confirmLabel: t("Delete"),
@@ -404,7 +400,7 @@ function RelatedConversations({ list }: { list: ReturnType<typeof useRelatedList
       }] : child.forkedFrom && child.forkedFrom.purpose !== "fork" ? [{
         label: t("Hide from conversation list"), icon: "ph-list-minus", onSelect: () => void main.setRelatedSessionListed(child.sessionId, false),
       }] : []),
-      ...(canTakeMainline(child, app.sessions) ? [{
+      ...(app.sessionIndex.canTakeMainline(child) ? [{
         label: t("Make this the main conversation"), icon: "ph-crown-simple", onSelect: () => void promoteToMainline(child.sessionId)
           .then(() => app.refreshSessions())
           .catch((error) => window.alert(error instanceof Error ? error.message : String(error))),
@@ -423,7 +419,7 @@ function RelatedConversations({ list }: { list: ReturnType<typeof useRelatedList
     ];
   };
 
-  const activeChild = activeChildId ? app.sessions.find((item) => item.sessionId === activeChildId) : undefined;
+  const activeChild = activeChildId ? app.sessionIndex.byId.get(activeChildId) : undefined;
   // Adding a subagent to the list lives in its menu now; say so the first
   // time one that is not in the list is on show (owner 2026-11-27).
   useEffect(() => {

@@ -24,7 +24,6 @@ import { useConversation, type Conversation } from "@/hooks/useConversation";
 import { t } from "@/i18n";
 import { notifyBackground } from "@/lib/notify";
 import { discardDraft, NEW_DRAFT, updateDraft } from "@/lib/draft";
-import { familyKeyOf } from "@/lib/sessionList";
 import { activeDesk, chooseSlot, opensNewDeskForDraft, type Place } from "@/lib/workspaces";
 import type { OpenFile } from "@/lib/viewTarget";
 
@@ -129,7 +128,7 @@ export function MainViewProvider({ children }: { children: ReactNode }) {
       case "session_updated": {
         // The list shows tag and role (its run state is pushed): refresh
         // when they moved.
-        const row = app.sessions.find((item) => item.sessionId === message.payload.sessionId);
+        const row = app.sessionIndex.byId.get(message.payload.sessionId);
         if (
           row &&
           (row.rolePresetSlug !== message.payload.rolePresetSlug ||
@@ -204,15 +203,14 @@ export function MainViewProvider({ children }: { children: ReactNode }) {
   }, [liveSessionId, dispatchDesk]);
 
   const placeOf = useCallback((id: string): Place | null => {
-    const byId = new Map(app.sessions.map((item) => [item.sessionId, item]));
-    const summary = byId.get(id);
-    return summary ? { project: summary.workspacePrimaryDir ?? "", family: familyKeyOf(summary, byId) } : null;
-  }, [app.sessions]);
+    const summary = app.sessionIndex.byId.get(id);
+    return summary ? { project: summary.workspacePrimaryDir ?? "", family: app.sessionIndex.familyKeyOf(summary) } : null;
+  }, [app.sessionIndex]);
 
   const openCatalogSession = useCallback(
     (target: string, options?: { newWorkspace?: boolean; row?: string }): boolean => {
       if (!target) return false;
-      const summary = app.sessions.find((item) => item.sessionId === target);
+      const summary = app.sessionIndex.byId.get(target);
       // A conversation still in its first turn has no file yet but is live
       // on the server, so it opens; an idle one without a file does not.
       if (summary && !summary.hasSessionFile && (summary.runStatus ?? "idle") === "idle") {
@@ -238,7 +236,7 @@ export function MainViewProvider({ children }: { children: ReactNode }) {
       dispatchDesk({ type: "openSession", target, choice, row: options?.row });
       return true;
     },
-    [app.sessions, app.autoWorkspace, conv, sessionId, liveSessionId, deskState.desks, deskState.activeId, placeOf, dispatchDesk, shell.layout.showCenter],
+    [app.sessionIndex, app.autoWorkspace, conv, sessionId, liveSessionId, deskState.desks, deskState.activeId, placeOf, dispatchDesk, shell.layout.showCenter],
   );
 
   const addConversationDesk = useCallback((target: string) => {
@@ -369,12 +367,13 @@ export function MainViewProvider({ children }: { children: ReactNode }) {
 
   const clearChildSeed = useCallback(() => setChildSeed(null), []);
 
+  const { refreshSessions, setSessionDisplayName } = app;
   const setRelatedSessionListed = useCallback(
     async (target: string, listed: boolean) => {
       await setRelatedSessionListedRequest(target, listed);
-      await app.refreshSessions();
+      await refreshSessions();
     },
-    [app],
+    [refreshSessions],
   );
 
   const renameSession = useCallback(
@@ -382,7 +381,7 @@ export function MainViewProvider({ children }: { children: ReactNode }) {
       const alias = normalizeSessionAlias(name);
       try {
         await saveSessionAlias(target, alias);
-        app.setSessionDisplayName(target, alias);
+        setSessionDisplayName(target, alias);
         return true;
       } catch (err) {
         conv.notify({
@@ -393,7 +392,7 @@ export function MainViewProvider({ children }: { children: ReactNode }) {
         return false;
       }
     },
-    [app, conv],
+    [setSessionDisplayName, conv],
   );
 
   const deleteSessions = useCallback(
@@ -407,7 +406,7 @@ export function MainViewProvider({ children }: { children: ReactNode }) {
         if (sessionId && deletedIds.includes(sessionId)) conv.startNew();
         // Scrubs active and inactive desks (pane, center, session, row jump) atomically.
         shell.forgetConversations(deletedIds);
-        await app.refreshSessions();
+        await refreshSessions();
       } catch (err) {
         conv.notify({
           kind: "text",
@@ -416,7 +415,7 @@ export function MainViewProvider({ children }: { children: ReactNode }) {
         });
       }
     },
-    [app, conv, sessionId, shell.forgetConversations],
+    [refreshSessions, conv, sessionId, shell.forgetConversations],
   );
 
   const value = useMemo<MainViewValue>(

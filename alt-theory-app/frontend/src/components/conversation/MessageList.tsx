@@ -8,7 +8,7 @@ import type {
   ToolDetail,
   TranscriptMessage,
 } from "@/api/types";
-import { useApp } from "@/context/AppProvider";
+import { useApp, useAppLive } from "@/context/AppProvider";
 import { useConversationContext, useTurnParts } from "@/context/ConversationContext";
 import { PendingMark } from "@/components/ui/PendingMark";
 import type { DisplayMessage } from "@/lib/conversation";
@@ -531,7 +531,7 @@ function AgentReferenceLink({ agent }: { agent: AgentReference }) {
   const [unavailable, setUnavailable] = useState(false);
   // Hovering shows where the agent is in the conversation list; leaving puts the list back.
   const listHover = useListHover();
-  const listed = agent.sessionId ? app.sessions.find((session) => session.sessionId === agent.sessionId) : undefined;
+  const listed = agent.sessionId ? app.sessionIndex.byId.get(agent.sessionId) : undefined;
   const items = (): ContextMenuItem[] => {
     if (!agent.sessionId) return [];
     return [
@@ -544,15 +544,7 @@ function AgentReferenceLink({ agent }: { agent: AgentReference }) {
       { label: t("Copy ID"), icon: "ph-identification-card", onSelect: () => void copyText(agent.sessionId!) },
     ];
   };
-  const familyOf = () => {
-    const byId = new Map(app.sessions.map((session) => [session.sessionId, session]));
-    let root = listed?.sessionId;
-    for (let node = listed; node?.forkedFrom?.sessionId;) {
-      node = byId.get(node.forkedFrom.sessionId);
-      if (node) root = node.sessionId;
-    }
-    return root;
-  };
+  const familyId = listed ? app.sessionIndex.familyKeyOf(listed) : undefined;
   const open = async () => {
     setUnavailable(false);
     if (agent.sessionId) {
@@ -581,7 +573,7 @@ function AgentReferenceLink({ agent }: { agent: AgentReference }) {
         menu.openAt(rect.left, rect.bottom, items(), event.currentTarget);
       }}
       {...draggableSession(agent.sessionId, agentDisplay(app, agent).alias)}
-      {...listHover(agent.sessionId, familyOf)}
+      {...listHover(agent.sessionId, familyId)}
     >{agent.label}</button>
     {unavailable && <span role="status">{" · "}{t("Conversation unavailable")}</span>}
     {menu.element}
@@ -608,22 +600,23 @@ function toolLabelWithAgents(toolName: string, agents: AgentReference[] | undefi
 }
 
 function agentDisplay(app: ReturnType<typeof useApp>, agent: { sessionId?: string; label?: string }) {
-  const child = agent.sessionId ? app.sessions.find((session) => session.sessionId === agent.sessionId) : undefined;
+  const child = agent.sessionId ? app.sessionIndex.byId.get(agent.sessionId) : undefined;
   const alias = (agent.sessionId && app.sessionDisplayNames[agent.sessionId]?.alias) || child?.alias || agent.label;
   return { child, alias };
 }
 
 function SubagentActionLabel({ agent }: { agent: NonNullable<TranscriptMessage["subagentAction"]> }) {
   const app = useApp();
+  const appLive = useAppLive();
   const { sessionReady } = useConversationContext();
   const { child } = agentDisplay(app, agent);
   const marker = child && relatedDisplayMarker(child, app.sessions);
   // The name alone; the marker or the ID stands in when there is none.
   const name = (agent.sessionId && app.sessionDisplayNames[agent.sessionId]?.alias) || agent.label || marker || agent.sessionId;
-  const active = app.subagentDispatches[agent.sessionId];
+  const active = appLive.subagentDispatches[agent.sessionId];
   const dispatch = sessionReady && active?.id === agent.dispatchId ? active : undefined;
   const since = dispatch?.startedAt;
-  const outcome = (agent.dispatchId && app.subagentOutcomes[agent.dispatchId]) || agent.outcome;
+  const outcome = (agent.dispatchId && appLive.subagentOutcomes[agent.dispatchId]) || agent.outcome;
   const label = agent.kind === "spawn" ? t("Created subagent {name}", { name: AGENT_LABEL_SLOT })
     : agent.kind === "resume" ? t("Resumed {name}", { name: AGENT_LABEL_SLOT })
     : t("Sent a message to {name}", { name: AGENT_LABEL_SLOT });

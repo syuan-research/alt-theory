@@ -1,17 +1,20 @@
 import { useConversationContext } from "@/context/ConversationContext";
 import { useApp } from "@/context/AppProvider";
+import { useDraft } from "@/lib/draft";
 import { sessionTitle } from "@/lib/sessionList";
 import { t } from "@/i18n";
 
 export function ConversationReferences() {
-  const { stagedSessions, unstageSessions } = useConversationContext();
-  const { sessions, sessionDisplayNames } = useApp();
+  const { draftKey, unstageSessions } = useConversationContext();
+  const { draft } = useDraft(draftKey);
+  const stagedSessions = draft.sessions;
+  const { sessions, sessionIndex, sessionDisplayNames } = useApp();
   if (!stagedSessions.length) return null;
 
   return (
     <div className="staged-attachments" aria-label={t("Referenced conversations")}>
       {stagedSessions.map((id) => {
-        const session = sessions.find((item) => item.sessionId === id);
+        const session = sessionIndex.byId.get(id);
         const name = session ? sessionTitle(session, sessionDisplayNames, sessions) : id;
         return (
           <span className="attachment-chip" key={id} data-tip={id}>

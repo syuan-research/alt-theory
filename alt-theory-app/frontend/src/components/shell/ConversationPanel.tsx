@@ -27,7 +27,7 @@ export function ConversationPanel() {
     const timer = window.setTimeout(() => setTitleHidden(true), CONTEXT_DIM_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [conv.sessionId, shell.leftCollapsed]);
-  const summary = conv.sessionId ? app.sessions.find((item) => item.sessionId === conv.sessionId) : undefined;
+  const summary = conv.sessionId ? app.sessionIndex.byId.get(conv.sessionId) : undefined;
   const title = summary ? sessionTitle(summary, app.sessionDisplayNames, app.sessions)
     : conv.sessionId ? shortId(conv.sessionId) : "";
 
@@ -68,7 +68,7 @@ function CenterBack() {
   const app = useApp();
   const main = useMainView();
   const back = main.centerBack;
-  const summary = back ? app.sessions.find((item) => item.sessionId === back) : undefined;
+  const summary = back ? app.sessionIndex.byId.get(back) : undefined;
   const name = summary ? sessionTitle(summary, app.sessionDisplayNames, app.sessions) : t("Back");
   return (
     <button type="button" className="center-back" onClick={main.backFromCenter} data-tip={t("Back to {name}", { name })}>

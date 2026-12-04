@@ -39,7 +39,8 @@ let scope: string | null = null;
 const drafts = new Map<string, Draft>();
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 const failed = new Set<string>();
-const listeners = new Set<() => void>();
+const globalListeners = new Set<() => void>();
+const keyListeners = new Map<string, Set<() => void>>();
 /** Hand-backs already taken (two windows of one conversation get each one). */
 const taken = new Set<string>();
 
@@ -47,8 +48,18 @@ function storageKey(key: string): string {
   return `${PREFIX}${scope}:${key}`;
 }
 
-function notify(): void {
-  for (const listener of listeners) listener();
+function notify(key?: string): void {
+  if (key === undefined) {
+    for (const listener of globalListeners) listener();
+    for (const set of keyListeners.values()) {
+      for (const listener of set) listener();
+    }
+    return;
+  }
+  const set = keyListeners.get(key);
+  if (set) {
+    for (const listener of set) listener();
+  }
 }
 
 function isBlank(value: unknown): boolean {
@@ -92,13 +103,13 @@ function write(key: string): void {
   try {
     if (isEmpty(draft)) localStorage.removeItem(storageKey(key));
     else localStorage.setItem(storageKey(key), JSON.stringify(draft));
-    if (failed.delete(key)) notify();
+    if (failed.delete(key)) notify(key);
   } catch {
     // Quota or storage off: the draft stays in memory for this run, and the
     // editor says it is not saved on this device.
     if (!failed.has(key)) {
       failed.add(key);
-      notify();
+      notify(key);
     }
   }
 }
@@ -147,14 +158,15 @@ if (typeof window !== "undefined") {
     if (scope === null) return;
     if (event.key === null) {
       drafts.clear();
-    } else {
-      const prefix = `${PREFIX}${scope}:`;
-      if (!event.key.startsWith(prefix)) return;
-      const key = event.key.slice(prefix.length);
-      if (timers.has(key)) return;
-      drafts.delete(key);
+      notify();
+      return;
     }
-    notify();
+    const prefix = `${PREFIX}${scope}:`;
+    if (!event.key.startsWith(prefix)) return;
+    const key = event.key.slice(prefix.length);
+    if (timers.has(key)) return;
+    drafts.delete(key);
+    notify(key);
   });
 }
 
@@ -195,7 +207,7 @@ export function updateDraft(key: string, change: (draft: Draft) => Draft): void 
   const timer = timers.get(key);
   if (timer !== undefined) clearTimeout(timer);
   timers.set(key, setTimeout(() => write(key), WRITE_DELAY_MS));
-  notify();
+  notify(key);
 }
 
 /**
@@ -227,7 +239,7 @@ export function discardDraft(key: string): void {
   if (scope === null) return;
   drafts.set(key, EMPTY);
   write(key);
-  notify();
+  notify(key);
 }
 
 /**
@@ -258,16 +270,51 @@ export function draftUnsaved(key: string): boolean {
   return failed.has(key);
 }
 
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+function subscribeGlobal(listener: () => void): () => void {
+  globalListeners.add(listener);
+  return () => { globalListeners.delete(listener); };
+}
+
+function subscribeKey(key: string, listener: () => void): () => void {
+  let set = keyListeners.get(key);
+  if (!set) {
+    set = new Set();
+    keyListeners.set(key, set);
+  }
+  set.add(listener);
+  return () => {
+    set.delete(listener);
+    if (set.size === 0) keyListeners.delete(key);
+  };
+}
+
+/** Whether drafts have loaded for the current device scope (does not fire on keystrokes). */
+export function useDraftReady(): boolean {
+  return useSyncExternalStore(subscribeGlobal, draftsReady);
+}
+
+/**
+ * Only the settings sub-object of a draft (e.g. NEW_DRAFT). Typing text keeps
+ * `draft.settings` reference-equal, so callers never re-render on keystrokes.
+ */
+export function useDraftSettings(key: string): NewConversationSettings | undefined {
+  const subscribe = useCallback((listener: () => void) => subscribeKey(key, listener), [key]);
+  const snapshot = useCallback(() => readDraft(key).settings, [key]);
+  return useSyncExternalStore(subscribe, snapshot);
+}
+
+/** Only the new-conversation draft's target project directory (never fires on typing). */
+export function useDraftProjectDir(): string | null | undefined {
+  const subscribe = useCallback((listener: () => void) => subscribeKey(NEW_DRAFT, listener), []);
+  return useSyncExternalStore(subscribe, () => readDraft(NEW_DRAFT).settings?.workspacePrimaryDir);
 }
 
 /** One conversation's draft, and whether its last write failed. */
 export function useDraft(key: string): { draft: Draft; saveFailed: boolean; ready: boolean } {
+  const subscribe = useCallback((listener: () => void) => subscribeKey(key, listener), [key]);
   const draft = useSyncExternalStore(subscribe, useCallback(() => readDraft(key), [key]));
   const saveFailed = useSyncExternalStore(subscribe, useCallback(() => draftUnsaved(key), [key]));
-  const ready = useSyncExternalStore(subscribe, draftsReady);
+  const ready = useSyncExternalStore(subscribeGlobal, draftsReady);
   return { draft, saveFailed, ready };
 }
 

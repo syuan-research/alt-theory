@@ -50,7 +50,7 @@ export function MarksPanel() {
   }, [sessionId, scope, bookmarks, marks]);
 
   const arrangement = chosen ?? (scope === "this" ? "time" : "source");
-  const summaries = useMemo(() => new Map(app.sessions.map((summary) => [summary.sessionId, summary])), [app.sessions]);
+  const summaries = app.sessionIndex.byId;
   const titleOf = (id: string) => {
     const summary = summaries.get(id);
     return summary ? sessionTitle(summary, app.sessionDisplayNames, app.sessions) : id;

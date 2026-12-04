@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { acknowledgeReleaseNotes, checkForUpdates, getUpdateStatus, hasNativeBridge,
   onUpdateStatus, type AppUpdateStatus } from "./native";
 
@@ -31,7 +31,10 @@ export function useVersions() {
     catch { setError(true); }
     finally { setChecking(false); }
   }, []);
-  return { status, open, setOpen, close, check, checking, checked, error };
+  return useMemo(
+    () => ({ status, open, setOpen, close, check, checking, checked, error }),
+    [status, open, close, check, checking, checked, error],
+  );
 }
 
 /** Release pages prepend installation notes; only the named release is shown. */

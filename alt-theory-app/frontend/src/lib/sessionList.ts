@@ -240,6 +240,100 @@ export function canTakeMainline(
   return familyHead(key, all)?.sessionId !== session.sessionId;
 }
 
+/**
+ * Precomputed O(1) lookup index over the loaded session catalog.
+ * Replaces repeated per-row / per-hover `new Map(sessions)` scans across
+ * LeftNav, Desks, MainView, InspectorPanel, ChangesPanel, and MessageList.
+ */
+export interface SessionIndex {
+  readonly sessions: SessionSummary[];
+  readonly byId: Map<string, SessionSummary>;
+  readonly familyMembers: Map<string, SessionSummary[]>;
+  readonly livingFamilyCount: Map<string, number>;
+  readonly familyHeadId: Map<string, string>;
+  familyKeyOf(session: SessionSummary): string;
+  familyMembersOf(session: SessionSummary): SessionSummary[];
+  livingFamilyCountOf(session: SessionSummary): number;
+  isFamilyHead(session: SessionSummary): boolean;
+  canTakeMainline(session: SessionSummary): boolean;
+}
+
+function resolveFamilyHead(familyKey: string, members: SessionSummary[]): SessionSummary | null {
+  const listMembers = members.filter((s) => isListMember(s) && s.sessionId !== familyKey);
+  if (listMembers.length === 0) return null;
+  const branches = listMembers.filter((s) => s.forkedFrom?.purpose === "fork");
+  return (
+    branches.filter((s) => s.forkedFrom?.listed === true).sort(byAge)[0] ??
+    branches.filter((s) => s.forkedFrom?.sessionId === familyKey).sort(byAge)[0] ??
+    branches.sort(byAge)[0] ??
+    [...listMembers].sort(byAge)[0]
+  );
+}
+
+export function buildSessionIndex(sessions: SessionSummary[]): SessionIndex {
+  const byId = new Map<string, SessionSummary>();
+  for (const session of sessions) byId.set(session.sessionId, session);
+
+  const familyKeyById = new Map<string, string>();
+  const familyMembers = new Map<string, SessionSummary[]>();
+  const livingFamilyCount = new Map<string, number>();
+
+  for (const session of sessions) {
+    const key = familyKeyOf(session, byId);
+    familyKeyById.set(session.sessionId, key);
+    let bucket = familyMembers.get(key);
+    if (!bucket) {
+      bucket = [];
+      familyMembers.set(key, bucket);
+    }
+    bucket.push(session);
+    if (!session.deletedAt) {
+      livingFamilyCount.set(key, (livingFamilyCount.get(key) ?? 0) + 1);
+    }
+  }
+
+  const familyHeadId = new Map<string, string>();
+  for (const [key, members] of familyMembers) {
+    if (byId.has(key)) continue;
+    const head = resolveFamilyHead(key, members);
+    if (head) familyHeadId.set(key, head.sessionId);
+  }
+
+  const keyFor = (session: SessionSummary) =>
+    familyKeyById.get(session.sessionId) ?? familyKeyOf(session, byId);
+
+  return {
+    sessions,
+    byId,
+    familyMembers,
+    livingFamilyCount,
+    familyHeadId,
+    familyKeyOf: keyFor,
+    familyMembersOf: (session) => familyMembers.get(keyFor(session)) ?? [],
+    livingFamilyCountOf: (session) => livingFamilyCount.get(keyFor(session)) ?? (session.deletedAt ? 0 : 1),
+    isFamilyHead: (session) => {
+      if (!session.forkedFrom) return false;
+      const key = keyFor(session);
+      if (byId.has(key)) return false;
+      return familyHeadId.get(key) === session.sessionId;
+    },
+    canTakeMainline: (session) => {
+      if (!session.forkedFrom) return session.delisted === true;
+      if (session.forkedFrom.purpose !== "fork" && session.forkedFrom.listed !== true) return false;
+      const path = lineagePathOf(session, byId);
+      for (const id of path) {
+        const ancestor = byId.get(id);
+        if (ancestor && !ancestor.deletedAt && !ancestor.forkedFrom && ancestor.delisted !== true) {
+          return true;
+        }
+      }
+      const key = path[0] ?? session.sessionId;
+      if (byId.has(key)) return false;
+      return familyHeadId.get(key) !== session.sessionId;
+    },
+  };
+}
+
 /** One monochrome icon per conversation kind, shared by the list and the rail. */
 export function purposeIcon(session: SessionSummary): string {
   switch (session.forkedFrom?.purpose) {

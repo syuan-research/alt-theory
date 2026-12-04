@@ -114,3 +114,11 @@ test("a hand-back seen by two windows lands once; staging names its conversation
   flushDrafts();
   assert.equal(store.has("alt-theory:draft:local:s7"), false);
 });
+
+test("typing text preserves draft.settings identity so settings-only subscribers skip keystrokes", () => {
+  setDraftScope("local");
+  updateDraft(NEW_DRAFT, (draft) => ({ ...draft, settings: { workspacePrimaryDir: "/paper" } }));
+  const before = readDraft(NEW_DRAFT).settings;
+  updateDraft(NEW_DRAFT, (draft) => ({ ...draft, text: "hello world" }));
+  assert.equal(readDraft(NEW_DRAFT).settings, before);
+});

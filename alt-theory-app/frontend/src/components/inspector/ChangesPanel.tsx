@@ -9,7 +9,7 @@ import { FolderHead, ListTools, MenuButton } from "@/components/inspector/Folder
 import { useContextMenu, type ContextMenuItem } from "@/components/shell/ContextMenu";
 import { fileMenuItems } from "@/lib/fileMenu";
 import { fmtTime } from "@/lib/format";
-import { familyMembersOf, sessionTitle } from "@/lib/sessionList";
+import { sessionTitle } from "@/lib/sessionList";
 import { agentMatches, changeAuthors, changeSections, passesAgentFilter, type AgentFilter, type ChangeSort } from "@/lib/changeList";
 import { CHANGES_KEPT_MAX } from "@/lib/limits";
 import { paneMemory, usePaneMemory } from "@/lib/paneMemory";
@@ -61,8 +61,8 @@ export function ChangesPanel() {
   const [agentFilter, setAgentFilter] = usePaneMemory<AgentFilter>(`${sessionId}:changes:agents`, { kind: "all" });
   // The family's activity: a member's turn ending (or starting) re-reads the
   // list — subagents run in the background, past the center's own turn end.
-  const self = app.sessions.find((s) => s.sessionId === sessionId) ?? null;
-  const family = useMemo(() => (self ? familyMembersOf(self, app.sessions) : []), [self, app.sessions]);
+  const self = sessionId ? (app.sessionIndex.byId.get(sessionId) ?? null) : null;
+  const family = useMemo(() => (self ? app.sessionIndex.familyMembersOf(self) : []), [self, app.sessionIndex]);
   const running = useMemo(
     () => new Set(family.filter((s) => s.runStatus === "running" || s.runStatus === "awaiting-approval").map((s) => s.sessionId)),
     [family],

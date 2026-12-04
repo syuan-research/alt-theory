@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SessionSummary } from "../api/types.ts";
-import { buildWorkspaceTree, canTakeMainline, contentRailMatchIds, familyKeyOf, familyMembersOf, filterRelatedRows, isFamilyHead, isListMember, nearestAncestor, railMatchIds, relatedRowsFor, sessionQueryScore, sessionTitle, sortRelatedRows } from "./sessionList.ts";
+import { buildSessionIndex, buildWorkspaceTree, canTakeMainline, contentRailMatchIds, familyKeyOf, familyMembersOf, filterRelatedRows, isFamilyHead, isListMember, nearestAncestor, railMatchIds, relatedRowsFor, sessionQueryScore, sessionTitle, sortRelatedRows } from "./sessionList.ts";
 
 function child(
   sessionId: string,
@@ -461,4 +461,35 @@ test("related rows sort by activity, creation or name; the ancestor chain stays 
   assert.deepEqual(ids(sortRelatedRows(fromRoot, "name", (s) => (s.sessionId === "a" ? "z" : "y"))), ["b", "a"]);
   // From a grandchild: root → parent chain first, then the attached rows.
   assert.deepEqual(ids(sortRelatedRows(relatedRowsFor("c", [root, a, b, c]), "activity", (s) => s.sessionId)), ["root", "b", "a"]);
+});
+
+test("buildSessionIndex matches per-session lookups across rooted, delisted, and rootless families", () => {
+  const r1 = { ...child("r1", "", "fork", "2026-07-01T00:00:00.000Z"), forkedFrom: null } as SessionSummary;
+  const b1 = child("b1", "r1", "fork", "2026-07-02T00:00:00.000Z");
+  const s1 = child("s1", "b1", "side", "2026-07-03T00:00:00.000Z");
+  const dead = { ...child("dead", "r1", "fork", "2026-07-04T00:00:00.000Z"), deletedAt: "2026-07-05T00:00:00.000Z" };
+  // Rootless family whose structural root "gone" is absent from the catalog.
+  const o1 = { ...child("o1", "gone", "fork", "2026-07-01T00:00:00.000Z"), lineagePath: ["gone"] };
+  const o2 = { ...child("o2", "gone", "fork", "2026-07-02T00:00:00.000Z"), lineagePath: ["gone"], forkedFrom: { sessionId: "gone", purpose: "fork" as const, listed: true } };
+  const all = [r1, b1, s1, dead, o1, o2];
+  const index = buildSessionIndex(all);
+  const byId = new Map(all.map((s) => [s.sessionId, s]));
+
+  for (const session of all) {
+    assert.equal(index.byId.get(session.sessionId), session);
+    assert.equal(index.familyKeyOf(session), familyKeyOf(session, byId));
+    assert.deepEqual(
+      index.familyMembersOf(session).map((m) => m.sessionId),
+      familyMembersOf(session, all).map((m) => m.sessionId),
+    );
+    assert.equal(
+      index.livingFamilyCountOf(session),
+      familyMembersOf(session, all).filter((m) => !m.deletedAt).length,
+    );
+    assert.equal(index.isFamilyHead(session), isFamilyHead(session, all));
+    assert.equal(index.canTakeMainline(session), canTakeMainline(session, all));
+  }
+  assert.equal(index.isFamilyHead(o2), true);
+  assert.equal(index.isFamilyHead(o1), false);
+  assert.equal(index.livingFamilyCountOf(r1), 3);
 });

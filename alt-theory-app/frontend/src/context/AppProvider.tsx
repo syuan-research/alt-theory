@@ -33,6 +33,7 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { defaultTranscriptView } from "@/lib/viewMode";
 import { pruneDrafts, setDraftScope } from "@/lib/draft";
 import { stepActivity, type ActivityChange, type ActivityMap, type ActivityMessage } from "@/lib/listActivity";
+import { buildSessionIndex, type SessionIndex } from "@/lib/sessionList";
 
 /** Why a conversation in the list is asking for attention (alpha.3). */
 export type SessionAlert = "done" | "failed" | "approval";
@@ -52,6 +53,21 @@ export interface ConfirmRequest {
 export interface PendingPreset {
   invoke: string | null;
   texts: string[];
+}
+
+export interface PresetState {
+  name: string;
+  ordinal: number;
+  turnsLeft: number;
+  locked: boolean;
+}
+
+/** High-churn live state split out of AppContext so Steer presses and subagent
+ *  dispatch ticks do not re-render LeftNav, Desks, Shell, or MainView. */
+export interface AppLiveValue {
+  subagentDispatches: Record<string, ActiveSubagentDispatch>;
+  subagentOutcomes: Record<string, SubagentDispatchOutcome>;
+  presetStates: Record<string, PresetState | undefined>;
 }
 
 /**
@@ -78,14 +94,14 @@ export interface AppContextValue {
 
   /** The conversation list; each row's runStatus is the pushed activity (WP-4). */
   sessions: SessionSummary[];
+  /** Precomputed O(1) lookup index over `sessions` (byId, families, heads, mainline). */
+  sessionIndex: SessionIndex;
   /**
    * Take a pushed activity picture or change; returns what moved (none for
    * the first picture, which is the baseline). A list change, or activity
    * for a conversation the list lacks, re-reads the list.
    */
   applyActivity: (message: ActivityMessage) => ActivityChange[];
-  subagentDispatches: Record<string, ActiveSubagentDispatch>;
-  subagentOutcomes: Record<string, SubagentDispatchOutcome>;
   resetSubagentDispatches: () => void;
   sessionDisplayNames: Record<string, { alias: string; snippet: string }>;
   setSessionDisplayName: (sessionId: string, alias: string) => void;
@@ -97,6 +113,8 @@ export interface AppContextValue {
   knownWorkspaces: string[];
   /** Projects (v1.5.1): id, name, main folder, companions. */
   projects: ProjectFolder[];
+  /** O(1) project lookup by primaryDir. */
+  projectsByDir: Map<string, ProjectFolder>;
   /** Global working folders (settings): readable by every conversation. */
   globalFolders: Array<{ path: string; writable: boolean }>;
   /** True once a working-folders fetch answered (even with an empty list). */
@@ -121,12 +139,6 @@ export interface AppContextValue {
   /** Situational preset buttons (v1.4 round 1 experiment). */
   presetButtons: string[];
   setPresetButtons: (names: string[]) => void;
-  presetStates: Record<string, {
-    name: string;
-    ordinal: number;
-    turnsLeft: number;
-    locked: boolean;
-  } | undefined>;
   /** Click state machine: inactive → press, active → lock, locked → unlock. */
   pressPreset: (sessionId: string, name: string) => void;
   /** What an armed preset adds to the next message of this conversation. */
@@ -138,6 +150,7 @@ export interface AppContextValue {
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
+const AppLiveContext = createContext<AppLiveValue | null>(null);
 
 /** Situational preset buttons (v1.4 round 1): turns a press stays active. */
 export const PRESET_TURNS = 5;
@@ -318,15 +331,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
     },
     [refreshSoon],
   );
-  const listed = useMemo(
-    () =>
-      activity
-        ? sessions.map((row) => ({
-          ...row,
-          runStatus: activity[row.sessionId] ?? "idle",
-        }))
-        : sessions,
-    [activity, sessions],
+  const listed = useMemo(() => {
+    if (!activity) return sessions;
+    let changed = false;
+    const next = sessions.map((row) => {
+      const status = activity[row.sessionId] ?? "idle";
+      if (row.runStatus === status) return row;
+      changed = true;
+      return { ...row, runStatus: status };
+    });
+    return changed ? next : sessions;
+  }, [activity, sessions]);
+  const sessionIndex = useMemo(() => buildSessionIndex(listed), [listed]);
+  const projectsByDir = useMemo(
+    () => new Map(projects.map((project) => [project.primaryDir, project])),
+    [projects],
   );
 
   const refreshWorkingFolders = useCallback(async () => {
@@ -426,7 +445,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       /* private mode */
     }
   }, []);
-  const [presetStates, setPresetStates] = useState<AppContextValue["presetStates"]>({});
+  const [presetStates, setPresetStates] = useState<AppLiveValue["presetStates"]>({});
+  const presetStatesRef = useRef(presetStates);
+  presetStatesRef.current = presetStates;
   // Stage semantics (owner 2026-08-04): press/lock/release NEVER spend a
   // turn of their own — announcements ride the user's next message, and the
   // press rides it as the actual /skill: invoke. Keyed by session so an
@@ -457,7 +478,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     (sessionId: string, name: string) => {
       const ordinal = presetButtons.indexOf(name) + 1;
       if (ordinal === 0) return;
-      const prior = presetStates[sessionId];
+      const prior = presetStatesRef.current[sessionId];
       const active = prior?.name === name ? prior : undefined;
       const pending = pendingPresets.current.get(sessionId) ?? { invoke: null, texts: [] };
       pendingPresets.current.set(sessionId, pending);
@@ -502,7 +523,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return next;
       });
     },
-    [presetButtons, presetStates],
+    [presetButtons],
+  );
+
+  const liveValue = useMemo<AppLiveValue>(
+    () => ({ subagentDispatches, subagentOutcomes, presetStates }),
+    [subagentDispatches, subagentOutcomes, presetStates],
   );
 
   const value = useMemo<AppContextValue>(
@@ -517,9 +543,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       localConfig,
       refreshLocalConfig,
       sessions: listed,
+      sessionIndex,
       applyActivity,
-      subagentDispatches,
-      subagentOutcomes,
       resetSubagentDispatches,
       sessionDisplayNames,
       setSessionDisplayName,
@@ -528,6 +553,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       refreshSessions,
       knownWorkspaces,
       projects,
+      projectsByDir,
       globalFolders,
       workingFoldersLoaded,
       refreshWorkingFolders,
@@ -541,7 +567,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setAutoWorkspace,
       presetButtons,
       setPresetButtons,
-      presetStates,
       pressPreset,
       pendingPreset,
       presetSent,
@@ -558,9 +583,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       localConfig,
       refreshLocalConfig,
       listed,
+      sessionIndex,
       applyActivity,
-      subagentDispatches,
-      subagentOutcomes,
       resetSubagentDispatches,
       sessionDisplayNames,
       setSessionDisplayName,
@@ -569,6 +593,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       refreshSessions,
       knownWorkspaces,
       projects,
+      projectsByDir,
       globalFolders,
       workingFoldersLoaded,
       refreshWorkingFolders,
@@ -581,7 +606,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setAutoWorkspace,
       presetButtons,
       setPresetButtons,
-      presetStates,
       pressPreset,
       pendingPreset,
       presetSent,
@@ -591,7 +615,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   return (
     <AppContext.Provider value={value}>
-      {children}
+      <AppLiveContext.Provider value={liveValue}>
+        {children}
+      </AppLiveContext.Provider>
       <ConfirmDialog
         open={Boolean(confirmRequest)}
         message={confirmRequest?.message ?? ""}
@@ -613,6 +639,14 @@ export function useApp(): AppContextValue {
   const ctx = useContext(AppContext);
   if (!ctx) {
     throw new Error("useApp must be used within AppProvider");
+  }
+  return ctx;
+}
+
+export function useAppLive(): AppLiveValue {
+  const ctx = useContext(AppLiveContext);
+  if (!ctx) {
+    throw new Error("useAppLive must be used within AppProvider");
   }
   return ctx;
 }

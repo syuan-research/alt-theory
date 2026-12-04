@@ -43,7 +43,8 @@ import {
   unstageInDraft,
   unstageSessionsInDraft,
   updateDraft,
-  useDraft,
+  useDraftReady,
+  useDraftSettings,
   type Draft,
 } from "@/lib/draft";
 import { runStateView } from "@/lib/runState";
@@ -100,12 +101,14 @@ export function useConversation({ sessionId, enabled, onMessage }: ConversationO
   onMessageRef.current = onMessage;
   const targetRef = useRef(sessionId);
   targetRef.current = sessionId;
-  // The draft of the conversation this hook follows — a side pane's own
+  // The draft key of the conversation this hook follows — a side pane's own
   // even before its open has answered; only the center's detached state is
-  // the new-conversation draft.
+  // the new-conversation draft. High-frequency draft text/attachments are read
+  // directly by Composer/ConversationReferences/RunNotes via `useDraft(draftKey)`
+  // so keystrokes never re-render the shell or message list.
   const draftKey = state.sessionId ?? sessionId ?? NEW_DRAFT;
-  const { draft, saveFailed, ready: draftsLoaded } = useDraft(draftKey);
-  const newDraft = useDraft(NEW_DRAFT).draft;
+  const draftsLoaded = useDraftReady();
+  const newDraftSettings = useDraftSettings(NEW_DRAFT);
   const [draftReturns, setDraftReturns] = useState(0);
   // What New inherited from the conversation it was pressed in (knowledge,
   // role, soul, instruction): this run only — not a user choice, so it is
@@ -265,7 +268,7 @@ export function useConversation({ sessionId, enabled, onMessage }: ConversationO
   // The model chip's thinking level for the draft's model is the server's
   // answer: ask again whenever the draft names another model.
   const detached = state.sessionId === null;
-  const draftModelKey = detached ? JSON.stringify(newDraft.settings?.modelOverride ?? null) : null;
+  const draftModelKey = detached ? JSON.stringify(newDraftSettings?.modelOverride ?? null) : null;
   // Once per (model, defaults received): the answer echoes the model, so it
   // settles in one round trip.
   const describedRef = useRef<{ key: string; defaults: unknown } | null>(null);
@@ -471,42 +474,42 @@ export function useConversation({ sessionId, enabled, onMessage }: ConversationO
   // A side pane takes input only once the conversation it follows is open:
   // before that (or after a refused open) it must not act as a draft.
   const onTarget = sessionId === null || state.sessionId === sessionId;
-  const view = useConversationView(state, draft, newDraft, inherited, draftsLoaded && onTarget, saveFailed, draftReturns);
+  const view = useConversationView(state, draftKey, newDraftSettings, inherited, draftsLoaded && onTarget, draftReturns);
   const conversation = useMemo(() => ({ ...view, ...commands }), [view, commands]);
   // The streaming parts travel apart: a token must not re-render every
   // reader of the conversation, only the stream view (perf backlog item 3).
   return { conversation, parts: state.turn.parts };
 }
 
-/** Everything but the streaming parts, stable while only the stream moves. */
+/** Everything but the streaming parts and keystroke draft text, stable while typing or streaming. */
 function useConversationView(
   state: ConversationState,
-  draft: Draft,
-  newDraft: Draft,
+  draftKey: string,
+  newDraftSettings: NewConversationSettings | undefined,
   inherited: NewConversationSettings | undefined,
   inputReady: boolean,
-  draftSaveFailed: boolean,
   draftReturns: number,
 ) {
   const { turn, ...rest } = state;
   const core = useShallowStable({
     ...rest,
     activity: turn.activity,
-    draft,
-    newDraft,
+    draftKey,
+    newDraftSettings,
     inherited,
     inputReady,
-    draftSaveFailed,
     draftReturns,
   });
   return useMemo(() => {
-    const newSettings = { settings: newDraft.settings, inherited };
+    const newSettings = { settings: newDraftSettings, inherited };
     const settings = effectiveSettings(state, newSettings);
     const running = isRunning(state);
     const recovery = recoveryOf(state);
     const runState = runStateView(state);
     return {
       sessionId: state.sessionId,
+      /** Key into lib/draft for this conversation's editor/attachments/notices. */
+      draftKey,
       /** Connected, opened (the followed conversation, for a side pane), drafts loaded. */
       sessionReady: isReady(state) && inputReady,
       wsConnected: state.socket === "open",
@@ -546,12 +549,6 @@ function useConversationView(
       userRows: allUserRows(state),
       approvals: state.approvals,
       notice: state.notice,
-      /** This conversation's draft, kept on this device (lib/draft). */
-      draft,
-      draftText: draft.text,
-      stagedWorkspacePaths: draft.attachments,
-      stagedSessions: draft.sessions,
-      draftSaveFailed,
       /** Bumps when text is handed back to this conversation's draft (the editor takes focus). */
       draftReturns,
       runSettledCount: state.settledRuns,

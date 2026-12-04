@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useReducer, useRef } from "react";
+import { useCallback, useLayoutEffect, useMemo, useReducer, useRef } from "react";
 import { boundedLeft, initialLayout, LEFT_PANE, paneGeometry, reduceLayout,
   type LayoutSurface } from "./pane-layout";
 
@@ -64,5 +64,9 @@ export function usePaneLayout(surface: LayoutSurface, rightOpen: boolean) {
   const setRightFull = useCallback((on: boolean) => dispatch({ type: "right-full", on }), []);
   const showCenter = useCallback(() => dispatch({ type: "center" }), []);
 
-  return { state, geometry: paneGeometry(state), measure, setLeftCollapsed, setWidth, commitWidth, setRightFull, showCenter };
+  const geometry = useMemo(() => paneGeometry(state), [state]);
+  return useMemo(
+    () => ({ state, geometry, measure, setLeftCollapsed, setWidth, commitWidth, setRightFull, showCenter }),
+    [state, geometry, measure, setLeftCollapsed, setWidth, commitWidth, setRightFull, showCenter],
+  );
 }

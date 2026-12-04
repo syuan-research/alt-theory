@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useWheelScrollX } from "@/lib/useWheelScrollX";
-import { PRESET_TURNS, useApp } from "@/context/AppProvider";
+import { PRESET_TURNS, useApp, useAppLive } from "@/context/AppProvider";
+import { useDraft } from "@/lib/draft";
 import { useConversationContext } from "@/context/ConversationContext";
 import { useShell } from "@/context/ShellContext";
 import { PendingMark } from "@/components/ui/PendingMark";
@@ -35,14 +36,19 @@ export function Composer({ variant, placement = "center" }: {
   placement?: "center" | "right";
 }) {
   const app = useApp();
+  const appLive = useAppLive();
   const conv = useConversationContext();
   const shell = useShell();
   const right = placement === "right";
   const prefPrefix = right ? "alt-right-" : "alt-";
   const frontKey = `${prefPrefix}deck-front`;
   const foldedKey = `${prefPrefix}composer-folded`;
-  // The editor shows this conversation's draft (lib/draft, kept on this device).
-  const draft = conv.draftText;
+  // The editor subscribes directly to this conversation's draft so keystrokes
+  // never propagate through ConversationContext or MainViewContext.
+  const { draft: convDraft, saveFailed: draftSaveFailed } = useDraft(conv.draftKey);
+  const draft = convDraft.text;
+  const stagedWorkspacePaths = convDraft.attachments;
+  const stagedSessions = convDraft.sessions;
   const setDraft = conv.setDraftText;
   const [menu, setMenu] = useState<MenuKey>(null);
   // Preset toolbar (v1.4 round 1): open state survives reloads; the active
@@ -129,9 +135,9 @@ export function Composer({ variant, placement = "center" }: {
   const altControlsDisabled = app.runtimeMode === "native-pi";
   const canSend =
     interactive &&
-    (hasText || conv.stagedWorkspacePaths.length > 0 || conv.stagedSessions.length > 0);
+    (hasText || stagedWorkspacePaths.length > 0 || stagedSessions.length > 0);
   const showVisibility = !right && app.viewMode === "researcher";
-  const presetState = conv.sessionId ? app.presetStates[conv.sessionId] : undefined;
+  const presetState = conv.sessionId ? appLive.presetStates[conv.sessionId] : undefined;
   const withheld = isWithheld(conv.selectors.visibility);
 
   /**
@@ -142,8 +148,8 @@ export function Composer({ variant, placement = "center" }: {
   const sendDraft = (): boolean => {
     if (palette.runImmediate()) return true;
     const typed = palette.prompt.trim();
-    const attachments = [...conv.stagedWorkspacePaths];
-    const sessions = [...conv.stagedSessions];
+    const attachments = [...stagedWorkspacePaths];
+    const sessions = [...stagedSessions];
     if (!typed && attachments.length === 0 && sessions.length === 0) return false;
     const body = promptWithSessionReferences(typed, sessions);
     const pending = app.pendingPreset(conv.sessionId);
@@ -165,7 +171,7 @@ export function Composer({ variant, placement = "center" }: {
       return;
     }
     // A help question carries no files: staged ones stay for the next message.
-    const attachments = helpQuestionArmed ? [] : [...conv.stagedWorkspacePaths];
+    const attachments = helpQuestionArmed ? [] : [...stagedWorkspacePaths];
     const sent = helpQuestionArmed
       ? conv.invokeSkill("at-alt-theory-help", draft)
       : sendDraft();
@@ -249,7 +255,7 @@ export function Composer({ variant, placement = "center" }: {
           />
         ) : null}
 
-        {hasRunNotes(conv, true) || reviewerHint || needsModel ? (
+        {hasRunNotes(conv, true, draftSaveFailed) || reviewerHint || needsModel ? (
           <div className="composer-notes">
             <RunStatusSlot tips={!right} />
             <NoticeLine />
@@ -300,9 +306,9 @@ export function Composer({ variant, placement = "center" }: {
 
         <SkillDraftChip palette={palette} />
         <ConversationReferences />
-        {conv.stagedWorkspacePaths.length > 0 ? (
+        {stagedWorkspacePaths.length > 0 ? (
           <div className="staged-attachments" aria-label={t("Attached files")}>
-            {conv.stagedWorkspacePaths.map((path) => (
+            {stagedWorkspacePaths.map((path) => (
               <span className="attachment-chip" key={path} data-tip={path}>
                 <i className="ph ph-paperclip" aria-hidden="true" />
                 <span>{path.split(/[\\/]/).pop() || path}</span>
