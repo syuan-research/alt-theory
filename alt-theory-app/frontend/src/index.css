@@ -1177,7 +1177,7 @@
     flex: 0 0 var(--rail-icon-size); width: var(--rail-icon-size);
     font-size: var(--rail-icon-size); line-height: 1;
   }
-  .split-new .ws-pick > summary .ws-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .split-new .ws-pick-btn .ws-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .split-new .ws-pick > summary .caret { margin-left: auto; font-size: 0.7rem; color: var(--text-3); }
   .split-new .split-plus, .split-new .split-search { flex: 0 0 auto; width: 34px; display: flex; align-items: center; justify-content: center; border: none; box-shadow: inset 1px 0 0 color-mix(in srgb, var(--panel) 70%, transparent); background: none; border-radius: 0; cursor: pointer; color: var(--ink); }
   .split-new .split-plus:last-child { border-radius: 0 var(--r-md) var(--r-md) 0; }
