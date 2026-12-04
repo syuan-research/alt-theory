@@ -5,6 +5,39 @@
 
 ---
 
+## v2.1.0 — 2026-12-04
+
+This update reworks the app’s underlying UI and state architecture to make startup, typing, and parallel subagent work faster and smoother, improves multi-agent stop controls and composer parity, and fixes several Desks, Bookmarks, and menu issues. Continuing V2’s compounding-experience theme, Bookmarks adds tags and an Important flag so saved ideas are easier to organize and reuse across conversations.
+
+### Coordination
+
+- Stop a single agent, all subagents in the current conversation family, or every running agent across the app from conversation menus, inline agent references, and the Related panel. The Related tab strip also adds a family stop button.
+- Stop, interrupt, and retry notices for subagents are now bundled into a single quiet context update for the lead agent instead of interrupting it repeatedly.
+- Right-pane conversations now share the center composer layout, including role/knowledge and Steer cards, and new conversations can enable Steer before the first message is sent.
+
+### Bookmarks
+
+- Message bookmarks and text annotations now support multi-select tags and an Important flag. Filter the Bookmarks panel by tags or Important, group entries by tag, or drag an entire tag group into the composer for an agent to reference.
+- The Bookmarks panel now works even when no conversation is open, showing all conversations, and long excerpts expand or collapse by clicking the text directly.
+
+### Interface
+
+- Hovering a desk temporarily highlights and scrolls to its conversation in the left sidebar and restores your scroll position on exit. Opening a conversation that is already on another desk now switches to that desk instead of creating duplicate desk entries.
+- The center header briefly shows the current conversation’s title after switching (and keeps it visible while the left sidebar is collapsed), with the full title on hover. Auto-generated Chinese and English titles are more concise, and the left Alt Theory wordmark dims and recovers alongside the conversation list.
+- Conversation and file menus now offer consistent actions across the app and open with the same keyboard shortcut.
+- Double-clicking blank space to fold panels and the composer now works reliably across empty panel areas.
+
+### Smoothness
+
+- App startup with a large conversation history is faster: with around 500 conversations, cached launches drop from roughly 5 seconds to about 1.5–2 seconds.
+- Reduced UI lag when typing in the composer, running several subagents in parallel, or streaming long replies in conversations with text annotations.
+
+### Other new and fixed
+
+- Fixed right-pane conversations missing bookmark corner markers on first open, the Bookmarks panel occasionally showing outdated text after editing an annotation, and recently typed annotation notes getting lost on quick conversation switches.
+- Fixed deleted conversations and renamed or closed files staying visible in background desks or center file previews, and ensured unsaved file edits are saved when closing the app.
+- Refined the bundled knowledge-base skill’s guidance for damaged sources, linking shared source files and figures without duplicating them, and calibrating summary length by source type.
+
 ## v2.0.0 — 2026-12-02
 
 2.0.0 Beta is the first major release on the way to Alt Theory V2.

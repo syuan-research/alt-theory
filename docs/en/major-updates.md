@@ -1,3 +1,7 @@
+**v2.1.0 Beta · 2026-12**
+- [Conversation] Bookmarks and text annotations support multi-select tags and an Important flag; filter, group, or drag a tag group into the composer, and browse all bookmarks even with no conversation open
+- [Smoothness] Reworked UI state management and session catalog caching cut cached startup with ~500 conversations from roughly 5 seconds to 1.5–2 seconds and reduced lag when typing or running parallel subagents
+
 **v2.0.0 Beta · 2026-12**
 - [Interface] The interface changes what stands out as you settle into a conversation. After 30 seconds, other conversations in the sidebar fade. Drag conversations you need to follow together into Desks. Double-click blank areas in the composer controls or side panels to collapse them, then reopen them as needed.
 - [Conversation] The Bookmarks panel brings together message bookmarks and text annotations. Filter by conversation family or project, add notes, and jump to the original text. Drag a bookmark into the composer to include its quote, note, and source, or gather bookmarks in a linked Markdown note. Agents can read bookmarks and notes using a dedicated tool that saves context.
