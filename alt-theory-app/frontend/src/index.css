@@ -1862,6 +1862,7 @@
   .rpanel .body.with-tabs { display: flex; flex-direction: column; overflow: hidden; }
   .open-files { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
   .open-files > .open-file-tabs { flex: 0 0 auto; width: 100%; }
+  .open-files > .file-name-form { flex: 0 0 auto; }
   .open-file-reader { display: flex; flex-direction: column; flex: 1; min-height: 0; }
   .open-file-reader[hidden] { display: none; }
   .open-files > .rp-empty { flex: 1; }
