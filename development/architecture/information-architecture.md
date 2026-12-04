@@ -403,17 +403,19 @@ surfaces remain designation-gated and absent for everyone else.
     Project / All happens in place (Project only for a conversation with a
     main folder). The flush header aligns Sort (`By time` / `By source` /
     `By tag`), Scope + `Important` (`⚑`) flag filter, and (when tags exist in
-    scope) a 1-line `#tag` strip expanded via `Grab` into a full tag grid +
-    tag filter. One conversation defaults to By time, an extended scope to
-    By source; By tag groups by `#tag` with untagged last. A card shows
-    speaker (and source title only when conversations are mixed), display-
-    normalized text (`formatMarkedText` collapses redundant blank lines
-    without mutating stored quote anchors) capped at four lines where
-    clicking truncated text expands/collapses in place, its note, `#tag`
-    chips, a resident blue `⚑` Important toggle (highlighting flagged rows
-    with `--blue-25`), and hover Edit/Jump actions (`NoteCard` edits note,
-    tags with autocomplete, and Important flag uniformly for bookmarks and
-    reader marks). Clicking a short card (or a long card's header / Jump
+    scope) a 1-line `#tag` strip expanded via `Grab` (shown only when tags
+    overflow a single row) into a scrollable tag grid capped at
+    `min(168px, 28vh)` with a pinned bottom tag filter. One conversation
+    defaults to By time, an extended scope to By source; By tag groups by
+    `#tag` with untagged last. A card shows speaker (and source title only
+    when conversations are mixed), display-normalized text (`formatMarkedText`
+    collapses redundant blank lines without mutating stored quote anchors)
+    capped at three lines (or two lines of text + two lines of note when a
+    note is present, so ~5 cards fit on screen) where clicking truncated text
+    or note expands/collapses both in place, `#tag` chips, a resident blue
+    `⚑` Important toggle (highlighting flagged rows with `--blue-25`), and
+    hover Edit/Jump actions (`NoteCard` edits note, tags with autocomplete,
+    and Important flag uniformly for bookmarks and reader marks). Clicking a short card (or a long card's header / Jump
     button) opens and flashes that row in the center; dragging a card or a
     `#tag` chip/group carries `conversation:<id>#<row>`, quote, and note as
     plain text. Make a note writes the list as shown (scope, arrangement,
