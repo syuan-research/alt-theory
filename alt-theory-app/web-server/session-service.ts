@@ -594,6 +594,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
   private readonly queuedSubagentIds = new Set<string>();
   private readonly pendingSubagentSpawns = new Set<{ parentId: string; controller: AbortController }>();
   private readonly stoppingAgentGroups = new Set<Set<string>>();
+  private readonly interruptMail = new Map<string, string[]>();
   private readonly pendingSubagentNotices = new Map<string, {
     notices: Array<Omit<AgentMailEnvelope, "delivered">>;
     timer: ReturnType<typeof setTimeout>;
@@ -2907,16 +2908,16 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
   /**
    * Interrupt-and-send (pre-1.5 behavior restored, WP part 2 2026-09-13):
    * stop the current answer, send the selected queued message as the next
-   * real message, and put every other queued entry behind it (follow-up
-   * queue — never steer, or they would enter the selected message's first
-   * model request). The stop shares plain Stop's implementation; the queue
-   * is drained here first, so the shared stop's own queue disposal has
-   * nothing left to take. A selection Pi already took into the current turn
+   * real message, and put the other queued user messages behind it as
+   * follow-ups. Unread Mail keeps its steering priority and order, including
+   * Mail arriving while the old run settles. Drain the queue here before
+   * invoking the shared Stop implementation. A selection Pi already took into the current turn
    * is no longer retractable: nothing is stopped or re-sent, and the
    * delivery events finish the card-to-bubble transition on their own.
    */
   async interruptAndSend(sessionId: string, text: string): Promise<void> {
     const managed = this.requireSession(sessionId);
+    if (this.interruptMail.has(sessionId)) return;
     const steering = [...managed.session.getSteeringMessages()];
     const followUp = [...managed.session.getFollowUpMessages()];
     const inSteering = steering.indexOf(text);
@@ -2925,18 +2926,15 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     if (inSteering >= 0) steering.splice(inSteering, 1);
     else followUp.splice(inFollowUp, 1);
     const selectedAttachments = managed.queuedAttachments.get(text) ?? [];
-    const rest = [
-      ...steering.map((entry) => ({
-        text: entry,
-        attachments: managed.queuedAttachments.get(entry) ?? [],
-      })),
-      ...followUp.map((entry) => ({
-        text: entry,
-        attachments: managed.queuedAttachments.get(entry) ?? [],
-      })),
-    ];
+    const remaining = [...steering, ...followUp];
+    const rest = remaining.filter(isUserQueueText).map((entry) => ({
+      text: entry,
+      attachments: managed.queuedAttachments.get(entry) ?? [],
+    }));
+    const mail = remaining.filter((entry) => !isUserQueueText(entry));
     const dispatchId = this.activeSubagentDispatches.get(sessionId)?.id;
     this.notifyUserSubagentAction(managed, "user-guidance");
+    this.interruptMail.set(sessionId, mail);
     managed.retractingQueue = true;
     try {
       // One clear of Pi's queue; the mirror catches up with the re-queues.
@@ -2978,6 +2976,16 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       throw error;
     } finally {
       managed.retractingQueue = false;
+      try {
+        // Keep accepting Mail behind this batch until its async steering writes finish.
+        for (const fragment of mail) {
+          const live = this.sessions.get(sessionId);
+          if (!live) break;
+          await this.deliverWakeMail(live, fragment);
+        }
+      } finally {
+        this.interruptMail.delete(sessionId);
+      }
     }
     for (const item of rest) {
       try {
@@ -4967,8 +4975,17 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         .catch(() => {});
       return;
     }
+    const pendingMail = this.interruptMail.get(targetSessionId);
+    if (pendingMail) {
+      pendingMail.push(fragment);
+      return;
+    }
+    void this.deliverWakeMail(target, fragment);
+  }
+
+  private async deliverWakeMail(target: ManagedSession, fragment: string): Promise<void> {
     if (!target.runState.isIdle()) {
-      void target.session.steer(fragment).catch(() => {});
+      await target.session.steer(fragment).catch(() => {});
       return;
     }
     try {
@@ -4976,7 +4993,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       void handle.completion.catch(() => {});
     } catch (error) {
       if (error instanceof SessionBusyError) {
-        void target.session.steer(fragment).catch(() => {});
+        await target.session.steer(fragment).catch(() => {});
       }
     }
   }

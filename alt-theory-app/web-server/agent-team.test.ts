@@ -126,6 +126,8 @@ type StubbableManaged = {
   session: {
     prompt(text: string): Promise<void>;
     steer(text: string): Promise<void>;
+    abort(): Promise<void>;
+    getSteeringMessages(): readonly string[];
     sessionManager: { appendMessage(message: unknown): string };
   };
   manifest: { recordsDir: string };
@@ -1162,6 +1164,60 @@ test("explicit interrupt sends exactly one interrupted outcome and the child sta
     );
     assert.equal(outcomes().length, 2, "one interrupted + one completed");
   } finally {
+    await service.disposeAll();
+  }
+});
+
+test("interrupt-and-send keeps earlier subagent results ahead of results arriving during the interruption", async () => {
+  const service = createTestService(setupFixture());
+  let finishParentRun = () => {};
+  try {
+    const parent = await service.createSession(SELECTORS);
+    const child = await service.createSession(SELECTORS, {
+      forkedFrom: { sessionId: parent.sessionId, purpose: "subagent" },
+    });
+    const lead = managedOf(service, parent.sessionId);
+    const subagent = managedOf(service, child.sessionId);
+    const leadPrompts: string[] = [];
+    lead.session.prompt = (text) => {
+      leadPrompts.push(text);
+      return new Promise<void>((resolve) => { finishParentRun = resolve; });
+    };
+    const report = async (body: string) => {
+      stubEchoPrompt(subagent, body);
+      await service.sendToAgent(parent.sessionId, child.sessionId, "Continue the task");
+      await waitFor(() => !service.subagentDispatches().has(child.sessionId));
+    };
+
+    const oldRun = service.runPrompt(parent.sessionId, "Original request");
+    await report("045 complete; 032 and 033 pending");
+    await service.queuePrompt(parent.sessionId, "Send this now", undefined, "steer");
+    await service.queuePrompt(parent.sessionId, "Read this later", undefined, "steer");
+    const originalAbort = lead.session.abort;
+    lead.session.abort = async () => {
+      lead.session.abort = originalAbort;
+      try {
+        await report("032 and 033 complete");
+      } finally {
+        finishParentRun();
+      }
+    };
+
+    await service.interruptAndSend(parent.sessionId, "Send this now");
+    assert.deepEqual(leadPrompts, ["Original request", "Send this now"]);
+    assert.deepEqual(lead.session.getSteeringMessages().map((mail) => parseAgentMailFrame(mail)?.body), [
+      "045 complete; 032 and 033 pending",
+      "032 and 033 complete",
+    ]);
+    assert.deepEqual(service.getSnapshot(parent.sessionId).queue, {
+      steering: [],
+      followUp: ["Read this later"],
+    });
+    finishParentRun();
+    await oldRun.completion.catch(() => {});
+    await waitFor(() => !service.isRunning(parent.sessionId));
+  } finally {
+    finishParentRun();
     await service.disposeAll();
   }
 });
