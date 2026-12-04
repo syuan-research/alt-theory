@@ -651,6 +651,7 @@
   .pane-resizer:focus-visible::before { outline: 2px solid var(--focus-ring); }
   body.resizing-pane { cursor: col-resize; user-select: none; }
   body.resizing-pane :is(.rpanel, .right, .left) { transition: none; }
+  body.resizing-pane iframe { pointer-events: none; }
 
   /* A2 trial (20260907 bundle-chrome issue): the work area is one floating card
      on shared gray; column hairlines go away. Scoped to .cols.a2cols so other

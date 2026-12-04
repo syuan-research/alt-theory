@@ -61,9 +61,14 @@ export function Shell() {
   }, [app.loading, shell.surface, measure]);
 
   const beginResize = (side: PaneSide, event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
     event.preventDefault();
     if (side === "right" ? geometry.rightFull : layout.narrow) return;
     dragCleanup.current?.();
+    const handle = event.currentTarget;
+    const pointerId = event.pointerId;
+    // Keep the drag in this document when the pointer crosses an HTML preview iframe.
+    handle.setPointerCapture(pointerId);
     let lastX = event.clientX;
     const pane = side === "left" ? LEFT_PANE : RIGHT_PANE;
     let collapsed = side === "left" ? shell.leftCollapsed : !shell.rightPanel;
@@ -72,6 +77,8 @@ export function Shell() {
     document.body.classList.add("resizing-pane");
 
     const move = (moveEvent: PointerEvent) => {
+      if (moveEvent.pointerId !== pointerId) return;
+      if ((moveEvent.buttons & 1) === 0) { end(moveEvent); return; }
       const current = latest.current;
       if (current.layout.geometry.rightFull) { cancel(); return; }
       const delta = moveEvent.clientX - lastX;
@@ -101,22 +108,29 @@ export function Shell() {
     const cleanup = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", end);
-      window.removeEventListener("pointercancel", cancel);
+      window.removeEventListener("pointercancel", cancelPointer);
       window.removeEventListener("blur", cancel);
+      handle.removeEventListener("lostpointercapture", cancelPointer);
+      if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
       document.body.classList.remove("resizing-pane");
       dragCleanup.current = null;
     };
     const cancel = () => cleanup();
-    const end = () => {
+    const cancelPointer = (pointerEvent: PointerEvent) => {
+      if (pointerEvent.pointerId === pointerId) cancel();
+    };
+    const end = (upEvent: PointerEvent) => {
+      if (upEvent.pointerId !== pointerId) return;
       cleanup();
       if (changed) latest.current.layout.commitWidth(side);
     };
 
     dragCleanup.current = cleanup;
     window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", end, { once: true });
-    window.addEventListener("pointercancel", cancel, { once: true });
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", cancelPointer);
     window.addEventListener("blur", cancel, { once: true });
+    handle.addEventListener("lostpointercapture", cancelPointer);
   };
 
   const resizeKey = (side: PaneSide, key: string) => {
