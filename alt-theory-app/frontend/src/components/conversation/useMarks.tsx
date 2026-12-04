@@ -5,6 +5,7 @@ import { copyText } from "@/lib/clipboard";
 import { useContextMenu, type ContextMenuItem } from "@/components/shell/ContextMenu";
 import { NoteCard, noteCardAt } from "@/components/conversation/NoteCard";
 import { isColorMark, type MarkKind, type TextMark } from "@/lib/markAnchoring";
+import { useSessionAnnotations } from "@/lib/annotations";
 import {
   addMark,
   markEndRect,
@@ -15,6 +16,7 @@ import {
   removeMarks,
   rowsInRange,
   setMarkNote,
+  updateMarkMeta,
 } from "@/lib/markPainter";
 
 /** Menu order is the spectrum; the kind ids are storage and stay as they were. */
@@ -72,6 +74,7 @@ export function useMarks(
   onHint?: (text: string) => void,
 ) {
   const menu = useContextMenu();
+  const { bookmarks, marks: sessionMarks } = useSessionAnnotations(sessionId);
   const [cue, setCue] = useState<Range | null>(null);
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const clickTimer = useRef(0);
@@ -205,6 +208,11 @@ export function useMarks(
     }, 0);
   };
 
+  const activeMark = note ? sessionMarks.find((item) => item.id === note.markId) : undefined;
+  const knownTags = Array.from(new Set([
+    ...bookmarks.flatMap((item) => item.tags ?? []),
+    ...sessionMarks.flatMap((item) => item.tags ?? []),
+  ])).sort((a, b) => a.localeCompare(b));
   const cueRect = cue ? lastRect(cue) : null;
   const element = (
     <>
@@ -218,6 +226,15 @@ export function useMarks(
           value={noteText}
           onChange={setNoteText}
           onSave={(value) => setMarkNote(sessionId, note.markId, value)}
+          tags={activeMark?.tags ?? []}
+          knownTags={knownTags}
+          onTagsChange={(nextTags) => {
+            void updateMarkMeta(sessionId, note.markId, { tags: nextTags }).catch(onError);
+          }}
+          flagged={Boolean(activeMark?.flagged)}
+          onFlaggedChange={(nextFlagged) => {
+            void updateMarkMeta(sessionId, note.markId, { flagged: nextFlagged }).catch(onError);
+          }}
           onError={onError}
           onClose={() => setNote(null)}
           head={

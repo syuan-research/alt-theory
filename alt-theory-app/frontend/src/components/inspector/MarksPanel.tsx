@@ -3,11 +3,15 @@ import { useConversationContext } from "@/context/ConversationContext";
 import { useMainView } from "@/context/MainView";
 import { useApp } from "@/context/AppProvider";
 import { fetchMarkedItems, type MarkedItem, type MarkedScope } from "@/api/sessions";
-import { useAnnotationsCommitted } from "@/lib/annotations";
-import { usePaneMemory } from "@/lib/paneMemory";
+import { setBookmark, useAnnotationsCommitted } from "@/lib/annotations";
+import { updateMarkMeta } from "@/lib/markPainter";
 import { sessionTitle } from "@/lib/sessionList";
-import { arrangeMarked, type MarkedArrangement } from "@/lib/markedItems";
-import { MenuButton } from "@/components/inspector/FolderList";
+import {
+  arrangeMarked,
+  formatMarkedText,
+  tagCountsOf,
+  type MarkedArrangement,
+} from "@/lib/markedItems";
 import { putSessionFileContent } from "@/api/session-files";
 import { createAndOpenNote } from "@/lib/fileMenu";
 import { conversationAddress } from "@/lib/sessionDrag";
@@ -15,14 +19,52 @@ import { useShell } from "@/context/ShellContext";
 import { useFindTarget } from "@/lib/find";
 import { conversationLabel, markedNote } from "@/lib/markedNote";
 import { fileNameDate } from "@/lib/format";
+import { Grab } from "@/components/ui/Grab";
+import { NoteCard, noteCardAt } from "@/components/conversation/NoteCard";
 import { currentLang, t } from "@/i18n";
 
+function itemKey(item: MarkedItem): string {
+  return `${item.sessionId}:${item.id ?? `${item.kind}:${item.row}`}`;
+}
+
+function dragPayloadForItem(item: MarkedItem): string {
+  const reference = conversationAddress(item.sessionId, item.row);
+  const text = formatMarkedText(item.text);
+  const tags = item.tags?.length ? item.tags.map((tag) => `#${tag}`).join(" ") : "";
+  const header = [reference, item.flagged ? "[Important]" : "", tags].filter(Boolean).join(" ");
+  return [
+    header,
+    item.kind === "bookmark" ? "" : `> ${text.replace(/\n/g, "\n> ")}`,
+    item.note?.trim() ?? "",
+  ].filter(Boolean).join("\n");
+}
+
+function dragPayloadForTag(tag: string, items: readonly MarkedItem[]): string {
+  const lines = [`### #${tag} (${items.length})`];
+  for (const item of items) {
+    const reference = conversationAddress(item.sessionId, item.row);
+    const flag = item.flagged ? " [Important]" : "";
+    const otherTags = (item.tags ?? []).map((entry) => `#${entry}`).join(" ");
+    lines.push(`- ${reference}${flag}${otherTags ? ` ${otherTags}` : ""}`);
+    const text = formatMarkedText(item.text);
+    if (text) {
+      const clipped = text.length > 260 ? `${text.slice(0, 260).trimEnd()}…` : text;
+      lines.push(`  > ${clipped.replace(/\n/g, "\n  > ")}`);
+    }
+    if (item.note?.trim()) lines.push(`  ${t("Note: {note}", { note: item.note.trim() })}`);
+  }
+  return lines.join("\n");
+}
+
 /**
- * The collection (owner 2026-11-26): a right-pane tab listing the user's
- * bookmarks and marks, so they can be re-read and dragged to the composer or
- * a note beside the conversation. This conversation is always in; the scope
- * extends to its family, project or every conversation. One conversation reads
- * best as one stream in conversation order; once extended, grouped by source.
+ * The collection (owner 2026-11-26; Batch 4 F2 flush filter header + tags &
+ * Important flag): lists bookmarks and reader marks.
+ *
+ * - Works even when no conversation is open (`sessionId === null` defaults to
+ *   all accessible conversations via `GET /api/marked`).
+ * - Switching to a specific conversation resets scope to `"this"` so each
+ *   conversation opens predictably on its own annotations (widening scope is
+ *   one click in place without leaving the conversation).
  */
 export function MarksPanel() {
   const conv = useConversationContext();
@@ -31,15 +73,41 @@ export function MarksPanel() {
   const main = useMainView();
   const shell = useShell();
   const [writing, setWriting] = useState(false);
-  const [scope, setScope] = usePaneMemory<MarkedScope>("marks:scope", "this");
-  // null = the default for the scope: by time in one conversation, by source once extended.
-  const [chosen, setChosen] = usePaneMemory<MarkedArrangement | null>("marks:arrange", null);
-  const [query, setQuery] = usePaneMemory("marks:query", "");
-  const [searchOpen, setSearchOpen] = useState(Boolean(query));
+  const [scope, setScope] = useState<MarkedScope>(sessionId ? "this" : "all");
+  // null = default for the scope: by time in one conversation, by source once extended.
+  const [chosen, setChosen] = useState<MarkedArrangement | null>(null);
+  const [query, setQuery] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [onlyFlagged, setOnlyFlagged] = useState(false);
+  const [selectedTags, setSelectedTags] = useState<Set<string>>(() => new Set());
+  const [tagsExpanded, setTagsExpanded] = useState(false);
+  const [tagFilterQuery, setTagFilterQuery] = useState("");
+  const [tagsOverflow, setTagsOverflow] = useState(false);
   const [items, setItems] = useState<MarkedItem[] | null>(null);
   const [error, setError] = useState("");
+  const [editing, setEditing] = useState<{
+    item: MarkedItem;
+    at: { left: number; top: number };
+    anchor: HTMLElement | null;
+    note: string;
+    tags: string[];
+    flagged: boolean;
+  } | null>(null);
+
   const filterRowRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const tagScrollRef = useRef<HTMLDivElement>(null);
+
+  // Reset scope cleanly when entering/switching conversations or clearing to idle.
+  useEffect(() => {
+    setScope(sessionId ? "this" : "all");
+    setChosen(null);
+    setSelectedTags(new Set());
+    setOnlyFlagged(false);
+    setTagsExpanded(false);
+    setTagFilterQuery("");
+  }, [sessionId]);
+
   useFindTarget(filterRowRef, {
     focus: () => {
       setSearchOpen(true);
@@ -49,37 +117,113 @@ export function MarksPanel() {
       }, 0);
     },
   });
+
   // Refreshes only after server writes commit (eliminates optimistic PUT-vs-GET races).
   const committed = useAnnotationsCommitted();
+  const effectiveScope: MarkedScope = sessionId ? scope : "all";
 
   useEffect(() => {
-    if (!sessionId) return;
     let live = true;
-    fetchMarkedItems(sessionId, scope)
+    fetchMarkedItems(sessionId, effectiveScope)
       .then((next) => { if (live) { setItems(next); setError(""); } })
       .catch((reason) => { if (live) setError(reason instanceof Error ? reason.message : String(reason)); });
     return () => { live = false; };
-  }, [sessionId, scope, committed]);
+  }, [sessionId, effectiveScope, committed]);
 
-  const arrangement = chosen ?? (scope === "this" ? "time" : "source");
+  const arrangement: MarkedArrangement = chosen ?? (effectiveScope === "this" ? "time" : "source");
   const summaries = app.sessionIndex.byId;
   const titleOf = (id: string) => {
     const summary = summaries.get(id);
     return summary ? sessionTitle(summary, app.sessionDisplayNames, app.sessions) : id;
   };
+
+  const allItems = items ?? [];
+  const tagCounts = useMemo(() => tagCountsOf(allItems, selectedTags), [allItems, selectedTags]);
+  const knownTags = useMemo(() => tagCounts.map(([tag]) => tag), [tagCounts]);
+  const flaggedCount = useMemo(() => allItems.filter((item) => item.flagged).length, [allItems]);
+
   const groups = useMemo(
-    () => arrangeMarked(items ?? [], arrangement, sessionId ?? "", query, (id) => summaries.get(id)?.updatedAt ?? ""),
-    [items, arrangement, sessionId, query, summaries],
+    () => arrangeMarked(
+      allItems,
+      arrangement,
+      sessionId ?? "",
+      query,
+      (id) => summaries.get(id)?.updatedAt ?? "",
+      { onlyFlagged, tags: selectedTags },
+    ),
+    [allItems, arrangement, sessionId, query, summaries, onlyFlagged, selectedTags],
   );
+
+  // Detect horizontal overflow on the 1-line tag strip for a subtle right-edge fade.
+  useLayoutEffect(() => {
+    const el = tagScrollRef.current;
+    if (!el || tagsExpanded) { setTagsOverflow(false); return; }
+    const check = () => setTagsOverflow(el.scrollWidth > el.clientWidth + 2);
+    check();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(check) : null;
+    ro?.observe(el);
+    return () => ro?.disconnect();
+  }, [tagCounts, tagsExpanded]);
 
   const jump = (target: string, row: string) => {
     shell.openApp();
     main.openCatalogSession(target, { row });
   };
-  const setExtent = (next: MarkedScope) => {
-    setScope((prev) => (prev === next ? "this" : next));
-    setChosen(null);
+
+  const toggleTag = (tag: string) => {
+    setSelectedTags((prev) => {
+      const next = new Set(prev);
+      if (next.has(tag)) next.delete(tag);
+      else next.add(tag);
+      return next;
+    });
   };
+
+  const hasActiveFilter = onlyFlagged || selectedTags.size > 0 || Boolean(query.trim());
+  const clearFilters = () => {
+    setOnlyFlagged(false);
+    setSelectedTags(new Set());
+    setQuery("");
+    setTagFilterQuery("");
+  };
+
+  const patchLocalItem = (target: MarkedItem, patch: Partial<MarkedItem>) => {
+    const key = itemKey(target);
+    setItems((prev) => prev?.map((entry) => (itemKey(entry) === key ? { ...entry, ...patch } : entry)) ?? prev);
+  };
+
+  const toggleFlagged = (item: MarkedItem) => {
+    const nextFlagged = !item.flagged;
+    patchLocalItem(item, { flagged: nextFlagged || undefined });
+    const req = item.kind === "bookmark"
+      ? setBookmark(item.sessionId, item.row, item.note ?? "", { flagged: nextFlagged })
+      : item.id
+        ? updateMarkMeta(item.sessionId, item.id, { flagged: nextFlagged })
+        : Promise.resolve();
+    void req.catch((reason) => {
+      patchLocalItem(item, { flagged: item.flagged });
+      setError(reason instanceof Error ? reason.message : String(reason));
+    });
+  };
+
+  const openEditor = (item: MarkedItem, anchorEl: HTMLElement) => {
+    setEditing({
+      item,
+      at: noteCardAt(anchorEl.getBoundingClientRect()),
+      anchor: anchorEl,
+      note: item.note ?? "",
+      tags: [...(item.tags ?? [])],
+      flagged: Boolean(item.flagged),
+    });
+  };
+
+  const startTagDrag = (event: React.DragEvent, tag: string) => {
+    const matching = allItems.filter((item) => item.tags?.includes(tag));
+    if (!matching.length) return;
+    event.dataTransfer.setData("text/plain", dragPayloadForTag(tag, matching));
+    event.dataTransfer.effectAllowed = "copy";
+  };
+
   // Zotero's "note from annotations": the list as shown, written once to a new note.
   const makeNote = async () => {
     if (!sessionId || writing) return;
@@ -90,7 +234,7 @@ export function MarksPanel() {
         const names = app.sessionDisplayNames[id];
         return conversationLabel(names?.alias ?? null, names?.snippet ?? titleOf(id), id);
       };
-      const content = markedNote(groups, { date, scope, arrangement, labelOf });
+      const content = markedNote(groups, { date, scope: effectiveScope, arrangement, labelOf });
       await createAndOpenNote({
         sessionId,
         draftPrimaryDir: null,
@@ -112,141 +256,441 @@ export function MarksPanel() {
       setWriting(false);
     }
   };
+
   const hasProject = Boolean(sessionId && summaries.get(sessionId)?.workspacePrimaryDir);
   const total = groups.reduce((n, group) => n + group.items.length, 0);
+  const scopeOptions: [MarkedScope, string][] = sessionId
+    ? [
+        ["this", t("This")],
+        ["family", t("Family")],
+        ...(hasProject ? ([["project", t("Project")]] as [MarkedScope, string][]) : []),
+        ["all", t("All")],
+      ]
+    : [["all", t("All conversations")]];
 
-  if (!sessionId) return <div className="rp-empty">{t("Open a conversation to see its bookmarks and marks.")}</div>;
+  const filteredTagCounts = useMemo(() => {
+    const q = tagFilterQuery.trim().toLowerCase();
+    return q ? tagCounts.filter(([tag]) => tag.toLowerCase().includes(q)) : tagCounts;
+  }, [tagCounts, tagFilterQuery]);
+
   return (
     <div className="marks-panel">
-      <div className="frow" ref={filterRowRef}>
-        <MenuButton
-          icon="ph-sort-ascending"
-          label={arrangement === "time" ? t("By time") : t("By source")}
-          choices={[
-            { label: t("By time"), on: arrangement === "time", onSelect: () => setChosen("time") },
-            { label: t("By source"), on: arrangement === "source", onSelect: () => setChosen("source") },
-          ]}
-        />
-        <span className="flabel">{t("Extend to")}</span>
-        {([["family", t("Family")], ...(hasProject ? [["project", t("Project")]] : []), ["all", t("All")]] as [MarkedScope, string][]).map(([key, label]) => (
-          <button key={key} type="button" className={`fcard${scope === key ? " on" : ""}`} aria-pressed={scope === key} onClick={() => setExtent(key)}>
-            {scope === key ? <i className="ph ph-check" /> : null}
-            {label}
+      <div className="marks-filter" ref={filterRowRef}>
+        {/* Row 0: Sort + utility actions */}
+        <div className="marks-row">
+          <span className="marks-lead" data-tip={t("Sort")} aria-label={t("Sort")}>
+            <i className="ph ph-arrows-down-up" aria-hidden="true" />
+          </span>
+          <div className="marks-opts">
+            {([["time", t("By time")], ["source", t("By source")], ["tag", t("By tag")]] as [MarkedArrangement, string][]).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                className={`fcard${arrangement === key ? " on" : ""}`}
+                aria-pressed={arrangement === key}
+                onClick={() => setChosen(key)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <span className="fspacer" />
+          {hasActiveFilter ? (
+            <button type="button" className="marks-clear" onClick={clearFilters}>
+              {t("Clear")}
+            </button>
+          ) : null}
+          {sessionId ? (
+            <button
+              type="button"
+              className="fsearch-btn"
+              data-tip={t("Make a note from these")}
+              aria-label={t("Make a note from these")}
+              disabled={writing || total === 0}
+              onClick={() => void makeNote()}
+            >
+              <i className="ph ph-note-pencil" />
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className={`fsearch-btn${searchOpen || query ? " on" : ""}`}
+            data-tip={t("Search within these")}
+            aria-label={t("Search within these")}
+            onClick={() => { if (searchOpen) { setSearchOpen(false); setQuery(""); } else setSearchOpen(true); }}
+          >
+            <i className="ph ph-magnifying-glass" />
           </button>
-        ))}
-        <span className="fspacer" />
-        <button
-          type="button"
-          className="fsearch-btn"
-          data-tip={t("Make a note from these")}
-          aria-label={t("Make a note from these")}
-          disabled={writing || total === 0}
-          onClick={() => void makeNote()}
-        >
-          <i className="ph ph-note-pencil" />
-        </button>
-        <button
-          type="button"
-          className={`fsearch-btn${searchOpen || query ? " on" : ""}`}
-          data-tip={t("Search within these")}
-          aria-label={t("Search within these")}
-          onClick={() => { if (searchOpen) { setSearchOpen(false); setQuery(""); } else setSearchOpen(true); }}
-        >
-          <i className="ph ph-magnifying-glass" />
-        </button>
-      </div>
-      {searchOpen ? (
-        <div className="fsearch">
-          <input ref={searchInputRef} autoFocus placeholder={t("Search…")} value={query} onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setSearchOpen(false); setQuery(""); } }} />
         </div>
-      ) : null}
+
+        {searchOpen ? (
+          <div className="fsearch">
+            <input
+              ref={searchInputRef}
+              autoFocus
+              placeholder={t("Search…")}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") { event.stopPropagation(); setSearchOpen(false); setQuery(""); }
+              }}
+            />
+          </div>
+        ) : null}
+
+        {/* Row 1: Scope + Important flag filter */}
+        <div className="marks-row">
+          <span className="marks-lead" data-tip={t("Scope")} aria-label={t("Scope")}>
+            <i className="ph ph-stack" aria-hidden="true" />
+          </span>
+          <div className="marks-opts">
+            {scopeOptions.map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                className={`fcard${effectiveScope === key ? " on" : ""}`}
+                aria-pressed={effectiveScope === key}
+                onClick={() => {
+                  if (!sessionId) return;
+                  setScope(key);
+                  setChosen(null);
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <span className="fspacer" />
+          <button
+            type="button"
+            className={`fcard marks-flag-filter${onlyFlagged ? " on" : ""}`}
+            aria-pressed={onlyFlagged}
+            data-tip={t("Only important")}
+            aria-label={t("Only important")}
+            onClick={() => setOnlyFlagged((prev) => !prev)}
+          >
+            <i className={`ph ${onlyFlagged ? "ph-flag-fill" : "ph-flag"}`} aria-hidden="true" />
+            {flaggedCount > 0 ? <span className="n">{flaggedCount}</span> : null}
+          </button>
+        </div>
+
+        {/* Row 2: Tags (auto-hidden when current scope has no tags) */}
+        {tagCounts.length > 0 ? (
+          <>
+            <div className={`marks-row marks-tags-row${tagsExpanded ? " is-expanded" : ""}`}>
+              <span className="marks-lead" data-tip={t("Tags")} aria-label={t("Tags")}>
+                <i className="ph ph-tag" aria-hidden="true" />
+              </span>
+              {!tagsExpanded ? (
+                <div className={`marks-tags-wrap${tagsOverflow ? " has-overflow" : ""}`}>
+                  <div
+                    ref={tagScrollRef}
+                    className="marks-tags-scroll"
+                    onWheel={(event) => {
+                      const el = event.currentTarget;
+                      if (Math.abs(event.deltaY) > Math.abs(event.deltaX) && el.scrollWidth > el.clientWidth) {
+                        el.scrollLeft += event.deltaY;
+                        event.preventDefault();
+                      }
+                    }}
+                  >
+                    {tagCounts.map(([tag, count]) => (
+                      <button
+                        key={tag}
+                        type="button"
+                        className={`mk-tag-chip interactive${selectedTags.has(tag) ? " on" : ""}`}
+                        aria-pressed={selectedTags.has(tag)}
+                        draggable
+                        onDragStart={(event) => startTagDrag(event, tag)}
+                        onClick={() => toggleTag(tag)}
+                      >
+                        <span className="hash">#</span>
+                        {tag}
+                        <span className="cnt">{count}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="marks-tags-expanded">
+                  {tagCounts.length > 6 ? (
+                    <input
+                      type="text"
+                      className="marks-tag-search"
+                      value={tagFilterQuery}
+                      placeholder={t("Filter tags…")}
+                      onChange={(event) => setTagFilterQuery(event.target.value)}
+                    />
+                  ) : null}
+                  <div className="marks-tags-grid">
+                    {filteredTagCounts.length === 0 ? (
+                      <span className="marks-tags-empty">{t("No matching tags")}</span>
+                    ) : (
+                      filteredTagCounts.map(([tag, count]) => (
+                        <button
+                          key={tag}
+                          type="button"
+                          className={`mk-tag-chip interactive${selectedTags.has(tag) ? " on" : ""}`}
+                          aria-pressed={selectedTags.has(tag)}
+                          draggable
+                          onDragStart={(event) => startTagDrag(event, tag)}
+                          onClick={() => toggleTag(tag)}
+                        >
+                          <span className="hash">#</span>
+                          {tag}
+                          <span className="cnt">{count}</span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+            <Grab
+              className={`marks-grab${tagsExpanded ? " expanded" : ""}`}
+              folded={!tagsExpanded}
+              onFold={(folded) => {
+                setTagsExpanded(!folded);
+                if (folded) setTagFilterQuery("");
+              }}
+              toward="up"
+            />
+          </>
+        ) : null}
+      </div>
+
       {error ? <div className="rp-empty">{error}</div> : null}
       {!error && items && total === 0 ? (
         <div className="rp-empty">
-          {query ? t("Nothing matches.") : t("No bookmarks or marks yet. Bookmark a message from its ⋯ menu; mark text by selecting it and right-clicking.")}
+          {hasActiveFilter
+            ? t("Nothing matches.")
+            : t("No bookmarks or marks yet. Bookmark a message from its ⋯ menu; mark text by selecting it and right-clicking.")}
         </div>
       ) : null}
+
       {groups.map((group) => (
-        <div key={group.sessionId ?? "all"}>
+        <div key={group.tag !== undefined ? `tag:${group.tag ?? "__untagged"}` : (group.sessionId ?? "all")}>
           {group.sessionId ? (
-            <button type="button" className="sect-head marks-source" data-tip={t("Open conversation")} onClick={() => group.sessionId !== sessionId && main.openCatalogSession(group.sessionId!)}>
+            <button
+              type="button"
+              className="sect-head marks-source"
+              data-tip={t("Open conversation")}
+              onClick={() => group.sessionId !== sessionId && main.openCatalogSession(group.sessionId!)}
+            >
               <i className="ph ph-chat-text" />
               <span className="marks-source-title">{titleOf(group.sessionId)}</span>
               {group.sessionId === sessionId ? <span className="marks-here">{t("This conversation")}</span> : null}
               <span className="n">{group.items.length}</span>
             </button>
+          ) : group.tag !== undefined ? (
+            <div
+              className={`sect-head marks-tag-head${group.tag ? " draggable" : ""}`}
+              draggable={Boolean(group.tag)}
+              data-tip={group.tag ? t("Drag tag group to composer") : undefined}
+              onDragStart={group.tag ? (event) => startTagDrag(event, group.tag!) : undefined}
+            >
+              <i className="ph ph-tag" aria-hidden="true" />
+              <span className="marks-source-title">{group.tag ? `#${group.tag}` : t("Untagged")}</span>
+              <span className="n">{group.items.length}</span>
+            </div>
           ) : null}
+
           {group.items.map((item, index) => (
             <MarkedCard
-              key={`${item.sessionId}:${item.kind}:${item.row}:${index}`}
+              key={`${itemKey(item)}:${index}`}
               item={item}
-              source={!group.sessionId && item.sessionId !== sessionId ? titleOf(item.sessionId) : null}
+              source={!group.sessionId && effectiveScope !== "this" ? titleOf(item.sessionId) : null}
+              selectedTags={selectedTags}
               onJump={jump}
+              onToggleFlag={toggleFlagged}
+              onEdit={openEditor}
+              onToggleTag={toggleTag}
+              onTagDrag={startTagDrag}
             />
           ))}
         </div>
       ))}
+
+      {editing ? (
+        <NoteCard
+          key={itemKey(editing.item)}
+          at={editing.at}
+          label={editing.item.kind === "bookmark" ? t("Bookmark note") : t("Note")}
+          anchor={editing.anchor}
+          value={editing.note}
+          onChange={(next) => setEditing((prev) => (prev ? { ...prev, note: next } : prev))}
+          onSave={async (nextNote) => {
+            patchLocalItem(editing.item, { note: nextNote });
+            if (editing.item.kind === "bookmark") {
+              await setBookmark(editing.item.sessionId, editing.item.row, nextNote);
+            } else if (editing.item.id) {
+              await updateMarkMeta(editing.item.sessionId, editing.item.id, { note: nextNote });
+            }
+          }}
+          tags={editing.tags}
+          knownTags={knownTags}
+          onTagsChange={(nextTags) => {
+            setEditing((prev) => (prev ? { ...prev, tags: nextTags } : prev));
+            patchLocalItem(editing.item, { tags: nextTags.length ? nextTags : undefined });
+            const req = editing.item.kind === "bookmark"
+              ? setBookmark(editing.item.sessionId, editing.item.row, editing.note, { tags: nextTags })
+              : editing.item.id
+                ? updateMarkMeta(editing.item.sessionId, editing.item.id, { tags: nextTags })
+                : Promise.resolve();
+            void req.catch((reason) => setError(reason instanceof Error ? reason.message : String(reason)));
+          }}
+          flagged={editing.flagged}
+          onFlaggedChange={(nextFlagged) => {
+            setEditing((prev) => (prev ? { ...prev, flagged: nextFlagged } : prev));
+            patchLocalItem(editing.item, { flagged: nextFlagged || undefined });
+            const req = editing.item.kind === "bookmark"
+              ? setBookmark(editing.item.sessionId, editing.item.row, editing.note, { flagged: nextFlagged })
+              : editing.item.id
+                ? updateMarkMeta(editing.item.sessionId, editing.item.id, { flagged: nextFlagged })
+                : Promise.resolve();
+            void req.catch((reason) => setError(reason instanceof Error ? reason.message : String(reason)));
+          }}
+          onError={(reason) => setError(reason instanceof Error ? reason.message : String(reason))}
+          onClose={() => setEditing(null)}
+          head={
+            <>
+              {editing.item.kind === "bookmark" ? (
+                <i className="ph ph-bookmark-simple" aria-hidden="true" />
+              ) : editing.item.kind === "under" ? (
+                <i className="ph ph-text-underline" aria-hidden="true" />
+              ) : editing.item.kind === "strike" ? (
+                <i className="ph ph-text-strikethrough" aria-hidden="true" />
+              ) : (
+                <span className="note-swatch" style={{ background: `var(--${editing.item.kind})` }} aria-hidden="true" />
+              )}
+              <span>{editing.item.kind === "bookmark" ? t("Bookmark note") : t("Note")}</span>
+            </>
+          }
+        />
+      ) : null}
     </div>
   );
 }
 
 const roleLabel = (role: MarkedItem["role"]) => role === "user" ? t("You") : role === "assistant" ? t("Alt") : t("Message");
 
-function MarkedCard({ item, source, onJump }: {
+function MarkedCard({
+  item,
+  source,
+  selectedTags,
+  onJump,
+  onToggleFlag,
+  onEdit,
+  onToggleTag,
+  onTagDrag,
+}: {
   item: MarkedItem;
-  /** The conversation's title when the list mixes conversations. */
+  /** The conversation's title only when the list mixes conversations. */
   source: string | null;
+  selectedTags: ReadonlySet<string>;
   onJump: (sessionId: string, row: string) => void;
+  onToggleFlag: (item: MarkedItem) => void;
+  onEdit: (item: MarkedItem, anchor: HTMLElement) => void;
+  onToggleTag: (tag: string) => void;
+  onTagDrag: (event: React.DragEvent, tag: string) => void;
 }) {
   const textRef = useRef<HTMLDivElement>(null);
   const [long, setLong] = useState(false);
   const [open, setOpen] = useState(false);
+  const displayText = useMemo(() => formatMarkedText(item.text), [item.text]);
+
   useLayoutEffect(() => {
     const el = textRef.current;
     if (el && !open) setLong(el.scrollHeight > el.clientHeight + 1);
-  }, [item.text, open]);
+  }, [displayText, open]);
+
   const reachable = item.order >= 0;
-  const reference = conversationAddress(item.sessionId, item.row);
-  const dragText = [
-    reference,
-    item.kind === "bookmark" ? "" : `> ${item.text.replace(/\n/g, "\n> ")}`,
-    item.note?.trim() ?? "",
-  ].filter(Boolean).join("\n");
+  const dragText = dragPayloadForItem(item);
   const icon = item.kind === "bookmark" ? "ph-bookmark-simple" : item.kind === "under" ? "ph-text-underline" : item.kind === "strike" ? "ph-text-strikethrough" : null;
+  const expandable = long || open;
+
   return (
     <div
-      className={`mk-item${reachable ? "" : " gone"}`}
+      className={`mk-item${reachable ? "" : " gone"}${item.flagged ? " flagged" : ""}`}
       draggable
       onDragStart={(event) => {
         event.dataTransfer.setData("text/plain", dragText);
         event.dataTransfer.effectAllowed = "copy";
       }}
       onClick={(event) => {
-        if (!reachable || !window.getSelection()?.isCollapsed || (event.target as HTMLElement).closest("button")) return;
-        onJump(item.sessionId, item.row);
+        if (!window.getSelection()?.isCollapsed || (event.target as HTMLElement).closest("button")) return;
+        if (expandable && (event.target as HTMLElement).closest(".mk-text")) return;
+        if (reachable) onJump(item.sessionId, item.row);
       }}
       data-tip={reachable ? undefined : t("Not on this conversation's current branch")}
     >
       <div className="mk-meta">
         {icon ? <i className={`ph ${icon}`} aria-hidden="true" /> : <span className="mk-swatch" style={{ background: `var(--${item.kind})` }} aria-hidden="true" />}
-        <span>{roleLabel(item.role)}{item.thinking ? ` · ${t("Thinking")}` : ""}</span>
-        {source ? <span className="mk-source">{source}</span> : null}
+        <span className="mk-role">{roleLabel(item.role)}{item.thinking ? ` · ${t("Thinking")}` : ""}</span>
+        {source ? <span className="mk-source" title={source}>{source}</span> : null}
+        <span className="mk-actions">
+          {reachable ? (
+            <button
+              type="button"
+              className="mk-act-btn hover-only"
+              data-tip={t("Jump to message")}
+              aria-label={t("Jump to message")}
+              onClick={(event) => { event.stopPropagation(); onJump(item.sessionId, item.row); }}
+            >
+              <i className="ph ph-arrow-up-right" aria-hidden="true" />
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="mk-act-btn hover-only"
+            data-tip={t("Edit note")}
+            aria-label={t("Edit note")}
+            onClick={(event) => { event.stopPropagation(); onEdit(item, event.currentTarget); }}
+          >
+            <i className="ph ph-pencil-simple" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className={`mk-flag-btn${item.flagged ? " on" : ""}`}
+            aria-pressed={Boolean(item.flagged)}
+            data-tip={item.flagged ? t("Unmark important") : t("Mark important")}
+            aria-label={item.flagged ? t("Unmark important") : t("Mark important")}
+            onClick={(event) => { event.stopPropagation(); onToggleFlag(item); }}
+          >
+            <i className={`ph ${item.flagged ? "ph-flag-fill" : "ph-flag"}`} aria-hidden="true" />
+          </button>
+        </span>
       </div>
-      <div ref={textRef} className={`mk-text mk-${item.kind}${open ? " open" : ""}`}>
-        {item.kind === "bookmark" ? item.text || t("(no text)") : <span>{item.text}</span>}
+      <div
+        ref={textRef}
+        className={`mk-text mk-${item.kind}${open ? " open" : ""}${expandable ? " expandable" : ""}`}
+        title={expandable ? t("Click to expand or collapse") : undefined}
+        onClick={expandable ? (event) => {
+          if (!window.getSelection()?.isCollapsed) return;
+          event.stopPropagation();
+          setOpen((value) => !value);
+        } : undefined}
+      >
+        {item.kind === "bookmark" ? displayText || t("(no text)") : <span>{displayText}</span>}
       </div>
-      {long || open ? (
-        <button type="button" className="mk-more" onClick={() => setOpen((value) => !value)}>
-          {open ? t("Collapse") : t("Expand")}
-        </button>
-      ) : null}
       {item.note?.trim() ? <div className="mk-note">{item.note}</div> : null}
-      {item.at && item.at.row !== item.row ? (
-        <button type="button" className="mk-at" data-tip={t("The latest message when this was bookmarked")} onClick={() => onJump(item.sessionId, item.at!.row)}>
-          <i className="ph ph-clock-counter-clockwise" aria-hidden="true" />
-          <span>{item.at.text}</span>
-        </button>
+      {item.tags?.length ? (
+        <div className="mk-tags">
+          {item.tags.map((tag) => (
+            <button
+              key={tag}
+              type="button"
+              className={`mk-tag-chip interactive${selectedTags.has(tag) ? " on" : ""}`}
+              aria-pressed={selectedTags.has(tag)}
+              draggable
+              onDragStart={(event) => { event.stopPropagation(); onTagDrag(event, tag); }}
+              onClick={(event) => { event.stopPropagation(); onToggleTag(tag); }}
+            >
+              <span className="hash">#</span>
+              {tag}
+            </button>
+          ))}
+        </div>
       ) : null}
     </div>
   );

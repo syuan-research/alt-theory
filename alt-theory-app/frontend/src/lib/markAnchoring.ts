@@ -77,10 +77,34 @@ export function lineBoxes(rects: readonly Box[]): Box[] {
   return lines;
 }
 
+/** Normalize user-typed tag text (strip leading #, collapse whitespace). */
+export function normalizeTag(raw: string): string {
+  return raw.trim().replace(/^#+/, "").replace(/\s+/g, "-").slice(0, 40);
+}
+
 /** The mark with its note set; a blank note removes it. */
 export function withNote(mark: TextMark, note: string): TextMark {
   const { note: _old, ...rest } = mark;
   return note.trim() ? { ...rest, note } : rest;
+}
+
+/** Update any subset of a mark's annotation metadata (note, tags, flagged). */
+export function withMarkMeta(
+  mark: TextMark,
+  patch: { note?: string; tags?: string[]; flagged?: boolean },
+): TextMark {
+  let next: TextMark = { ...mark };
+  if (patch.note !== undefined) next = withNote(next, patch.note);
+  if (patch.tags !== undefined) {
+    const clean = [...new Set(patch.tags.map(normalizeTag).filter(Boolean))].slice(0, 32);
+    const { tags: _oldTags, ...rest } = next;
+    next = clean.length ? { ...rest, tags: clean } : rest;
+  }
+  if (patch.flagged !== undefined) {
+    const { flagged: _oldFlag, ...rest } = next;
+    next = patch.flagged ? { ...rest, flagged: true } : rest;
+  }
+  return next;
 }
 
 /** What the scrub rail shows for one turn (owner 2026-11-26): a dot when

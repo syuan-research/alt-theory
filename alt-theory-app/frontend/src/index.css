@@ -591,9 +591,21 @@
     border-radius: var(--r-lg);
     box-shadow: var(--shadow-popup);
   }
-  .bookmark-popover { position: fixed; z-index: 110; width: min(280px, calc(100vw - 16px)); padding: var(--space-control); color: var(--ink); background: var(--surface); border-radius: var(--r-md); box-shadow: var(--shadow-popup); }
+  .bookmark-popover { position: fixed; z-index: 110; width: min(312px, calc(100vw - 16px)); padding: var(--space-control); color: var(--ink); background: var(--surface); border-radius: var(--r-md); box-shadow: var(--shadow-popup); }
   .bookmark-popover-head { display: flex; justify-content: space-between; align-items: center; color: var(--text-3); margin-bottom: var(--space-tight); padding-bottom: var(--space-tight); border-bottom: 1px solid var(--hairline); }
+  .bookmark-popover-head-actions { display: flex; align-items: center; gap: 2px; }
   .bookmark-popover-title { display: flex; align-items: center; gap: var(--space-hair); font-size: var(--fs-secondary); color: var(--text-2); }
+  .note-flag-btn { color: var(--text-3); }
+  .note-flag-btn:hover { color: var(--blue-700); background: color-mix(in srgb, var(--blue-300) 22%, transparent); }
+  .note-flag-btn.on { color: var(--blue-500); background: var(--blue-25); }
+  .note-tags-wrap { position: relative; margin-top: var(--space-tight); padding-top: var(--space-tight); border-top: 1px solid var(--hairline); }
+  .note-tag-box { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 24px; }
+  .note-tag-input { flex: 1; min-width: 84px; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-secondary); padding: 2px; }
+  .note-tag-input::placeholder { color: var(--text-3); opacity: 1; }
+  .note-tag-ac { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 120; background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-sm); box-shadow: var(--shadow-popup); padding: 3px; max-height: 140px; overflow-y: auto; }
+  .note-tag-ac-item { display: block; width: 100%; border: 0; background: none; color: var(--ink); font: inherit; font-size: var(--fs-secondary); padding: 4px 7px; border-radius: 4px; text-align: left; cursor: pointer; }
+  .note-tag-ac-item:hover { background: var(--hover); }
+  .note-tag-ac-item.create { color: var(--blue-700); }
   .bookmark-glyph { width: 16px; height: 16px; display: block; color: var(--text-3); }
   .bookmark-glyph.is-bookmarked { color: var(--blue-500); }
   .bookmark-toggle, .bookmark-corner { border: none; background: transparent; border-radius: var(--r-sm); padding: var(--space-hair); cursor: pointer; }
@@ -751,31 +763,79 @@
   .workspace-close { flex: 0 0 auto; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border: none; border-radius: var(--r-sm); background: transparent; color: var(--text-3); cursor: pointer; opacity: 0; }
   .workspace-row:hover .workspace-close, .workspace-close:focus-visible { opacity: 1; }
   .workspace-close:hover { background: var(--hover); color: var(--ink); }
-  /* The collection (owner 2026-11-26): cards in conversation order; a long node is capped and expands. */
+  /* The collection (owner 2026-11-26; Batch 4 F2 flush filter header + tags & flag). */
+  .marks-filter { padding: var(--space-hair) var(--space-tight) 2px; border-bottom: 1px solid var(--hairline); display: flex; flex-direction: column; gap: 3px; }
+  .marks-row { display: flex; align-items: center; gap: 4px; min-height: 26px; min-width: 0; }
+  .marks-lead { flex: 0 0 auto; width: 20px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-3); font-size: 0.85rem; }
+  .marks-opts { display: flex; align-items: center; gap: 2px; flex-wrap: nowrap; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .marks-opts::-webkit-scrollbar { display: none; }
+  .marks-clear { flex: 0 0 auto; border: 0; background: none; color: var(--blue-500); font: inherit; font-size: var(--fs-micro); padding: 2px 5px; border-radius: var(--r-sm); cursor: pointer; white-space: nowrap; }
+  .marks-clear:hover { background: var(--blue-25); color: var(--blue-700); }
+  .marks-flag-filter { color: var(--text-3); padding: 2px 6px; }
+  .marks-flag-filter:hover { color: var(--blue-700); background: color-mix(in srgb, var(--blue-300) 20%, transparent); }
+  .marks-flag-filter.on { color: var(--blue-700); background: var(--blue-100); font-weight: 600; }
+  .marks-flag-filter.on .n { color: var(--blue-700); }
+  .marks-tags-row.is-expanded { align-items: flex-start; }
+  .marks-tags-row.is-expanded .marks-lead { margin-top: 4px; }
+  .marks-tags-wrap { position: relative; display: flex; align-items: center; flex: 1; min-width: 0; }
+  .marks-tags-scroll { display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; padding: 1px 16px 2px 0; }
+  .marks-tags-scroll::-webkit-scrollbar { display: none; }
+  .marks-tags-wrap.has-overflow::after { content: ""; position: absolute; top: 0; right: 0; bottom: 0; width: 20px; pointer-events: none; background: linear-gradient(to right, transparent, var(--panel)); }
+  .marks-tags-expanded { display: flex; flex-direction: column; gap: 5px; flex: 1; min-width: 0; padding: 1px 0 2px; }
+  .marks-tag-search { width: 100%; border: 0; border-bottom: 1px solid var(--hairline); outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-secondary); padding: 2px 2px 3px; }
+  .marks-tag-search:focus { border-bottom-color: var(--blue-500); }
+  .marks-tags-grid { display: flex; flex-wrap: wrap; gap: 4px; max-height: 152px; overflow-y: auto; }
+  .marks-tags-empty { font-size: var(--fs-secondary); color: var(--text-3); padding: 2px 0; }
+  .marks-grab { display: grid; place-items: center; height: 11px; cursor: grab; touch-action: none; border-radius: var(--r-sm); }
+  .marks-grab::before { content: ""; width: 18px; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--text-3) 34%, transparent); transition: width 0.15s, background 0.15s; }
+  .marks-grab:hover::before, .marks-grab:focus-visible::before { width: 24px; background: var(--text-3); }
+  .marks-grab.expanded::before { width: 22px; background: color-mix(in srgb, var(--blue-500) 55%, transparent); }
+  .marks-grab.expanded:hover::before { width: 26px; background: var(--blue-500); }
+  .marks-grab:focus-visible { outline: none; }
+  /* Alt Theory square-rounded tag chips (6px radius, never 999px pills). */
+  .mk-tag-chip { display: inline-flex; align-items: center; gap: 2px; flex: 0 0 auto; padding: 1px 6px; border: 0; border-radius: var(--r-sm); background: var(--step-on-panel); color: var(--text-2); font: inherit; font-size: var(--fs-micro); line-height: 1.45; white-space: nowrap; }
+  .bookmark-popover .mk-tag-chip { background: var(--card); }
+  .mk-tag-chip .hash { opacity: 0.5; }
+  .mk-tag-chip .cnt { font-size: 10px; color: var(--text-3); margin-left: 2px; }
+  .mk-tag-chip.interactive { cursor: pointer; }
+  .mk-tag-chip.interactive:hover { background: var(--row-active); color: var(--ink); }
+  .mk-tag-chip.on { background: var(--blue-100); color: var(--blue-700); font-weight: 500; }
+  .mk-tag-chip.on .cnt { color: var(--blue-700); }
+  .mk-tag-rm { border: 0; background: none; color: var(--text-3); cursor: pointer; padding: 0 0 0 2px; font-size: 12px; line-height: 1; }
+  .mk-tag-rm:hover { color: var(--danger); }
   .marks-source { width: 100%; }
-  .marks-source .marks-source-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .marks-source .marks-source-title, .marks-tag-head .marks-source-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .marks-tag-head.draggable { cursor: grab; }
   .marks-here { flex: none; font-size: var(--fs-secondary); font-weight: 400; color: var(--text-3); }
-  /* Cards divided by a hairline (owner 2026-11-26); hover is the Changes rows' shade, --hover is lighter than the panel. */
+  /* Cards divided by a hairline (owner 2026-11-26); flagged uses Desks light-blue surface. */
   .mk-item { padding: var(--space-control); border-bottom: 1px solid var(--hairline); cursor: pointer; }
   .mk-item:last-child { border-bottom: none; }
   .mk-item:hover { background: var(--row-active); }
+  .mk-item.flagged { background: var(--blue-25); }
+  .mk-item.flagged:hover { background: color-mix(in srgb, var(--blue-100) 55%, var(--blue-25)); }
   .mk-item.gone { cursor: default; opacity: 0.65; }
   .mk-meta { display: flex; align-items: center; gap: var(--space-tight); min-width: 0; font-size: var(--fs-secondary); color: var(--text-3); }
+  .mk-role { flex: 0 0 auto; white-space: nowrap; }
   .mk-swatch { flex: none; width: 10px; height: 10px; border-radius: 2px; }
-  .mk-source { margin-left: auto; min-width: 0; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .mk-text { margin-top: var(--space-hair); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; color: var(--ink); }
+  .mk-source { min-width: 0; max-width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mk-actions { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; flex: 0 0 auto; }
+  .mk-act-btn, .mk-flag-btn { border: 0; background: none; color: var(--text-3); padding: 2px 4px; border-radius: var(--r-sm); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; font-size: 0.85rem; }
+  .mk-act-btn:hover { background: var(--hover); color: var(--ink); }
+  .mk-act-btn.hover-only { opacity: 0; transition: opacity 0.12s; }
+  .mk-item:hover .mk-act-btn.hover-only, .mk-act-btn.hover-only:focus-visible { opacity: 1; }
+  .mk-flag-btn { opacity: 0.55; }
+  .mk-flag-btn:hover { opacity: 1; background: color-mix(in srgb, var(--blue-300) 22%, transparent); color: var(--blue-700); }
+  .mk-flag-btn.on { opacity: 1; color: var(--blue-500); }
+  .mk-text { margin-top: var(--space-hair); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; color: var(--ink); }
   .mk-text.open { display: block; }
+  .mk-text.expandable { cursor: pointer; }
   .mk-text > span { box-decoration-break: clone; -webkit-box-decoration-break: clone; }
   .mk-hl-1 > span { background: var(--hl-1); } .mk-hl-2 > span { background: var(--hl-2); } .mk-hl-3 > span { background: var(--hl-3); }
   .mk-hl-4 > span { background: var(--hl-4); } .mk-hl-5 > span { background: var(--hl-5); }
   .mk-under > span { text-decoration: underline; text-underline-offset: 3px; }
   .mk-strike > span { text-decoration: line-through; }
-  .mk-more { border: none; background: none; padding: 0; margin-top: var(--space-tight); font-size: var(--fs-secondary); color: var(--text-3); cursor: pointer; }
-  .mk-more:hover { color: var(--ink); }
   .mk-note { margin-top: var(--space-hair); padding-left: var(--space-tight); border-left: 2px solid var(--hairline); white-space: pre-wrap; font-size: var(--fs-secondary); color: var(--text-2); }
-  .mk-at { display: flex; align-items: flex-start; gap: var(--space-hair); width: 100%; margin-top: var(--space-hair); padding: 0; border: none; background: none; text-align: left; font-size: var(--fs-secondary); color: var(--text-3); cursor: pointer; }
-  .mk-at span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .mk-at:hover { color: var(--ink); }
+  .mk-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
   .msg.row-flash, [data-row].row-flash { animation: row-flash 1.4s ease-out; }
   @keyframes row-flash { from { background: var(--blue-100); } to { background: transparent; } }
   /* Popups arrive with the deck's motion: a short fade and rise. */

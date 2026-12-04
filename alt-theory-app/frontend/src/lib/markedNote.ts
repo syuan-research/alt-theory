@@ -1,5 +1,5 @@
 import type { MarkedItem, MarkedScope } from "@/api/sessions";
-import type { MarkedArrangement, MarkedGroup } from "@/lib/markedItems";
+import { formatMarkedText, type MarkedArrangement, type MarkedGroup } from "@/lib/markedItems";
 import { COLOR_SIGN } from "@/lib/markAnchoring";
 import { t } from "@/i18n";
 
@@ -30,20 +30,36 @@ function entry(item: MarkedItem, source: string | null): string {
   const who = item.role === "user" ? t("You") : item.role === "assistant" ? t("Alt") : t("Message");
   const where = `${who}${item.thinking ? ` (${t("Thinking")})` : ""}${source ? ` · ${source}` : ""}`;
   const link = `[↗](conversation:${item.sessionId}#${item.row})`;
+  const badges = [
+    item.flagged ? `⚑` : "",
+    ...(item.tags ?? []).map((tag) => `#${tag}`),
+  ].filter(Boolean).join(" ");
+  const badgeTail = badges ? ` ${badges}` : "";
   const note = item.note?.trim() ? `\n\n${t("Note: {note}", { note: item.note.trim() })}` : "";
   const quoted = (text: string) => text.trim().split("\n").map((line) => `> ${line}`.trimEnd()).join("\n");
-  if (item.kind === "bookmark") return `🔖 **${where}** ${link}\n\n${quoted(item.text)}${note}`;
+  if (item.kind === "bookmark") return `🔖 **${where}**${badgeTail} ${link}\n\n${quoted(item.text)}${note}`;
   const sign = COLOR_SIGN[item.kind as keyof typeof COLOR_SIGN] ?? (item.kind === "under" ? t("Underlined") : t("Struck through"));
-  return `${sign} **${where}**${t(": ")}“${item.text.trim()}” ${link}${note}`;
+  return `${sign} **${where}**${badgeTail}${t(": ")}“${formatMarkedText(item.text)}” ${link}${note}`;
 }
 
 export function markedNote(
   groups: readonly MarkedGroup[],
   options: { date: string; scope: MarkedScope; arrangement: MarkedArrangement; labelOf: (sessionId: string) => string },
 ): string {
-  const order = options.arrangement === "time" ? t("By time") : t("By source");
+  const order = options.arrangement === "time"
+    ? t("By time")
+    : options.arrangement === "tag"
+      ? t("By tag")
+      : t("By source");
   const out = [`# ${t("Bookmarks and marks · {date}", { date: options.date })}`, t("Scope: {scope}", { scope: `${SCOPE_LABEL(options.scope)} · ${order}` })];
   for (const group of groups) {
+    if (group.tag !== undefined) {
+      out.push(`## ${group.tag ? `#${group.tag}` : t("Untagged")}`);
+      const sources = new Set(group.items.map((item) => item.sessionId));
+      const single = sources.size === 1 ? [...sources][0] : null;
+      out.push(group.items.map((item) => entry(item, single ? null : options.labelOf(item.sessionId))).join("\n\n---\n\n"));
+      continue;
+    }
     const sources = new Set(group.items.map((item) => item.sessionId));
     // One conversation gets its heading; a mixed stream names the source on each entry.
     const single = group.sessionId ?? (sources.size === 1 ? [...sources][0] : null);

@@ -19,8 +19,13 @@ function BookmarkGlyph({ marked }: { marked: boolean }) {
 /** Both entry points open this one note card; saved nodes also get a corner marker. */
 export function BookmarkAction({ row }: { row: string }) {
   const { sessionId, notify } = useConversationContext();
-  const { bookmarks } = useSessionAnnotations(sessionId);
-  const marked = bookmarks.some((item) => item.row === row);
+  const { bookmarks, marks } = useSessionAnnotations(sessionId);
+  const bookmark = bookmarks.find((item) => item.row === row);
+  const marked = Boolean(bookmark);
+  const knownTags = Array.from(new Set([
+    ...bookmarks.flatMap((item) => item.tags ?? []),
+    ...marks.flatMap((item) => item.tags ?? []),
+  ])).sort((a, b) => a.localeCompare(b));
   const menu = useContextMenu();
   const [editor, setEditor] = useState<{ left: number; top: number } | null>(null);
   const [note, setNote] = useState("");
@@ -141,6 +146,15 @@ export function BookmarkAction({ row }: { row: string }) {
           canSave={marked}
           onSave={async (next) => {
             await setBookmark(sessionId, row, next);
+          }}
+          tags={bookmark?.tags ?? []}
+          knownTags={knownTags}
+          onTagsChange={(nextTags) => {
+            void setBookmark(sessionId, row, note, { tags: nextTags }).catch(report);
+          }}
+          flagged={Boolean(bookmark?.flagged)}
+          onFlaggedChange={(nextFlagged) => {
+            void setBookmark(sessionId, row, note, { flagged: nextFlagged }).catch(report);
           }}
           onClose={close}
           error={error}

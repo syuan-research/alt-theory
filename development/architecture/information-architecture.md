@@ -394,28 +394,33 @@ surfaces remain designation-gated and absent for everyone else.
     `.child-switch`): no scrollbar and one height; it scrolls by wheel,
     trackpad and the arrow keys, with a partly visible chip at an edge.
     Deleting a conversation drops its open files too.
-  - Bookmarks (Owner 2026-11-26, `components/inspector/MarksPanel.tsx`): the
-    rail entry below Open files lists the conversation's bookmarks and text
-    marks as cards (`GET /api/sessions/:id/marked`). This conversation is
-    always in; Extend to Family / Project / All widens it (Project only for a
-    conversation with a main folder), and the extension and arrangement
-    stay as the center changes. One conversation defaults to By time (one
-    stream in conversation order), an extended scope to By source (a group
-    per conversation, this one first); the user may pick either. A card
-    shows who said it, the node's text for a bookmark or the quote styled
-    as its mark, its note, and the latest message when the
-    bookmark was made; text is capped at five lines with Expand. Clicking a
-    card shows that row in the center (opening its conversation through the
-    list's workspace rule) and flashes it; dragging a card carries
-    `conversation:<id>#<row>`, the quote and the note as plain text.
-    Make a note writes the list as shown (scope, arrangement, search) to a
-    new Markdown note where New note puts one, once, and opens it
-    (`lib/markedNote.ts`, after Zotero's note from annotations): per
-    conversation a heading (its name, or its opening words in quotes), each
-    entry's sign (bookmark, color, underline, strikethrough), speaker and
-    link, a whole bookmarked message quoted in full, the note under it, and
-    rules between entries. A `conversation:<id>#<row>` link in any rendered
-    Markdown opens that conversation and shows the row.
+  - Bookmarks (Owner 2026-11-26; Batch 4 tags & `Important` flag 2026-12-04,
+    `components/inspector/MarksPanel.tsx`): the rail entry below Open files
+    lists bookmarks and text marks (`GET /api/sessions/:id/marked` when a
+    conversation is open, or `GET /api/marked` across all accessible
+    conversations when no conversation is open). Opening or switching to a
+    conversation resets scope to This conversation; widening to Family /
+    Project / All happens in place (Project only for a conversation with a
+    main folder). The flush header aligns Sort (`By time` / `By source` /
+    `By tag`), Scope + `Important` (`⚑`) flag filter, and (when tags exist in
+    scope) a 1-line `#tag` strip expanded via `Grab` into a full tag grid +
+    tag filter. One conversation defaults to By time, an extended scope to
+    By source; By tag groups by `#tag` with untagged last. A card shows
+    speaker (and source title only when conversations are mixed), display-
+    normalized text (`formatMarkedText` collapses redundant blank lines
+    without mutating stored quote anchors) capped at four lines where
+    clicking truncated text expands/collapses in place, its note, `#tag`
+    chips, a resident blue `⚑` Important toggle (highlighting flagged rows
+    with `--blue-25`), and hover Edit/Jump actions (`NoteCard` edits note,
+    tags with autocomplete, and Important flag uniformly for bookmarks and
+    reader marks). Clicking a short card (or a long card's header / Jump
+    button) opens and flashes that row in the center; dragging a card or a
+    `#tag` chip/group carries `conversation:<id>#<row>`, quote, and note as
+    plain text. Make a note writes the list as shown (scope, arrangement,
+    filters, search) to a new Markdown note where New note puts one, once,
+    and opens it (`lib/markedNote.ts`, after Zotero's note from annotations).
+    A `conversation:<id>#<row>` link in any rendered Markdown opens that
+    conversation and shows the row.
   - Branches (purpose `fork`), BTW and subagents open in this rail at the
     pane's current width.
   - Navigation has one owner, `ShellContext`, which changes one desk state

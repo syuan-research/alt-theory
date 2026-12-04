@@ -328,8 +328,11 @@ export interface MarkedItem {
   flagged?: boolean;
 }
 
-export async function fetchMarkedItems(sessionId: string, scope: MarkedScope): Promise<MarkedItem[]> {
-  const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/marked?scope=${scope}`);
+export async function fetchMarkedItems(sessionId: string | null, scope: MarkedScope): Promise<MarkedItem[]> {
+  const url = sessionId
+    ? `/api/sessions/${encodeURIComponent(sessionId)}/marked?scope=${scope}`
+    : "/api/marked";
+  const res = await fetch(url);
   if (!res.ok) throw new Error(`Collection failed (${res.status})`);
   return ((await res.json()) as { items: MarkedItem[] }).items;
 }

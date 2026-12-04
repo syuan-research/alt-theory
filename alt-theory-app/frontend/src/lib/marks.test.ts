@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { anchorAt, lineBoxes, locate, railMarksOf, type TextMark } from "./markAnchoring.ts";
+import { anchorAt, lineBoxes, locate, normalizeTag, railMarksOf, withMarkMeta, type TextMark } from "./markAnchoring.ts";
 
 test("anchorAt trims whitespace and keeps context on both sides", () => {
   const text = "\n第一次贴着原话，第二次找关系。\n";
@@ -38,4 +38,15 @@ test("lineBoxes merges pieces on one line, keeps lines apart and drops empty pie
     lineBoxes([box(10, 0, 50, 18), box(50, 1, 80, 17), box(80, 0, 80, 18), box(0, 22, 40, 40), box(40, 20, 60, 42)]),
     [box(10, 0, 80, 18), box(0, 20, 60, 42)],
   );
+});
+
+test("normalizeTag and withMarkMeta preserve other fields and clean empty values", () => {
+  assert.equal(normalizeTag("  ##my  tag  "), "my-tag");
+  const base: TextMark = { id: "mk_1", row: "r1", kind: "hl-1", quote: "q", prefix: "", suffix: "" };
+  const tagged = withMarkMeta(base, { note: "check", tags: ["#a", "a", "b c"], flagged: true });
+  assert.deepEqual(tagged, { ...base, note: "check", tags: ["a", "b-c"], flagged: true });
+  const cleared = withMarkMeta(tagged, { tags: [], flagged: false });
+  assert.equal(cleared.note, "check");
+  assert.equal("tags" in cleared, false);
+  assert.equal("flagged" in cleared, false);
 });

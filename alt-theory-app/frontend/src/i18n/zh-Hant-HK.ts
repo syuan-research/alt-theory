@@ -1220,6 +1220,23 @@ const catalog: Record<string, string> = {
   "Scope: {scope}": "範圍：{scope}",
   "Conversation: {name}": "對話：{name}",
   ": ": "：",
+  "Sort": "排序",
+  "Scope": "範圍",
+  "Tags": "標籤",
+  "By tag": "按標籤",
+  "This": "本對話",
+  "Untagged": "未加標籤",
+  "Only important": "僅看重要",
+  "Mark important": "標記重要",
+  "Unmark important": "取消重要",
+  "Jump to message": "定位到訊息",
+  "Click to expand or collapse": "點擊展開或收起",
+  "Add tag…": "新增標籤…",
+  "Add tags (Enter)…": "輸入標籤後按 Enter…",
+  "Remove tag": "移除標籤",
+  "Filter tags…": "篩選標籤…",
+  "No matching tags": "沒有匹配的標籤",
+  "Drag tag group to composer": "拖整組進輸入框",
 };
 
 export default catalog;

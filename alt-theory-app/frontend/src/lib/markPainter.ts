@@ -12,7 +12,7 @@ import {
   lineBoxes,
   locate,
   markGroup,
-  withNote,
+  withMarkMeta,
   type MarkKind,
   type TextMark,
 } from "@/lib/markAnchoring";
@@ -160,14 +160,14 @@ function drawMarks(host: HTMLElement, items: LocatedMark[]): void {
       });
     }
     const end = lines[lines.length - 1];
-    if (mark.note && end) {
+    if ((mark.note || mark.tags?.length || mark.flagged) && end) {
       dots.push({ mark, x: Math.round(end.right - base.left), y: Math.round(end.top - base.top) });
     }
   }
   const key =
     blocks.map((b) => `${b.kind},${b.x},${b.y},${b.w},${b.h}`).join("|") +
     "#" +
-    dots.map(({ mark, x, y }) => `${mark.id},${x},${y},${mark.kind},${mark.note}`).join("|");
+    dots.map(({ mark, x, y }) => `${mark.id},${x},${y},${mark.kind},${mark.note ?? ""},${mark.tags?.join(",") ?? ""},${mark.flagged ? 1 : 0}`).join("|");
   if (layer.dataset.key === key) return;
   layer.dataset.key = key;
   layer.replaceChildren(
@@ -180,12 +180,17 @@ function drawMarks(host: HTMLElement, items: LocatedMark[]): void {
     ...dots.map(({ mark, x, y }) => {
       const dot = document.createElement("button");
       dot.type = "button";
-      dot.className = "mark-note-dot";
+      dot.className = `mark-note-dot${mark.flagged ? " is-flagged" : ""}`;
       dot.style.left = `${x}px`;
       dot.style.top = `${y}px`;
-      dot.style.setProperty("--c", isColorMark(mark.kind) ? `var(--${mark.kind})` : "var(--text-3)");
-      dot.dataset.tip = mark.note!.length > 240 ? `${mark.note!.slice(0, 240)}…` : mark.note!;
-      dot.setAttribute("aria-label", mark.note!);
+      dot.style.setProperty("--c", mark.flagged ? "var(--blue-500)" : isColorMark(mark.kind) ? `var(--${mark.kind})` : "var(--text-3)");
+      const summary = [
+        mark.flagged ? "⚑" : "",
+        mark.tags?.length ? mark.tags.map((tag) => `#${tag}`).join(" ") : "",
+        mark.note ?? "",
+      ].filter(Boolean).join(" · ");
+      dot.dataset.tip = summary.length > 240 ? `${summary.slice(0, 240)}…` : summary;
+      dot.setAttribute("aria-label", summary);
       dotMarks.set(dot, mark);
       return dot;
     }),
@@ -325,10 +330,18 @@ export async function replaceMark(sessionId: string, next: TextMark): Promise<vo
   await mutateMarks(sessionId, { upsert: [next] });
 }
 
-export async function setMarkNote(sessionId: string, targetId: string, note: string): Promise<void> {
+export async function updateMarkMeta(
+  sessionId: string,
+  targetId: string,
+  patch: { note?: string; tags?: string[]; flagged?: boolean },
+): Promise<void> {
   const current = (await loadAnnotations(sessionId)).marks.find((mark) => mark.id === targetId);
   if (!current) return;
-  await replaceMark(sessionId, withNote(current, note));
+  await replaceMark(sessionId, withMarkMeta(current, patch));
+}
+
+export async function setMarkNote(sessionId: string, targetId: string, note: string): Promise<void> {
+  await updateMarkMeta(sessionId, targetId, { note });
 }
 
 /** Where a mark ends on screen, for opening its note card there. */

@@ -1940,6 +1940,13 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
       res.status(400).json({ error: error instanceof Error ? error.message : String(error) });
     }
   });
+  // Sessionless collection view (when no conversation is open): every accessible conversation's bookmarks and marks.
+  app.get("/api/marked", (req, res) => {
+    const ids = listSessionSummaries(dataDir).sessions
+      .filter((summary) => access.canList(req, summary.sessionId) && access.canReadContent(req, summary.sessionId))
+      .map((summary) => summary.sessionId);
+    res.json({ items: markedItems(dataDir, ids) });
+  });
   // The collection pane (owner 2026-11-26): this conversation's bookmarks and
   // marks, or those of its family, project or every conversation.
   app.get("/api/sessions/:sessionId/marked", (req, res) => {
