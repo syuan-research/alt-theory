@@ -33,9 +33,6 @@ Passes Cloudflare-style walls common on journal sites. Requires the browser
 tier to be installed (see Setup). Use it when the readable tier returns a
 challenge page, not by default — it is slower and heavier.
 
-Fetching does not bypass paywalls: if the page shows only an abstract to
-the public, that is what you will get. Say so rather than padding the gap.
-
 ## Setup
 
 Base: `uv tool install "scrapling[fetchers,shell]"`.
