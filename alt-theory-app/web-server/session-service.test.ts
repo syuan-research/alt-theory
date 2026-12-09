@@ -3357,7 +3357,7 @@ test("SessionService continues a failed latest turn without losing earlier turns
       timestamp: Date.now(),
     });
   };
-  managed.session.agent.continue = async () => {
+  managed.session.sendCustomMessage = async () => {
     managed.session.state.errorMessage = shouldFail
       ? "connection dropped"
       : null;

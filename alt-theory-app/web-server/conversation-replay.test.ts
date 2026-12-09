@@ -201,7 +201,7 @@ test("replay: a provider failure ends the run with Continue offered", async () =
     assert.equal(recoveryOf(window.state)?.canContinue, true);
     assert.equal(window.state.notice?.body.kind, "run-failed");
     await window.ask({ type: "continue_latest" }, () => {
-      holdTurn(managed);
+      managed.session.sendCustomMessage = async () => {};
       return service.continueLatestFromBreakpoint(sessionId);
     });
     assert.equal(recoveryOf(window.state), null, "the old Continue goes the moment the run begins");
