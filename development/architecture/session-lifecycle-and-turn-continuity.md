@@ -63,55 +63,33 @@ Prompt-cache behavior for copied session history is constrained by
 
 ## Calling Alt Theory from another local application
 
-The desktop backend and `npm run start:headless` from a source checkout expose
-the same HTTP/SSE interface on `127.0.0.1`. Both resolve the normal Alt Theory
-data directory, respecting `ALT_THEORY_DATA_DIR`. One process holds an OS-released
-SQLite lock for that directory. Connect to an existing server via
-`instance.json`, or use a different data directory for a separate instance.
-The headless launcher prints its URL. With a frontend build installed, that URL
-also opens the Alt Theory interface in a browser.
+The desktop backend and the headless launcher expose a loopback HTTP/SSE
+interface. A process obtains a SQLite lock for the data directory, which the
+OS releases on exit. Once the process is listening, it publishes the actual
+address and launch token in `instance.json`. Clients use that file to discover
+and authenticate to the running process.
 
-Clients read the host, port, and bearer from `instance.json` in the data directory.
-Send the bearer in the Authorization header on every request under
-`/api/external/v1`, including the event stream. Read the file again after a server
-restart. The desktop shell still uses the existing same-origin interface.
+The desktop and the local API share conversation creation, attachment
+preparation, and subscriptions through `LocalAgentFacade`. `SessionService`
+owns the live runtime, saved conversation, and run state. A conversation
+started through the local API can also be opened on the desktop. A local
+client reconnects by reading a snapshot, including pending requests and the
+in-flight buffer, and then following new events.
 
-| Operation | Method and path under `/api/external/v1` |
-|---|---|
-| Discover options | `GET /describe`, optionally with `workspaceDir` for project Skill candidates |
-| List conversations | `GET /sessions`, optionally filtered by `client`, `externalRef`, `listVisibility`, and `limit` |
-| Create | `POST /sessions` with `settings` (the desktop draft settings) and optional `externalOrigin` containing `client`, `externalRef`, and `listVisibility` |
-| Reopen and read | `GET /sessions/:sessionId` returns the snapshot, loaded Skills, latest run, pending requests, transcript window, and live buffer |
-| Read older history | `GET /sessions/:sessionId/timeline?before=<rowId>&limit=60` |
-| Change settings | `PATCH /sessions/:sessionId/config`; submit a change with kind `model`, `permission`, `knowledge`, `assets`, or `visibility` |
-| Upload a file | `POST /attachments`, multipart field `file`; use the returned handle in `attachments` |
-| Send | `POST /sessions/:sessionId/prompts` with `text` and optional `skill`, `attachments`, or `interactionMode` |
-| Observe or reconnect | `GET /sessions/:sessionId/events`; the first `session` event replaces the client's view, then live updates follow |
-| Read a run's outcome | `GET /sessions/:sessionId/runs/:runId` |
-| Answer | `POST /sessions/:sessionId/requests/:requestId/respond` with the offered `choice`, `accept`, or `text`, according to the request kind |
-| Stop | `POST /sessions/:sessionId/interrupt` with the displayed `runId` |
+In interactive mode, Alt Theory forwards approval and input requests to the
+calling application, where the user can answer and the same run can continue.
+In `policy-bounded` mode, a request that needs a human decision stops the run
+with a recorded `needs_human_input` reason. The saved conversation remains
+available and can be continued when recovery is offered.
 
-A started send returns its native run and turn IDs. An ordinary send during a
-run queues the next prompt and returns a queue receipt. Including
-`expectedTurnId` steers the active turn, with a conflict if that turn has ended.
-Clients can reopen the session and check its run before retrying an uncertain
-send. Approval requests are live and tied to their session and request IDs.
-After a run settles, its terminal event carries the outcome and durable turn
-rows. SSE uses an initial snapshot on reconnection and the transcript's row
-IDs for history paging.
+The conversation header stores the calling application's origin and its
+list visibility. Background conversations are grouped separately in the
+desktop list and can be shown in the main list again. List visibility
+controls where a conversation is displayed. Access checks still use the
+session access policy.
 
-Interactive calls wait for the answer through the normal Alt Theory approval
-bridge. The Tracecraft client can answer in place. A send with
-`interactionMode: "policy-bounded"` still uses normal automatic permission
-decisions. On the first request that requires an answer, it records the
-summary and stops the run without opening a live approval. The client receives
-`needs_human_input` and can read that outcome back by run ID. The user can open
-the same conversation in Alt Theory and use Continue when recoverable.
-
-Desk and local clients use the same `SessionService` and on-disk conversation.
-The list can show the origin of a conversation started by another application.
-Roots created with `listVisibility: "background"` are under Background
-conversations, where the user can show them in the main list again.
+For discovery, routes, and request fields, see the
+[local Agent API reference](reference/local-agent-api.md).
 
 ## Materialization and managed runtime
 
