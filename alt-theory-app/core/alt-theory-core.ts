@@ -63,6 +63,7 @@ import {
   emptyFileRef,
   fileRef,
   readRequiredTextAsset,
+  workspaceSkillDirectories,
   type LoadedAssetFileRef,
 } from "./agent-assets.js";
 import { formatKbPrompt, KB_DISABLED_DOMAIN, type KbLibrary } from "./kb-metadata.js";
@@ -609,10 +610,7 @@ async function createAltTheorySessionWithManager(
   // directory and each of the project's companion folders contribute their
   // standard project skill locations. Re-read at every loader reload so
   // companions added on the Working folders page apply.
-  const workspaceSkillRoots = () =>
-    [cwd, ...projectSecondaryDirs()].flatMap((dir) =>
-      [".pi/skills", ".agents/skills"].map((sub) => join(dir, sub))
-    );
+  const workspaceSkillRoots = () => workspaceSkillDirectories(cwd, projectSecondaryDirs());
   const loadWorkspaceSkills = () =>
     resourceDiscovery !== "clean"
       ? workspaceSkillRoots()

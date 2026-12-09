@@ -152,9 +152,11 @@ export function useSessionActions() {
       const title = sessionTitle(session, app.sessionDisplayNames, app.sessions);
       const pinned = app.pinnedSessions.includes(session.sessionId);
       const familyCount = app.sessionIndex.livingFamilyCountOf(session);
-      const canShowInList = !isListMember(session);
+      const externalRoot = session.externalOrigin && !session.forkedFrom;
+      const background = externalRoot && session.externalOrigin?.listVisibility === "background";
+      const canShowInList = background || !isListMember(session);
       const canHideFromList = Boolean(
-        session.forkedFrom && session.forkedFrom.purpose !== "fork" && isListMember(session),
+        externalRoot || (session.forkedFrom && session.forkedFrom.purpose !== "fork" && isListMember(session)),
       );
 
       const copyFolder = () => void fetchSessionRoot(session.sessionId)

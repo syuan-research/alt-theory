@@ -61,6 +61,57 @@ The mediated child-session substrate is constrained by
 Prompt-cache behavior for copied session history is constrained by
 [`adr/0004-prompt-cache-safety.md`](adr/0004-prompt-cache-safety.md).
 
+## Calling Alt Theory from another local application
+
+The desktop backend and `npm run start:headless` from a source checkout expose
+the same HTTP/SSE interface on `127.0.0.1`. Both resolve the normal Alt Theory
+data directory, respecting `ALT_THEORY_DATA_DIR`. One process holds an OS-released
+SQLite lock for that directory. Connect to an existing server via
+`instance.json`, or use a different data directory for a separate instance.
+The headless launcher prints its URL. With a frontend build installed, that URL
+also opens the Alt Theory interface in a browser.
+
+Clients read the host, port, and bearer from `instance.json` in the data directory.
+Send the bearer in the Authorization header on every request under
+`/api/external/v1`, including the event stream. Read the file again after a server
+restart. The desktop shell still uses the existing same-origin interface.
+
+| Operation | Method and path under `/api/external/v1` |
+|---|---|
+| Discover options | `GET /describe`, optionally with `workspaceDir` for project Skill candidates |
+| Create | `POST /sessions` with `settings` (the desktop draft settings) and optional `externalOrigin` containing `client`, `externalRef`, and `listVisibility` |
+| Reopen and read | `GET /sessions/:sessionId` returns the snapshot, loaded Skills, latest run, pending requests, transcript window, and live buffer |
+| Read older history | `GET /sessions/:sessionId/timeline?before=<rowId>&limit=60` |
+| Change settings | `PATCH /sessions/:sessionId/config`; submit a change with kind `model`, `permission`, `knowledge`, or `assets` |
+| Upload a file | `POST /attachments`, multipart field `file`; use the returned handle in `attachments` |
+| Send | `POST /sessions/:sessionId/prompts` with `text` and optional `skill`, `attachments`, or `interactionMode` |
+| Observe or reconnect | `GET /sessions/:sessionId/events`; the first `session` event replaces the client's view, then live updates follow |
+| Read a run's outcome | `GET /sessions/:sessionId/runs/:runId` |
+| Answer | `POST /sessions/:sessionId/requests/:requestId/respond` with the offered `choice`, `accept`, or `text`, according to the request kind |
+| Stop | `POST /sessions/:sessionId/interrupt` with the displayed `runId` |
+
+A started send returns its native run and turn IDs. An ordinary send during a
+run queues the next prompt and returns a queue receipt. Including
+`expectedTurnId` steers the active turn, with a conflict if that turn has ended.
+Clients can reopen the session and check its run before retrying an uncertain
+send. Approval requests are live and tied to their session and request IDs.
+After a run settles, its terminal event carries the outcome and durable turn
+rows. SSE uses an initial snapshot on reconnection and the transcript's row
+IDs for history paging.
+
+Interactive calls wait for the answer through the normal Alt Theory approval
+bridge. The Tracecraft client can answer in place. A send with
+`interactionMode: "policy-bounded"` still uses normal automatic permission
+decisions. On the first request that requires an answer, it records the
+summary and stops the run without opening a live approval. The client receives
+`needs_human_input` and can read that outcome back by run ID. The user can open
+the same conversation in Alt Theory and use Continue when recoverable.
+
+Desk and local clients use the same `SessionService` and on-disk conversation.
+The list can show the origin of a conversation started by another application.
+Roots created with `listVisibility: "background"` are under Background
+conversations, where the user can show them in the main list again.
+
 ## Materialization and managed runtime
 
 ### Activity shown in conversation lists

@@ -1,0 +1,283 @@
+import { Router, type Request, type RequestHandler, type Response } from "express";
+import { stageAttachment } from "./attachment-staging.js";
+import type { ownLocalAgentInstance } from "./instance-discovery.js";
+import { AgentRequestError, type LocalAgentFacade } from "./local-agent-facade.js";
+import type { ExternalOrigin, SessionModelOverride } from "./session-records.js";
+import type { NewConversationSettings } from "./websocket-protocol.js";
+
+function invalid(message: string): never {
+  throw new AgentRequestError(400, "INVALID_REQUEST", message);
+}
+
+function object(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) invalid("Expected a JSON object.");
+  return value as Record<string, unknown>;
+}
+
+function text(value: unknown, name: string): string {
+  if (typeof value !== "string" || !value.trim()) invalid(name + " is required.");
+  return value;
+}
+
+function optionalText(value: unknown, name: string): string | undefined {
+  return value === undefined ? undefined : text(value, name);
+}
+
+function model(value: unknown): SessionModelOverride | null {
+  if (value === null) return null;
+  const { provider, modelId, thinkingLevel } = object(value);
+  if (thinkingLevel !== undefined &&
+    !["off", "minimal", "low", "medium", "high", "xhigh", "max"].includes(String(thinkingLevel))) {
+    invalid("Unknown thinking level.");
+  }
+  return {
+    provider: text(provider, "provider"),
+    modelId: text(modelId, "modelId"),
+    ...(thinkingLevel === undefined ? {} : { thinkingLevel: thinkingLevel as SessionModelOverride["thinkingLevel"] }),
+  };
+}
+
+function nullableText(value: unknown, name: string): string | null {
+  return value === null ? null : text(value, name);
+}
+
+function selectors(value: Record<string, unknown>) {
+  return {
+    ...(value.rolePresetSlug === undefined ? {} : { rolePresetSlug: nullableText(value.rolePresetSlug, "rolePresetSlug") }),
+    ...(value.soulSlug === undefined ? {} : { soulSlug: nullableText(value.soulSlug, "soulSlug") }),
+    ...(value.customInstructionRef === undefined ? {} : { customInstructionRef: nullableText(value.customInstructionRef, "customInstructionRef") }),
+  };
+}
+
+function draft(value: unknown): NewConversationSettings {
+  if (value === undefined) return {};
+  const body = object(value);
+  const { fullAccess, smartApproval, mode, visibility } = body;
+  if (fullAccess !== undefined && typeof fullAccess !== "boolean") invalid("fullAccess must be a boolean.");
+  if (smartApproval !== undefined && typeof smartApproval !== "boolean" && smartApproval !== "strict") {
+    invalid("Invalid smartApproval value.");
+  }
+  if (mode !== undefined && mode !== "read-only" && mode !== "work") invalid("Invalid conversation mode.");
+  if (visibility !== undefined && visibility !== "exportable" && visibility !== "no-export") {
+    invalid("Invalid export visibility.");
+  }
+  return {
+    ...selectors(body),
+    mode: mode as NewConversationSettings["mode"],
+    visibility: visibility as NewConversationSettings["visibility"],
+    fullAccess: fullAccess as NewConversationSettings["fullAccess"],
+    smartApproval: smartApproval as NewConversationSettings["smartApproval"],
+    kbDomain: optionalText(body.kbDomain, "kbDomain"),
+    workspacePrimaryDir: body.workspacePrimaryDir === undefined ? undefined : nullableText(body.workspacePrimaryDir, "workspacePrimaryDir"),
+    ...(body.modelOverride === undefined ? {} : { modelOverride: model(body.modelOverride) }),
+  };
+}
+
+function origin(value: unknown): ExternalOrigin {
+  const body = value === undefined ? {} : object(value);
+  const client = body.client === undefined ? "local-client" : text(body.client, "client").trim();
+  const listVisibility = body.listVisibility ?? "visible";
+  const externalRef = optionalText(body.externalRef, "externalRef");
+  if (listVisibility !== "visible" && listVisibility !== "background") invalid("Invalid list visibility.");
+  if (client.length > 80 || (externalRef?.length ?? 0) > 2048) invalid("The origin label or reference is too long.");
+  return { client, listVisibility, externalRef };
+}
+
+function prompt(value: unknown) {
+  const body = object(value);
+  const { attachments, interactionMode } = body;
+  if (attachments !== undefined && (!Array.isArray(attachments) || attachments.some((item) => typeof item !== "string"))) {
+    invalid("attachments must contain upload handles.");
+  }
+  const staged = attachments as string[] | undefined;
+  if (interactionMode !== undefined && interactionMode !== "interactive" && interactionMode !== "policy-bounded") {
+    invalid("Unknown interaction mode.");
+  }
+  const skill = optionalText(body.skill, "skill");
+  const message = body.text === undefined ? "" : body.text;
+  if (typeof message !== "string" || (!message.trim() && !skill && !staged?.length)) {
+    invalid("Enter a message, choose a Skill, or attach a file.");
+  }
+  return {
+    text: message,
+    skill,
+    attachments: staged,
+    interactionMode: interactionMode as "interactive" | "policy-bounded" | undefined,
+    expectedTurnId: optionalText(body.expectedTurnId, "expectedTurnId"),
+  };
+}
+
+function sendError(res: Response, error: unknown) {
+  if (res.headersSent) {
+    res.end();
+    return;
+  }
+  if (error instanceof AgentRequestError) {
+    res.status(error.status).json({ error: error.message, code: error.code });
+    return;
+  }
+  // Native request handlers may reject settings (e.g. an unknown model or role).
+  const message = error instanceof Error ? error.message : String(error);
+  res.status(400).json({ error: message, code: "REQUEST_REFUSED" });
+}
+
+export function externalAgentRoutes(args: {
+  facade: LocalAgentFacade;
+  instance: ReturnType<typeof ownLocalAgentInstance>;
+  describe: (workspaceDir?: string) => unknown;
+  dataDir: string;
+  upload: RequestHandler;
+  sessionAccess: (req: Request, res: Response, id: string) => boolean;
+}) {
+  const { facade } = args;
+  const routes = Router();
+  routes.use((req, res, next) => {
+    res.setHeader("Cache-Control", "no-store");
+    if (!args.instance.isLocal(req)) {
+      res.status(403).json({ error: "The Agent API is available on this machine." });
+      return;
+    }
+    if (!args.instance.authenticate(req)) {
+      res.setHeader("WWW-Authenticate", "Bearer");
+      res.status(401).json({ error: "A valid local Agent bearer token is required." });
+      return;
+    }
+    next();
+  });
+
+  const raw = (handler: (req: Request, res: Response) => unknown): RequestHandler => async (req, res) => {
+    try {
+      await handler(req, res);
+    } catch (error) {
+      sendError(res, error);
+    }
+  };
+
+  const session = (handler: (id: string, req: Request, res: Response) => unknown) => raw(async (req, res) => {
+    const id = String(req.params.sessionId);
+    if (!args.sessionAccess(req, res, id)) return;
+    await facade.open(id);
+    if (res.destroyed) return;
+    await handler(id, req, res);
+  });
+
+  routes.get("/describe", raw((req, res) =>
+    res.json(args.describe(optionalText(req.query.workspaceDir, "workspaceDir")))));
+  routes.post("/attachments", args.upload, raw(async (req, res) => {
+    if (!req.file) invalid("file is required.");
+    const staged = await stageAttachment(args.dataDir, req.file.originalname, req.file.buffer);
+    res.status(201).json({ attachment: staged.path });
+  }));
+  routes.post("/sessions", raw(async (req, res) => {
+    const body = object(req.body);
+    const externalOrigin = origin(body.externalOrigin);
+    const snapshot = await facade.createSession(draft(body.settings), externalOrigin);
+    res.status(201).json({ sessionId: snapshot.sessionId, externalOrigin, ...facade.current(snapshot.sessionId) });
+  }));
+  routes.get("/sessions/:sessionId", session((id, _req, res) => res.json(facade.read(id))));
+  routes.get("/sessions/:sessionId/timeline", session((id, req, res) => {
+    const before = optionalText(req.query.before, "before");
+    const limit = req.query.limit === undefined ? undefined : Number(req.query.limit);
+    if (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > 200)) invalid("Use a limit between 1 and 200.");
+    const page = facade.timeline(id, before, limit);
+    if (!page) throw new AgentRequestError(404, "CURSOR_NOT_FOUND", "Read the latest transcript window again.");
+    res.json(page);
+  }));
+  routes.post("/sessions/:sessionId/prompts", session(async (id, req, res) => {
+    res.status(202).json(await facade.sendPrompt(id, prompt(req.body)));
+  }));
+  routes.get("/sessions/:sessionId/runs/:runId", session((id, req, res) => {
+    const run = facade.run(id, String(req.params.runId));
+    if (!run) throw new AgentRequestError(404, "RUN_NOT_FOUND", "Unknown run.");
+    res.json(run);
+  }));
+  routes.post("/sessions/:sessionId/interrupt", session(async (id, req, res) => {
+    const runId = optionalText(req.body?.runId, "runId");
+    res.json({ stopped: await facade.interrupt(id, runId) });
+  }));
+  routes.post("/sessions/:sessionId/requests/:requestId/respond", session((id, req, res) => {
+    facade.respond(id, String(req.params.requestId), object(req.body));
+    res.status(204).end();
+  }));
+  routes.patch("/sessions/:sessionId/config", session(async (id, req, res) => {
+    const body = object(req.body);
+    switch (body.kind) {
+      case "model":
+        await facade.setModel(id, model(body.modelOverride));
+        break;
+      case "permission": {
+        const value = body.permission;
+        if (value !== "read-only" && value !== "ask" && value !== "smart" && value !== "strict" && value !== "full") {
+          invalid("Unknown permission mode.");
+        }
+        await facade.setPermission(id, value);
+        break;
+      }
+      case "knowledge":
+        await facade.setDomain(id, text(body.kbDomain, "kbDomain"));
+        break;
+      case "assets":
+        await facade.setAssets(id, selectors(body));
+        break;
+      default:
+        invalid("Choose a configuration change.");
+    }
+    res.json(facade.current(id));
+  }));
+
+  routes.get("/sessions/:sessionId/events", session((id, _req, res) => {
+    const initial = facade.read(id);
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("X-Accel-Buffering", "no");
+    const send = (event: string, data: unknown) => {
+      if (res.destroyed) return;
+      if (res.writableLength > 4 * 1024 * 1024) {
+        // A client that falls behind reconnects for a fresh snapshot.
+        res.destroy();
+        return;
+      }
+      res.write("event: " + event + "\ndata: " + JSON.stringify(data) + "\n\n");
+    };
+    let lastHumanRun = initial.run?.humanInput ? initial.run.runId : undefined;
+    let lastStartedRun = initial.run?.status === "accepted" ? initial.run.runId : undefined;
+    const detach = facade.subscribe(id, (event) => {
+      if (event.type === "session_metadata") {
+        send("configuration", facade.current(id));
+        return;
+      }
+      if (event.type === "approval_requested") {
+        send("approval_required", { ...event.payload, responseCapability: "live" });
+        return;
+      }
+      if (event.type === "session_updated") {
+        const run = facade.run(id);
+        if (run?.humanInput && run.runId !== lastHumanRun) {
+          lastHumanRun = run.runId;
+          send("needs_human_input", { sessionId: id, ...run });
+        }
+      }
+      if (event.type === "run_phase" && event.payload.phase === "connecting") {
+        const run = facade.run(id);
+        if (run?.status === "accepted" && run.runId !== lastStartedRun) {
+          lastStartedRun = run.runId;
+          send("run_started", { sessionId: id, ...run });
+        }
+      }
+      const terminal = event.type === "run_completed" || event.type === "run_failed";
+      const run = terminal ? facade.run(id) : null;
+      const eventName = run?.status === "interrupted" || run?.status === "needs_human_input"
+        ? "run_interrupted" : event.type;
+      send(eventName, terminal ? { ...event.payload, run } : event.payload);
+    });
+    const heartbeat = setInterval(() => {
+      if (!res.destroyed && res.writableLength === 0) res.write(": keepalive\n\n");
+    }, 15_000);
+    res.once("close", () => {
+      clearInterval(heartbeat);
+      detach();
+    });
+    send("session", initial);
+  }));
+
+  return routes;
+}

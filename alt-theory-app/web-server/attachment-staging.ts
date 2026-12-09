@@ -11,13 +11,19 @@
  * at startup if that ever adds up.
  */
 import { randomUUID } from "crypto";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "fs";
 import { basename, extname, join, relative, resolve, sep } from "path";
 import { resolveSessionRoot } from "../core/data-dir.js";
 import { sanitizeUploadName } from "./workspace-files.js";
 
 function stagingRoot(dataDir: string): string {
   return join(resolve(dataDir), "attachment-staging");
+}
+
+export function isStagedAttachment(dataDir: string, path: string): boolean {
+  const [id, kind, name, extra] = relative(stagingRoot(dataDir), resolve(path)).split(sep);
+  return /^[0-9a-f-]{36}$/.test(id) && kind === "uploads" && Boolean(name) && extra === undefined &&
+    statSync(path, { throwIfNoEntry: false })?.isFile() === true;
 }
 
 /**

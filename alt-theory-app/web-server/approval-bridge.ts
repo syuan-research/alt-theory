@@ -51,6 +51,7 @@ export type AltDialogOptions = ExtensionUIDialogOptions & {
 };
 
 export interface ApprovalBridgeEvents {
+  skipRequest?: (request: ApprovalRequest) => boolean;
   onRequest: (request: ApprovalRequest) => void;
   onResolve: (approvalId: string, resolution: ApprovalResolution) => void;
   onNotify: (message: string, level: "info" | "warning" | "error") => void;
@@ -105,6 +106,14 @@ export class ApprovalBridge {
       return Promise.resolve(null);
     }
     const approvalId = randomUUID();
+    const request: ApprovalRequest = {
+      approvalId, kind, ...fields,
+      ...(opts?.timeout ? { timeoutMs: opts.timeout } : {}),
+    };
+    if (this.events.skipRequest?.(request)) {
+      opts?.onResolution?.("cancelled");
+      return Promise.resolve(null);
+    }
     return new Promise((resolve) => {
       let timeoutId: NodeJS.Timeout | undefined;
       const settle = (response: ApprovalResponse | null, resolution: ApprovalResolution) => {
@@ -122,12 +131,6 @@ export class ApprovalBridge {
       if (opts?.timeout) {
         timeoutId = setTimeout(() => settle(null, "timeout"), opts.timeout);
       }
-      const request: ApprovalRequest = {
-        approvalId,
-        kind,
-        ...fields,
-        ...(opts?.timeout ? { timeoutMs: opts.timeout } : {}),
-      };
       this.pending.set(approvalId, {
         request,
         resolve: (response, resolution) => settle(response, resolution),

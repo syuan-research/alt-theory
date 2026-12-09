@@ -1010,6 +1010,8 @@ const catalog: Record<string, string> = {
   "Searching conversations…": "正在搜索对话…",
   "No matching conversations.": "没有匹配的对话。",
   "Related matches": "相关对话匹配",
+  "Background conversations": "后台对话",
+  "Started by {client}": "由 {client} 发起",
   "From {title}": "来自 {title}",
   "Showing the most relevant matches. Refine your search for more.": "显示最相关的匹配项。缩小搜索范围可查看更多。",
   "{name} was attached, but its text could not be read: {error}": "已附加 {name}，但无法读取其中的文字：{error}",

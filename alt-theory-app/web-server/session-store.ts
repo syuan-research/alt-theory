@@ -95,6 +95,7 @@ export interface SessionSummary {
   sessionId: string;
   alias?: string;
   snippet?: string;
+  externalOrigin?: import("./session-records.js").ExternalOrigin;
   visibility: SessionVisibility;
   createdAt: string | null;
   /** Actual message/execution activity; opening and config writes do not advance it. */
@@ -1696,6 +1697,7 @@ function buildSummary(sessionId: string, parts: SessionParts): SessionSummary {
     sessionId,
     alias,
     snippet,
+    ...(parts.v4Session?.externalOrigin ? { externalOrigin: parts.v4Session.externalOrigin } : {}),
     visibility: parts.v4Session?.visibility ?? "no-export",
     createdAt,
     ...(parts.v4Session?.delisted ? { delisted: true } : {}),

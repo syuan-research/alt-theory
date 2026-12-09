@@ -117,6 +117,7 @@ import {
   type SessionModelOverride,
   type SessionVisibility,
   type StudyTag,
+  type ExternalOrigin,
 } from "./session-records.js";
 import {
   appendConfigEvent,
@@ -129,6 +130,7 @@ import {
   runInterruptionCause,
   runOutcome,
   type InterruptionCause,
+  type HumanInputNeeded,
   type RunRecord,
 } from "./run-records.js";
 import type {
@@ -259,6 +261,7 @@ export interface SessionCreationMetadata {
     primaryDir?: string;
   } | null;
   studyTag?: StudyTag | null;
+  externalOrigin?: ExternalOrigin;
   modelOverride?: SessionModelOverride | null;
   subagentExecution?: {
     agentType: string;
@@ -485,6 +488,7 @@ interface ManagedSession {
   subagentConfig: SubagentConfig;
   /** In-flight turn buffered for late joiners (v1.4.3); null when idle. */
   liveRun: LiveRun | null;
+  unattendedRun?: { runId: string; humanInput?: HumanInputNeeded };
   /** Structured cause for the in-flight turn when Alt asks Pi to stop it. */
   pendingInterruptionCause: InterruptionCause | null;
   /**
@@ -1653,6 +1657,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     sessionId: string,
     skillName: string,
     userText?: string,
+    options: { attachments?: string[]; policyBounded?: boolean } = {},
   ): RunHandle {
     const managed = this.requireSession(sessionId);
     this.assertIdle(managed);
@@ -1670,6 +1675,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     return this.runPromptWithLineage(
       managed,
       `/skill:${skillName}${userText?.trim() ? ` ${userText.trim()}` : ""}`,
+      options,
     );
   }
 
@@ -1715,6 +1721,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
 
   runPrompt(
     sessionId: string, text: string, attachments?: string[], userSubagentAction?: "user-guidance",
+    policyBounded = false,
   ): RunHandle {
     const managed = this.requireSession(sessionId);
     this.flushSubagentNotices(sessionId);
@@ -1728,9 +1735,9 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         (skill) => skill.name === "at-imported-session-context",
       )
     ) {
-      return this.invokeSkill(sessionId, "at-imported-session-context", text);
+      return this.invokeSkill(sessionId, "at-imported-session-context", text, { attachments, policyBounded });
     }
-    return this.runPromptWithLineage(managed, text, { attachments, userSubagentAction });
+    return this.runPromptWithLineage(managed, text, { attachments, userSubagentAction, policyBounded });
   }
 
   reviseLatest(sessionId: string, text: string): RunHandle {
@@ -2497,6 +2504,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       notifyParent?: boolean;
       dispatchId?: string;
       userSubagentAction?: "user-guidance" | "user-retry";
+      policyBounded?: boolean;
     } = {},
   ): RunHandle {
     const sessionId = managed.manifest.sessionId;
@@ -2514,6 +2522,10 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       options.turnId ?? formatCounter("turn", managed.nextTurnIndex++);
     const revisionId = formatCounter("rev", managed.nextRevisionIndex++);
     const runId = formatCounter("run", managed.nextRunIndex++);
+    const unattendedRun = options.policyBounded
+      ? { runId } as NonNullable<ManagedSession["unattendedRun"]>
+      : undefined;
+    managed.unattendedRun = unattendedRun;
     const acceptedAt = new Date().toISOString();
     const beforeEntryIds = new Set(
       managed.session.sessionManager.getEntries().map((entry) => entry.id),
@@ -2610,6 +2622,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
           revisionId,
           runId,
           status: interrupted ? "interrupted" : "failed",
+          ...(unattendedRun?.humanInput ? { humanInput: unattendedRun.humanInput } : {}),
           interruptionCause: interrupted
             ? (managed.pendingInterruptionCause ?? "unknown")
             : null,
@@ -2622,7 +2635,9 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         });
         outcome = {
           failure: describeFailure(
-            finalError ?? promptError ?? pendingError ?? "Run failed",
+            unattendedRun?.humanInput
+              ? `Stopped for your input: ${unattendedRun.humanInput.title}`
+              : finalError ?? promptError ?? pendingError ?? "Run failed",
             "run",
           ),
         };
@@ -2682,6 +2697,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         this.endSubagentDispatch(sessionId, dispatchId, dispatchOutcome);
       }
       await this.finishRun(managed, outcome, userEntryId);
+      if (managed.unattendedRun === unattendedRun) managed.unattendedRun = undefined;
       if (outcome !== "completed") return;
       const live = this.sessions.get(managed.manifest.sessionId);
       if (live) void this.withHold(live, () => this.maybeAutoTitle(live));
@@ -3076,6 +3092,23 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
 
   getSnapshot(sessionId: string): SessionSnapshot {
     return this.snapshot(this.requireSession(sessionId));
+  }
+
+  getAgentRun(sessionId: string, runId?: string) {
+    const managed = this.requireSession(sessionId);
+    const unattended = managed.unattendedRun;
+    const runs = latestRunSnapshots(managed.manifest.recordsDir).filter((run) => run.branchId === managed.branchId);
+    const latest = runId === undefined ? runs.at(-1) : runs.find((run) => run.runId === runId);
+    if (!latest) return null;
+    const humanInput = latest.humanInput ?? (unattended?.runId === latest.runId ? unattended.humanInput : undefined);
+    return {
+      runId: latest.runId,
+      turnId: latest.turnId,
+      acceptedAt: latest.acceptedAt,
+      completedAt: latest.completedAt,
+      status: humanInput ? "needs_human_input" as const : latest.status,
+      ...(humanInput ? { humanInput } : {}),
+    };
   }
 
   runningSessionIds(): string[] {
@@ -3635,6 +3668,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       workspace: metadata.workspace ? result.manifest.workspace : null,
       forkedFrom: metadata.forkedFrom ?? null,
       studyTag: metadata.studyTag ?? null,
+      externalOrigin: metadata.externalOrigin,
       modelOverride: metadata.modelOverride ?? null,
       fullAccess: metadata.fullAccess,
       smartApproval: metadata.smartApproval,
@@ -3670,10 +3704,18 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
    * Change a related child's conversation-list membership while KEEPING its
    * purpose, so the list can say where it came from ("From subagent", "From BTW").
    */
-  setRelatedSessionListed(sessionId: string, listed: boolean): SessionSnapshot | null {
+  setSessionListed(sessionId: string, listed: boolean): SessionSnapshot | null {
     const dirs = getSessionDirs(this.config.dataDir, sessionId);
     if (!dirs) throw new Error(`Unknown session id: ${sessionId}`);
     const header = readV4SessionHeader(dirs.recordsDir);
+    if (header?.externalOrigin && !header.forkedFrom) {
+      writeSessionHeader(dirs.recordsDir, {
+        ...header,
+        externalOrigin: { ...header.externalOrigin, listVisibility: listed ? "visible" : "background" },
+      });
+      const live = this.sessions.get(sessionId);
+      return live ? this.snapshot(live) : null;
+    }
     if (!header?.forkedFrom) {
       throw new Error("Only a related child can change list membership");
     }
@@ -5439,6 +5481,19 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     const { modelOverride, ...sessionArgs } = args;
     const persistedRuns = latestRunSnapshots(sessionArgs.manifest.recordsDir);
     const approvalBridge = new ApprovalBridge({
+      skipRequest: ({ kind, title, message, options }) => {
+        const run = managed.unattendedRun;
+        if (!run) return false;
+        if (!run.humanInput) {
+          run.humanInput = { kind, title, message, options };
+          // Signal the running Pi call immediately. It settles after this request
+          // returns, so awaiting abort here would wait on the dialog itself.
+          void this.abort(managed.manifest.sessionId, title, "needs_human_input")
+            .catch((error) => console.warn("Could not stop an unattended run:", error));
+          this.publish(managed);
+        }
+        return true;
+      },
       onRequest: (request) => {
         this.emitRunPhase(managed, "awaiting-user");
         const event = {
@@ -6013,9 +6068,10 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     if (!latest?.userEntryId) return null;
     const outcome = runOutcome(latest);
     if (outcome !== "interrupted" && outcome !== "failed") return null;
+    const interruptionCause = runInterruptionCause(latest);
     return {
       outcome,
-      interruptionCause: runInterruptionCause(latest),
+      interruptionCause: interruptionCause === "needs_human_input" ? "unknown" : interruptionCause,
       userEntryId: latest.userEntryId,
       canContinue: true,
       canRetryFromStart: true,

@@ -28,6 +28,7 @@ import { resolveDataDir, resolveSessionRoot } from "../core/data-dir.js";
 import { isPathInside, samePath } from "../core/path-verdict.js";
 import {
   resolveAgentAssetPaths,
+  workspaceSkillDirectories,
   type AgentAssetPaths,
 } from "../core/agent-assets.js";
 import {
@@ -132,7 +133,7 @@ import {
   withholdsFromResearch,
   type SessionVisibility,
 } from "./session-records.js";
-import { getAgentDir, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { getAgentDir, loadSkillsFromDir, SettingsManager } from "@earendil-works/pi-coding-agent";
 import {
   cancelProviderAuth,
   getProviderAuthFlow,
@@ -153,6 +154,7 @@ import {
   readAppSettings,
   resolveExternalSkillPaths,
   defaultSessionPermission,
+  folderPolicyFor,
   normalizeCommandAllowlist,
   normalizeModelChain,
   PERMISSIONS,
@@ -166,7 +168,10 @@ import {
   type SkillPrecedence,
 } from "./app-settings.js";
 import { discoverSkillResources } from "./resource-discovery.js";
-import { adoptStagedAttachments, stageAttachment } from "./attachment-staging.js";
+import { stageAttachment } from "./attachment-staging.js";
+import { externalAgentRoutes } from "./external-agent-routes.js";
+import { ownLocalAgentInstance, type LocalAgentMode } from "./instance-discovery.js";
+import { createLocalAgentFacade } from "./local-agent-facade.js";
 import { patchMarks, readMarks, writeMarks, readBookmarks, writeBookmark, readSessionAnnotations } from "./session-marks.js";
 import { latestMessage, markedItems } from "./history-tools.js";
 import { reviewerRecommendations } from "./reviewer-recommendations.js";
@@ -205,6 +210,9 @@ const DEFAULT_SOUL_SLUG = "soul-latest";
 const DEFAULT_INSTRUCTION_REF = "default.md";
 
 export interface AltTheoryServerOptions {
+  localAgentMode?: LocalAgentMode;
+  appVersion?: string;
+  rendererOrigins?: string[];
   agentAssetsDir?: string;
   appContextPath?: string;
   instructionsDir?: string;
@@ -246,6 +254,24 @@ function parseResourceDiscoveryMode(
 
 export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
   const dataDir = resolve(options.dataDir ?? resolveDataDir());
+  const localAgent = options.localAgentMode
+    ? ownLocalAgentInstance(dataDir, options.localAgentMode, options.appVersion)
+    : undefined;
+  try {
+    const server = assembleAltTheoryServer(options, dataDir, localAgent);
+    localAgent?.bind(server.httpServer);
+    return server;
+  } catch (error) {
+    localAgent?.close();
+    throw error;
+  }
+}
+
+function assembleAltTheoryServer(
+  options: AltTheoryServerOptions,
+  dataDir: string,
+  localAgent: ReturnType<typeof ownLocalAgentInstance> | undefined,
+) {
   const assetPaths: AgentAssetPaths = resolveAgentAssetPaths(RESOURCE_ROOT, {
     agentAssetsDir: options.agentAssetsDir,
     appContextPath: options.appContextPath,
@@ -325,6 +351,20 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
 
   const app = express();
   const httpServer = createServer(app);
+  let shuttingDown = false;
+  if (localAgent) {
+    app.use((req, res, next) => {
+      if (shuttingDown) {
+        res.status(503).json({ error: "Alt Theory is shutting down." });
+        return;
+      }
+      if (!localAgent.isLocal(req, options.rendererOrigins)) {
+        res.status(403).json({ error: "Only this machine's Alt Theory origin is allowed." });
+        return;
+      }
+      next();
+    });
+  }
   // Retain the warm session catalog BEFORE startup heal so heal, trash sweep,
   // and the first GET /api/sessions all share one pass + persistent disk cache.
   httpServer.once("close", retainSessionCatalog(dataDir));
@@ -335,7 +375,15 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
   } catch (error) {
     console.warn("[alt-theory] family-invariant heal failed:", error);
   }
-  const wss = new WebSocketServer({ server: httpServer });
+  const wss = new WebSocketServer({
+    server: httpServer,
+    ...(localAgent ? { verifyClient: ({ req }) => !shuttingDown && localAgent.isLocal(req, options.rendererOrigins) } : {}),
+  });
+  // ws mirrors the HTTP server's bind errors. Let the launcher handle those
+  // on the HTTP server so Electron can retry a busy preferred port.
+  wss.on("error", (error) => {
+    if (httpServer.listening) console.warn("Alt Theory WebSocket server error:", error);
+  });
   const heartbeatInterval = setInterval(() => {
     for (const client of wss.clients) {
       const socket = client as WebSocket & { isAlive?: boolean };
@@ -1087,7 +1135,7 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
   app.get("/api/souls", (_req, res) => {
     res.json({ souls: listSouls(soulDir, legacySoulPath) });
   });
-  app.get("/api/kb-domains", (_req, res) => {
+  function discoverDomains() {
     // Read live: the agent may have added a location to the settings file.
     applyExtraAssetDirs();
     const selectableDomains = [
@@ -1099,19 +1147,25 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
         allDomains.findIndex((candidate) => candidate.slug === domain.slug) ===
         index,
     );
-    res.json({ domains: selectableDomains });
+    return selectableDomains;
+  }
+  app.get("/api/kb-domains", (_req, res) => {
+    res.json({ domains: discoverDomains() });
   });
   app.get("/api/instruction-assets", (_req, res) => {
     res.json({ instructions: listInstructionAssets(instructionsDir) });
   });
-  app.get("/api/skills", (_req, res) => {
+  function discoverSkillChoices() {
     // The chooser invokes a skill by name. Settings still list each installation by path.
     const byName = new Map<string, ReturnType<typeof discoverConfiguredSkills>["skills"][number]>();
     for (const skill of discoverConfiguredSkills().skills) {
       const current = byName.get(skill.name);
       if (!current || (!current.enabled && skill.enabled)) byName.set(skill.name, skill);
     }
-    res.json({ skills: [...byName.values()] });
+    return [...byName.values()];
+  }
+  app.get("/api/skills", (_req, res) => {
+    res.json({ skills: discoverSkillChoices() });
   });
   app.get("/api/app", async (_req, res) => {
     const settings = readAppSettings(dataDir);
@@ -1641,7 +1695,7 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
       return;
     }
     try {
-      const snapshot = sessionService.setRelatedSessionListed(sessionId, listed);
+      const snapshot = sessionService.setSessionListed(sessionId, listed);
       sessionService.listChanged(sessionId);
       res.json({ sessionId, snapshot });
     } catch (error) {
@@ -2412,6 +2466,71 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
     },
   });
 
+  const facade = createLocalAgentFacade({ dataDir, sessions: sessionService, defaults: createDraftSelectors, creationFrom });
+  if (localAgent) {
+    app.use("/api/external/v1", externalAgentRoutes({
+      dataDir,
+      facade,
+      instance: localAgent,
+      upload: workspaceUpload.single("file"),
+      sessionAccess(req, res, id) {
+        if (!requireSessionRestContentAccess(req, res, id)) return false;
+        if (readSessionAccessSummary(dataDir, id)?.deletedAt) {
+          res.status(409).json({ error: "Restore this conversation from Trash first." });
+          return false;
+        }
+        return true;
+      },
+      describe(workspaceDir) {
+        const settings = readAppSettings(dataDir);
+        const runtime = resolveLocalRuntimeModelConfig();
+        const provider = modelProvider ?? runtime.modelProvider;
+        const model = modelId ?? runtime.modelId;
+        const workingDir = workspaceDir ? resolve(workspaceDir) : undefined;
+        const projectSkills = workingDir && resourceDiscovery !== "clean"
+          ? workspaceSkillDirectories(workingDir, folderPolicyFor(settings, workingDir).projectSecondaryDirs)
+            .filter((path) => existsSync(path))
+            .flatMap((dir) => loadSkillsFromDir({ dir, source: "workspace" }).skills)
+            .map(({ name, description }) => ({ name, description, source: "workspace" }))
+          : [];
+        const thinking = provider && model
+          ? draftThinking(modelProvider && modelId ? { provider, modelId: model, thinkingLevel: options.thinkingLevel } : null)
+          : undefined;
+        return {
+          name: "Alt Theory",
+          models: listProviders(agentConfigDir()).flatMap((provider) =>
+            provider.hasKey ? provider.models.map((model) => ({
+              provider: provider.name, id: model.id, label: model.name ?? model.id,
+              thinkingLevels: model.availableThinkingLevels ?? [],
+              input: model.input ?? ["text"],
+            })) : []),
+          permissions: ["read-only", "ask", "smart", "strict", "full"],
+          defaults: {
+            ...createDraftSelectors(),
+            ...defaultSessionPermission(settings),
+            model: provider && model ? { provider, modelId: model } : null,
+            thinking,
+          },
+          projects: settings.workingFolders?.projects ?? [],
+          roles: listRolePresets(rolePresetsDir),
+          kbDomains: discoverDomains(),
+          souls: listSouls(soulDir, legacySoulPath),
+          instructions: listInstructionAssets(instructionsDir),
+          skills: discoverSkillChoices().filter(({ enabled }) => enabled)
+            .map(({ name, displayName, description, source }) => ({ name, displayName, description, source })),
+          projectSkills,
+          reviewer: settings.approvalReviewer ?? null,
+          capabilities: {
+            midRunSteer: true,
+            replay: "snapshot+cursor",
+            approvalsAreLiveOnly: true,
+            hasNativeSessionIds: true,
+          },
+        };
+      },
+    }));
+  }
+
   const stopTrashSweep = sweepExpiredDeletedSessions(
     dataDir,
     (sessionId) => sessionService.isOpen(sessionId),
@@ -2646,6 +2765,58 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
     );
   }
 
+  /**
+   * What a new conversation is created with: the client's draft settings
+   * (M2), each present field checked here, absent ones the defaults. The
+   * connection holds nothing about a draft.
+   */
+  function creationFrom(draft: NewConversationSettings = {}) {
+    const selectors = createDraftSelectors();
+    const defaults = defaultSessionPermission(readAppSettings(dataDir));
+    let mode: AltMode = defaults.mode;
+    // Under Native Pi the Alt selectors are inactive but still recorded, so
+    // the conversation has them once Native Pi is turned off.
+    if (draft.kbDomain !== undefined) {
+      if (draft.kbDomain !== KB_DISABLED_DOMAIN && !isKnownKbDomain(kbDir, draft.kbDomain)) {
+        throw new Error(`Unknown KB domain: ${draft.kbDomain}`);
+      }
+      selectors.kbDomain = draft.kbDomain;
+    }
+    if (draft.rolePresetSlug !== undefined) selectors.rolePresetSlug = optionalSlug(draft.rolePresetSlug);
+    if (draft.soulSlug !== undefined) selectors.soulSlug = optionalSlug(draft.soulSlug);
+    if (draft.customInstructionRef !== undefined) {
+      selectors.customInstructionRef = optionalSlug(draft.customInstructionRef);
+    }
+    // A draft saved before 2026-09-25 may still say "understand": retired
+    // values read as work, like a stored header.
+    if (draft.mode !== undefined) mode = toAltMode(draft.mode);
+    const visibility = draft.visibility ?? defaultDraftVisibility();
+    if (!isSessionVisibility(visibility)) throw new Error("Invalid visibility");
+    let workspace: { primaryDir: string } | null = null;
+    if (draft.workspacePrimaryDir) {
+      const primaryDir = resolve(draft.workspacePrimaryDir);
+      if (!statSync(primaryDir, { throwIfNoEntry: false })?.isDirectory()) {
+        throw new Error(`Main folder does not exist:${primaryDir}`);
+      }
+      workspace = { primaryDir };
+    }
+    // Role, soul, instruction and model are checked by the assembly itself
+    // (unknown slug / unknown model refuse the creation, nothing is left).
+    return {
+      selectors,
+      metadata: {
+        ...sessionCreationMetadata(visibility),
+        mode,
+        // Under read-only the value is held dormant.
+        fullAccess: draft.fullAccess ?? defaults.fullAccess,
+        smartApproval: draft.smartApproval ?? defaults.smartApproval,
+        modelOverride: draft.modelOverride ?? null,
+        studyTag: draft.studyTag ?? null,
+        workspace,
+      },
+    };
+  }
+
   wss.on("connection", async (ws: WebSocket, req) => {
     const heartbeatSocket = ws as WebSocket & { isAlive?: boolean };
     heartbeatSocket.isAlive = true;
@@ -2663,58 +2834,6 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
       if (ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify(msg));
       }
-    };
-
-    /**
-     * What a new conversation is created with: the client's draft settings
-     * (M2), each present field checked here, absent ones the defaults. The
-     * connection holds nothing about a draft.
-     */
-    const creationFrom = (draft: NewConversationSettings = {}) => {
-      const selectors = createDraftSelectors();
-      const defaults = defaultSessionPermission(readAppSettings(dataDir));
-      let mode: AltMode = defaults.mode;
-      // Under Native Pi the Alt selectors are inactive but still recorded, so
-      // the conversation has them once Native Pi is turned off.
-      if (draft.kbDomain !== undefined) {
-        if (draft.kbDomain !== KB_DISABLED_DOMAIN && !isKnownKbDomain(kbDir, draft.kbDomain)) {
-          throw new Error(`Unknown KB domain: ${draft.kbDomain}`);
-        }
-        selectors.kbDomain = draft.kbDomain;
-      }
-      if (draft.rolePresetSlug !== undefined) selectors.rolePresetSlug = optionalSlug(draft.rolePresetSlug);
-      if (draft.soulSlug !== undefined) selectors.soulSlug = optionalSlug(draft.soulSlug);
-      if (draft.customInstructionRef !== undefined) {
-        selectors.customInstructionRef = optionalSlug(draft.customInstructionRef);
-      }
-      // A draft saved before 2026-09-25 may still say "understand": retired
-      // values read as work, like a stored header.
-      if (draft.mode !== undefined) mode = toAltMode(draft.mode);
-      const visibility = draft.visibility ?? defaultDraftVisibility();
-      if (!isSessionVisibility(visibility)) throw new Error("Invalid visibility");
-      let workspace: { primaryDir: string } | null = null;
-      if (draft.workspacePrimaryDir) {
-        const primaryDir = resolve(draft.workspacePrimaryDir);
-        if (!statSync(primaryDir, { throwIfNoEntry: false })?.isDirectory()) {
-          throw new Error(`Main folder does not exist:${primaryDir}`);
-        }
-        workspace = { primaryDir };
-      }
-      // Role, soul, instruction and model are checked by the assembly itself
-      // (unknown slug / unknown model refuse the creation, nothing is left).
-      return {
-        selectors,
-        metadata: {
-          ...sessionCreationMetadata(visibility),
-          mode,
-          // Under read-only the value is held dormant.
-          fullAccess: draft.fullAccess ?? defaults.fullAccess,
-          smartApproval: draft.smartApproval ?? defaults.smartApproval,
-          modelOverride: draft.modelOverride ?? null,
-          studyTag: draft.studyTag ?? null,
-          workspace,
-        },
-      };
     };
 
     const requireSessionWsContentAccess = (sessionId: string): SessionSummary => {
@@ -2748,7 +2867,7 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
     const attachToSession = (sessionId: string) => {
       detach();
       attachedSessionId = sessionId;
-      detach = sessionService.attach(sessionId, (event) => {
+      detach = facade.subscribe(sessionId, (event) => {
         if (event.type === "approval_requested" || event.type === "approval_resolved") {
           return;
         }
@@ -2876,15 +2995,13 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
           case "prompt": {
             try {
               if (!attachedSessionId) {
-                const creation = creationFrom(msg.create);
-                const initial = await sessionService.createSession(creation.selectors, creation.metadata);
+                const initial = await facade.createSession(msg.create);
                 if (closed) return;
                 attachToSession(initial.sessionId);
               }
               const currentSessionId = attachedSessionId;
               // Staged attached files move into this conversation's folder.
-              const { text, attachments } = adoptStagedAttachments(
-                dataDir,
+              const { text, attachments } = facade.preparePrompt(
                 currentSessionId,
                 msg.payload,
                 msg.attachments,
@@ -3071,8 +3188,7 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
           case "invoke_skill": {
             try {
               if (!attachedSessionId) {
-                const creation = creationFrom(msg.create);
-                const initial = await sessionService.createSession(creation.selectors, creation.metadata);
+                const initial = await facade.createSession(msg.create);
                 if (closed) return;
                 attachToSession(initial.sessionId);
               }
@@ -3416,6 +3532,19 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
     app,
     httpServer,
     wss,
+    async shutdown() {
+      if (shuttingDown) return;
+      shuttingDown = true;
+      for (const client of wss.clients) client.terminate();
+      try {
+        await sessionService.stopAgents("all");
+      } finally {
+        await new Promise<void>((done) => {
+          httpServer.close(() => done());
+          httpServer.closeAllConnections();
+        });
+      }
+    },
     // Called in-process by the desktop shell. The HTTP API uses session-scoped addresses.
     desktopFiles: {
       locate(paths: string[]) {
@@ -3488,7 +3617,16 @@ const isMain = process.argv[1]
 if (isMain) {
   const port = Number.parseInt(process.env.PORT ?? "3000", 10);
   const host = process.env.HOST ?? "127.0.0.1";
-  const instance = createAltTheoryServer();
+  const localDev = process.env.ALT_THEORY_MODE === "local" && host === "127.0.0.1";
+  const instance = createAltTheoryServer(localDev ? {
+    localAgentMode: "headless",
+    rendererOrigins: ["http://127.0.0.1:5173", "http://localhost:5173"],
+  } : {});
+  instance.httpServer.once("error", (error) => {
+    process.exitCode = 1;
+    console.error(error);
+    void instance.shutdown();
+  });
   instance.httpServer.listen(port, host, () => {
     const { assetPaths } = instance.config;
     const explicitModelSelection = Boolean(

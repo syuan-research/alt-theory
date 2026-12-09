@@ -335,6 +335,7 @@ export interface SessionSummary {
   sessionId: string;
   alias?: string;
   snippet?: string;
+  externalOrigin?: { client: string; listVisibility: "visible" | "background"; externalRef?: string };
   visibility: SessionVisibility;
   createdAt: string | null;
   updatedAt: string | null;

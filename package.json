@@ -21,6 +21,7 @@
     "dev:frontend-v6": "npm --prefix alt-theory-app/frontend run dev",
     "build:frontend-v6": "npm --prefix alt-theory-app/frontend run build",
     "start:web": "tsx alt-theory-app/web-server/server.ts",
+    "start:headless": "tsx alt-theory-app/web-server/headless.ts",
     "smoke:core": "tsx alt-theory-app/core/test-core.ts",
     "smoke:resume": "tsx alt-theory-app/core/smoke-resume.ts",
     "smoke:backend": "tsx alt-theory-app/web-server/smoke-backend.ts",
