@@ -15,6 +15,8 @@ type Entry = { type: string; id: string; parentId: string | null; message?: { ro
 
 const root = mkdtempSync(join(tmpdir(), "alt-theory-pi-history-"));
 const requests: Request[] = [];
+const quotaPrompt = "continue after quota [notool]";
+let quotaFailures = 0;
 
 /** Answers with one `ls`/`bash` call and then text; "[notool]" answers directly. */
 const model = createServer(async (req: IncomingMessage, res: ServerResponse) => {
@@ -22,9 +24,16 @@ const model = createServer(async (req: IncomingMessage, res: ServerResponse) => 
   for await (const chunk of req) body += chunk;
   const request = JSON.parse(body) as Request;
   requests.push(request);
+  const quotaTurn = request.messages.some(({ content }) => JSON.stringify(content)?.includes(quotaPrompt));
+  if (quotaTurn && quotaFailures > 0) {
+    quotaFailures--;
+    res.writeHead(429, { "content-type": "application/json", "x-should-retry": "false" });
+    res.end(JSON.stringify({ error: { message: "Rate limit exceeded", code: "rate_limit_exceeded" } }));
+    return;
+  }
   const lastUser = JSON.stringify(request.messages.filter((m) => m.role === "user").at(-1) ?? "");
   const tool = (request.tools ?? []).map((t) => t.function?.name).find((name) => name === "bash" || name === "ls");
-  const answer = !tool || request.messages.at(-1)?.role === "tool" || lastUser.includes("[notool]");
+  const answer = !tool || request.messages.at(-1)?.role === "tool" || lastUser.includes("[notool]") || quotaTurn;
   res.writeHead(200, { "content-type": "text/event-stream" });
   const send = (choices: unknown[], extra = {}) =>
     res.write(`data: ${JSON.stringify({ id: "t", object: "chat.completion.chunk", created: 0, model: request.model, choices, ...extra })}\n\n`);
@@ -85,7 +94,7 @@ test("Alt projects one prompt and applies permission changes without exposing in
   const models = [{ id: "test-model", name: "test-model", reasoning: false, contextWindow: 200_000, maxTokens: 4_000, compat }];
   writeFileSync(join(agentDir, "models.json"), JSON.stringify({ providers: { test: { baseUrl: `http://127.0.0.1:${port}/v1`, api: "openai-completions", apiKey: "test", models } } }));
   writeFileSync(join(agentDir, "auth.json"), JSON.stringify({ test: { type: "api_key", key: "test-local" } }));
-  writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ defaultProvider: "test", defaultModel: "test-model", retry: { enabled: false } }));
+  writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ defaultProvider: "test", defaultModel: "test-model", retry: { enabled: true, maxRetries: 1, baseDelayMs: 10 } }));
   process.env.PI_CODING_AGENT_DIR = agentDir;
   process.env.ALT_THEORY_AGENT_ASSETS_DIR = resolve(import.meta.dirname, "../../agent-assets");
   const { createAltTheoryServer } = await import("./server.js");
@@ -151,6 +160,24 @@ test("Alt projects one prompt and applies permission changes without exposing in
     assert.ok(rows.length > 0);
     assert.ok(!rows.some((row) => /Alt Theory Application Context|<cwd>/.test(row.text ?? "")));
 
+    // The initial run uses up its retry. Continue gets its own retry in Pi.
+    quotaFailures = Infinity;
+    const failed = c.wait(END);
+    c.send({ type: "prompt", payload: quotaPrompt });
+    const quota = await failed;
+    assert.equal(quota.type, "run_failed");
+    assert.equal(quota.payload.failure.kind, "rate-limit");
+    assert.equal(quota.payload.snapshot.recovery.canContinue, true);
+
+    quotaFailures = 1;
+    const retrying = c.wait(["run_phase"], (event) => event.payload.phase === "retrying");
+    const continued = c.wait(END);
+    c.send({ type: "continue_latest" });
+    const [resumed] = await Promise.all([continued, retrying]);
+    assert.equal(resumed.type, "run_completed");
+    const quotaUserEntries = history(sessionId).filter((entry) =>
+      entry.type === "message" && entry.message?.role === "user" && JSON.stringify(entry.message.content).includes(quotaPrompt));
+    assert.equal(quotaUserEntries.length, 1);
   } finally {
     c.close();
     instance.httpServer.close();

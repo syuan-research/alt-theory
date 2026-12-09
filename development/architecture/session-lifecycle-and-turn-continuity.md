@@ -130,8 +130,8 @@ Pi-native custom messages carry folder context and local time, hidden from chat
 bubbles but retained in the transcript. Folder context is appended when its
 effective paths or access change. Time is appended initially and after an hour;
 resuming after three days without user/assistant activity also adds a short
-reminder to prioritize the latest request. The shared Continue path applies the
-same clock rule. These messages extend history rather than changing the system
+reminder to prioritize the latest request. Continue applies the same clock rule.
+These messages extend history rather than changing the system
 prompt prefix (`core/model-reminders.ts`, `core/model-switch.ts`).
 
 `ManagedSession` keeps the live `AgentSession`, selectors and manifest-derived
@@ -641,7 +641,10 @@ confirmed separately by its user `message_start`. Recovery projection returns
 no Continue while a run is active.
 
 Pi's own transient provider retry is represented as a `retrying` run phase. Alt
-Theory does not wrap it in a second retry loop. A successful or failed terminal
+Theory does not wrap it in a second retry loop. Continue starts Pi's normal
+session lifecycle with an internal continuation message, so retry and compaction
+also apply to the resumed run. It retains the original user message and completed
+tool results. A successful or failed terminal
 outcome is finalized only after pending run work has settled; the run state
 settles in the same `finally`, which keeps the phase, run record, and recovery
 projection aligned. `finishRun()` builds the terminal payload after

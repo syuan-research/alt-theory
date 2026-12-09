@@ -1853,8 +1853,6 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
    * step of the failed attempt (tool calls, tool results, partial output)
    * is preserved: the replacement run adopts those entries and the agent
    * resumes from the break point instead of rerunning the whole turn.
-   * Only the trailing errored/aborted assistant message is regenerated
-   * (stripped in continueAgentTurnAfterModelSwitch, kept in Pi history).
    */
   private continueRunFromBreakpoint(
     managed: ManagedSession,
@@ -1899,12 +1897,17 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
 
     let outcome: RunOutcomeEvent = null;
     const completion = (async () => {
-      let retryError: unknown = null;
+      let continueError: unknown = null;
       let pendingError: unknown = null;
       try {
-        await continueAgentTurnAfterModelSwitch(managed.session);
+        // Start through AgentSession so retry and compaction run for this attempt too.
+        await managed.session.sendCustomMessage({
+          customType: "alt-theory-continue",
+          content: "The user selected Continue. Resume the unfinished request from the progress already made.",
+          display: false,
+        }, { triggerTurn: true });
       } catch (error) {
-        retryError = error;
+        continueError = error;
       }
       try {
         await this.waitForPendingRunWork(managed);
@@ -1935,10 +1938,10 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       // Alt stop or a typed abort is an interruption; error text never is.
       const interrupted =
         managed.pendingInterruptionCause !== null ||
-        isTypedAbortError(retryError) ||
+        isTypedAbortError(continueError) ||
         isTypedAbortError(pendingError);
       const failed =
-        interrupted || Boolean(finalError || retryError || pendingError);
+        interrupted || Boolean(finalError || continueError || pendingError);
       appendRunRecord(managed.manifest.recordsDir, {
         sessionId,
         branchId: managed.branchId,
@@ -1959,14 +1962,14 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       if (failed) {
         outcome = {
           failure: describeFailure(
-            retryError ?? finalError ?? pendingError ?? "Continue failed",
+            continueError ?? finalError ?? pendingError ?? "Continue failed",
             "run",
           ),
         };
         throw (
-          retryError ??
+          continueError ??
           pendingError ??
-          new Error(finalError ?? "Retry failed")
+          new Error(finalError ?? "Continue failed")
         );
       }
       if (!interrupted) outcome = "completed";
