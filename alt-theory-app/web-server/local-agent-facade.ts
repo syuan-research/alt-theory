@@ -161,6 +161,11 @@ export function createLocalAgentFacade(args: {
     setModel: sessions.setSessionModel.bind(sessions),
     setDomain: sessions.setKbDomain.bind(sessions),
     setAssets: sessions.switchAssetSelectors.bind(sessions),
+    setListVisibility(sessionId: string, listVisibility: "visible" | "background") {
+      const snapshot = sessions.setSessionListed(sessionId, listVisibility === "visible");
+      sessions.listChanged(sessionId);
+      return snapshot;
+    },
     async setPermission(sessionId: string, permission: "read-only" | "ask" | "smart" | "strict" | "full") {
       if (permission === "read-only") return sessions.switchMode(sessionId, "read-only");
       if (permission !== "full") await sessions.setFullAccess(sessionId, false);

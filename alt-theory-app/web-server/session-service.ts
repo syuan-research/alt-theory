@@ -6043,6 +6043,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
           }
         : undefined,
       studyTag: header?.studyTag ?? null,
+      externalOrigin: header?.externalOrigin,
       workspace: managed.getWorkspace(),
       workspacePrimaryDir: header?.workspace?.primaryDir ?? null,
       openedFrom: managed.openedFrom,
@@ -6071,7 +6072,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     const interruptionCause = runInterruptionCause(latest);
     return {
       outcome,
-      interruptionCause: interruptionCause === "needs_human_input" ? "unknown" : interruptionCause,
+      interruptionCause,
       userEntryId: latest.userEntryId,
       canContinue: true,
       canRetryFromStart: true,

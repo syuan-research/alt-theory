@@ -704,6 +704,7 @@ const catalog: Record<string, string> = {
   "Parent · {count} messages": "上一級 · {count} 條消息",
   "Participant mode": "參與者模式",
   "Paste the provider API key.": "粘貼服務商 API 密鑰。",
+  "Paused waiting for your approval. Press Continue to resume.": "已暫停，等待你的確認。按「繼續」即可恢復。",
   "Permanently delete {count} selected conversations?": "永久刪除選中的 {count} 個對話？",
   "Permanently delete this conversation?": "永久刪除此對話？",
   "Pi": "Pi",

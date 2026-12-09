@@ -2480,7 +2480,9 @@ test("a local Agent client starts, approves, and reopens the same Alt Theory con
 
   const providerPort = await listen(provider);
   const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+  const previousEnvFixtureKey = process.env.ALT_THEORY_FIXTURE_ENV_KEY;
   process.env.PI_CODING_AGENT_DIR = agentDir;
+  process.env.ALT_THEORY_FIXTURE_ENV_KEY = "env-fixture-secret";
   const eventsAbort = new AbortController();
   let instance: ReturnType<typeof createAltTheoryServer> | undefined;
   try {
@@ -2491,6 +2493,13 @@ test("a local Agent client starts, approves, and reopens the same Alt Theory con
       apiKey: "fixture-key",
       models: [{ id: "fixture-model" }],
     }, { keyStorage: "literal" });
+    await upsertProvider(agentDir, {
+      name: "env-fixture",
+      baseUrl: "http://127.0.0.1:" + providerPort + "/v1",
+      api: "openai-completions",
+      apiKey: "ALT_THEORY_FIXTURE_ENV_KEY",
+      models: [{ id: "env-fixture-model" }],
+    }, { keyStorage: "env" });
     await setActive(agentDir, "local-fixture", "fixture-model");
     instance = createAltTheoryServer({ dataDir, localAgentMode: "desktop" });
     const desktopServer = instance.httpServer;
@@ -2517,6 +2526,7 @@ test("a local Agent client starts, approves, and reopens the same Alt Theory con
     });
     const description = await (await request("/describe")).json();
     assert.ok(description.models.some(({ id }: { id: string }) => id === "fixture-model"));
+    assert.ok(description.models.some(({ id }: { id: string }) => id === "env-fixture-model"));
 
     const creation = await request("/sessions", {
       settings: { mode: "read-only", smartApproval: false, fullAccess: false, workspacePrimaryDir: project },
@@ -2599,6 +2609,8 @@ test("a local Agent client starts, approves, and reopens the same Alt Theory con
     const stoppedAgain = await (await request(sessionPath + "/runs/" + stopped.runId)).json();
     assert.equal(stoppedAgain.status, "needs_human_input");
     assert.ok(stoppedAgain.completedAt);
+    const afterBounded = await (await request(sessionPath)).json();
+    assert.equal(afterBounded.snapshot.recovery?.interruptionCause, "needs_human_input");
 
     const next = await request(sessionPath + "/prompts", { text: "Please write the evidence again." });
     const nextRun = await next.json();
@@ -2617,11 +2629,21 @@ test("a local Agent client starts, approves, and reopens the same Alt Theory con
     const listed = await (await fetch(base + "/api/sessions")).json();
     assert.equal(listed.sessions.find((item: { sessionId: string }) => item.sessionId === sessionId)
       .externalOrigin.listVisibility, "background");
-    assert.equal((await fetch(base + "/api/sessions/" + sessionId + "/list-membership", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ listed: true }),
-    })).status, 200);
+    const extFiltered = await (await request("/sessions?client=tracecraft-sidebar&externalRef=quotation%3Aexample&listVisibility=background&limit=10")).json();
+    assert.equal(extFiltered.sessions.length, 1);
+    assert.equal(extFiltered.sessions[0].sessionId, sessionId);
+    const extPromoted = await request(sessionPath + "/config", { kind: "visibility", listVisibility: "visible" }, "PATCH");
+    assert.equal(extPromoted.status, 200);
+    assert.equal((await extPromoted.json()).snapshot.externalOrigin.listVisibility, "visible");
     assert.equal(listSessionSummaries(dataDir).sessions.find((item) => item.sessionId === sessionId)
       ?.externalOrigin?.listVisibility, "visible");
+    const extBackground = await (await request("/sessions?listVisibility=background")).json();
+    assert.equal(extBackground.sessions.length, 0);
+    assert.equal((await fetch(base + "/api/sessions/" + sessionId + "/list-membership", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ listed: false }),
+    })).status, 200);
+    assert.equal(listSessionSummaries(dataDir).sessions.find((item) => item.sessionId === sessionId)
+      ?.externalOrigin?.listVisibility, "background");
 
     await close(instance.httpServer);
     instance = undefined;
@@ -2640,6 +2662,8 @@ test("a local Agent client starts, approves, and reopens the same Alt Theory con
     await close(provider);
     if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
     else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+    if (previousEnvFixtureKey === undefined) delete process.env.ALT_THEORY_FIXTURE_ENV_KEY;
+    else process.env.ALT_THEORY_FIXTURE_ENV_KEY = previousEnvFixtureKey;
     rmSync(root, { recursive: true, force: true });
   }
 });

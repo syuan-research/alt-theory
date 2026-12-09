@@ -3,6 +3,7 @@ import { stageAttachment } from "./attachment-staging.js";
 import type { ownLocalAgentInstance } from "./instance-discovery.js";
 import { AgentRequestError, type LocalAgentFacade } from "./local-agent-facade.js";
 import type { ExternalOrigin, SessionModelOverride } from "./session-records.js";
+import type { SessionSummary } from "../frontend/src/api/types.js";
 import type { NewConversationSettings } from "./websocket-protocol.js";
 
 function invalid(message: string): never {
@@ -125,6 +126,7 @@ export function externalAgentRoutes(args: {
   facade: LocalAgentFacade;
   instance: ReturnType<typeof ownLocalAgentInstance>;
   describe: (workspaceDir?: string) => unknown;
+  listSessions: (req: Request) => SessionSummary[];
   dataDir: string;
   upload: RequestHandler;
   sessionAccess: (req: Request, res: Response, id: string) => boolean;
@@ -163,6 +165,26 @@ export function externalAgentRoutes(args: {
 
   routes.get("/describe", raw((req, res) =>
     res.json(args.describe(optionalText(req.query.workspaceDir, "workspaceDir")))));
+  routes.get("/sessions", raw((req, res) => {
+    const client = optionalText(req.query.client, "client");
+    const externalRef = optionalText(req.query.externalRef, "externalRef");
+    const listVisibility = optionalText(req.query.listVisibility, "listVisibility");
+    if (listVisibility !== undefined && listVisibility !== "visible" && listVisibility !== "background") {
+      invalid("Invalid list visibility.");
+    }
+    const limit = req.query.limit === undefined ? undefined : Number(req.query.limit);
+    if (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > 200)) {
+      invalid("Use a limit between 1 and 200.");
+    }
+    let sessions = args.listSessions(req).filter((item) => {
+      if (client !== undefined && item.externalOrigin?.client !== client) return false;
+      if (externalRef !== undefined && item.externalOrigin?.externalRef !== externalRef) return false;
+      if (listVisibility !== undefined && item.externalOrigin?.listVisibility !== listVisibility) return false;
+      return true;
+    });
+    if (limit !== undefined) sessions = sessions.slice(0, limit);
+    res.json({ sessions });
+  }));
   routes.post("/attachments", args.upload, raw(async (req, res) => {
     if (!req.file) invalid("file is required.");
     const staged = await stageAttachment(args.dataDir, req.file.originalname, req.file.buffer);
@@ -219,6 +241,12 @@ export function externalAgentRoutes(args: {
       case "assets":
         await facade.setAssets(id, selectors(body));
         break;
+      case "visibility": {
+        const value = body.listVisibility;
+        if (value !== "visible" && value !== "background") invalid("Invalid list visibility.");
+        facade.setListVisibility(id, value);
+        break;
+      }
       default:
         invalid("Choose a configuration change.");
     }

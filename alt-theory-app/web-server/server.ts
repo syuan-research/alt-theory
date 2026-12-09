@@ -2481,6 +2481,15 @@ function assembleAltTheoryServer(
         }
         return true;
       },
+      listSessions(req) {
+        const activity = sessionService.sessionActivity();
+        return listSessionSummaries(dataDir).sessions
+          .filter((session) => !session.deletedAt && access.canList(req, session.sessionId))
+          .map((session) => ({
+            ...session,
+            runStatus: activity.get(session.sessionId) ?? "idle",
+          }));
+      },
       describe(workspaceDir) {
         const settings = readAppSettings(dataDir);
         const runtime = resolveLocalRuntimeModelConfig();
@@ -2499,11 +2508,13 @@ function assembleAltTheoryServer(
         return {
           name: "Alt Theory",
           models: listProviders(agentConfigDir()).flatMap((provider) =>
-            provider.hasKey ? provider.models.map((model) => ({
-              provider: provider.name, id: model.id, label: model.name ?? model.id,
-              thinkingLevels: model.availableThinkingLevels ?? [],
-              input: model.input ?? ["text"],
-            })) : []),
+            (provider.keyState === "stored" || provider.keyState === "oauth" || provider.keyState === "env-set")
+              ? provider.models.map((model) => ({
+                  provider: provider.name, id: model.id, label: model.name ?? model.id,
+                  thinkingLevels: model.availableThinkingLevels ?? [],
+                  input: model.input ?? ["text"],
+                }))
+              : []),
           permissions: ["read-only", "ask", "smart", "strict", "full"],
           defaults: {
             ...createDraftSelectors(),

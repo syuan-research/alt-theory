@@ -136,6 +136,7 @@ export type InterruptionCause =
   | "user_continuation"
   | "lead_abort"
   | "process_exit"
+  | "needs_human_input"
   | "unknown";
 
 export interface TurnRecovery {
@@ -191,6 +192,7 @@ export interface ResolvedThinking {
 export interface SessionSnapshot {
   lastFailure?: Failure | null;
   sessionId: string;
+  externalOrigin?: SessionSummary["externalOrigin"];
   branchId?: string;
   /** The server's run phase; anything but idle means a run owns the session. */
   status: "idle" | "running" | "stopping" | "queued";

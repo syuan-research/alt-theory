@@ -79,10 +79,11 @@ restart. The desktop shell still uses the existing same-origin interface.
 | Operation | Method and path under `/api/external/v1` |
 |---|---|
 | Discover options | `GET /describe`, optionally with `workspaceDir` for project Skill candidates |
+| List conversations | `GET /sessions`, optionally filtered by `client`, `externalRef`, `listVisibility`, and `limit` |
 | Create | `POST /sessions` with `settings` (the desktop draft settings) and optional `externalOrigin` containing `client`, `externalRef`, and `listVisibility` |
 | Reopen and read | `GET /sessions/:sessionId` returns the snapshot, loaded Skills, latest run, pending requests, transcript window, and live buffer |
 | Read older history | `GET /sessions/:sessionId/timeline?before=<rowId>&limit=60` |
-| Change settings | `PATCH /sessions/:sessionId/config`; submit a change with kind `model`, `permission`, `knowledge`, or `assets` |
+| Change settings | `PATCH /sessions/:sessionId/config`; submit a change with kind `model`, `permission`, `knowledge`, `assets`, or `visibility` |
 | Upload a file | `POST /attachments`, multipart field `file`; use the returned handle in `attachments` |
 | Send | `POST /sessions/:sessionId/prompts` with `text` and optional `skill`, `attachments`, or `interactionMode` |
 | Observe or reconnect | `GET /sessions/:sessionId/events`; the first `session` event replaces the client's view, then live updates follow |
