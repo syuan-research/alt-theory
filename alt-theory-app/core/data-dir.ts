@@ -18,6 +18,12 @@ export interface SessionDirectories {
   writeDir: string;
 }
 
+/**
+ * The real local store is `~/.alt-theory/data`: the desktop app
+ * (electron/main.cjs) and local mode (web-server/local-mode-paths.ts) set
+ * ALT_THEORY_DATA_DIR to it before this runs. The fallbacks below apply only
+ * when neither did, so tests and other runs stay away from the user's data.
+ */
 export function resolveDataDir(): string {
   const override = process.env.ALT_THEORY_DATA_DIR;
   if (override) {
