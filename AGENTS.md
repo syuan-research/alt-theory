@@ -117,6 +117,7 @@ agents mistake them for in-progress work.
 ### Current branch status
 
 - `main` — active product line.
+- `archive/local-agent-interface` — merged in `45b640b` and archived on `origin`.
 - `kb-libraries-and-skill` — merged into main for Owner testing on Windows
   (2026-11-08): `at-kb.md` knowledge bases and the bundled `at-knowledge-base` skill.
 - `archive/wp-session-view` — merged into main (Pi 1.5.2; the session view
