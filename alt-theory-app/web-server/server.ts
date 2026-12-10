@@ -91,18 +91,10 @@ import {
 } from "./workspace-files.js";
 import { FileConflictError, readTextPreview, type WriteTextFileOptions } from "./text-file-policy.js";
 import {
-  appendAbComparisonRecord,
-  currentAbComparisonRecords,
-  type AbComparisonCandidate,
-  type AbComparisonInput,
-  type AbComparisonScore,
-} from "./ab-records.js";
-import {
   SessionService,
   type SessionModelOverride,
   type SessionSelectors,
   type SessionServiceEvent,
-  type StudyTag,
 } from "./session-service.js";
 import { resolveThinkingLevel, type ResolvedThinking } from "./thinking-level.js";
 import { describeFailure } from "../core/failure.js";
@@ -127,11 +119,6 @@ import {
 import { refreshModelsDevMetadata, setModelsDevSnapshotPath } from "./models-dev-metadata.js";
 import { localAccess } from "./access-policy.js";
 import { ensureLocalModeDefaults } from "./local-mode-paths.js";
-import {
-  isSessionVisibility,
-  withholdsFromResearch,
-  type SessionVisibility,
-} from "./session-records.js";
 import { getAgentDir, SettingsManager } from "@earendil-works/pi-coding-agent";
 import {
   cancelProviderAuth,
@@ -1164,7 +1151,6 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
       sourceIds?: unknown;
       changedSourcePolicy?: unknown;
       workspaceOverrides?: unknown;
-      visibility?: unknown;
       preflightOnly?: unknown;
       projectId?: unknown;
     };
@@ -1195,8 +1181,6 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
         : {};
     // Import is local-only, so this is the local vocabulary: imported
     // conversations are withheld from a future export unless asked otherwise.
-    const visibility =
-      body.visibility === "exportable" ? "exportable" : "no-export";
     const preflightOnly = body.preflightOnly === true;
     const projectId = typeof body.projectId === "string" ? body.projectId : undefined;
 
@@ -1221,7 +1205,6 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
         });
         return;
       }
-      const metadata = sessionCreationMetadata(visibility);
       const importSelectors = createDraftSelectors();
       const importSessions = listSessionSummaries(dataDir).sessions;
       const results = selected.map((source) => {
@@ -1283,7 +1266,6 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
             workspacePrimaryDir: targetDir,
             rolePresetSlug: importSelectors.rolePresetSlug,
             soulSlug: importSelectors.soulSlug,
-            ...metadata,
           });
           if (!project) {
             writeAppSettings(dataDir, {
@@ -1796,65 +1778,6 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
       });
     }
   });
-  app.post("/api/sessions/:sessionId/ab-comparisons", (req, res) => {
-    const sessionId = req.params.sessionId;
-    if (!requireSessionRestContentAccess(req, res, sessionId)) return;
-    try {
-      const detail = readSessionDetail(dataDir, sessionId);
-      if (!detail) {
-        res.status(404).json({ error: `Unknown session id: ${sessionId}` });
-        return;
-      }
-      const input = parseAbComparisonBody(sessionId, req.body);
-      const record = appendAbComparisonRecord(
-        resolve(dataDir, "sessions", sessionId, "records"),
-        input,
-      );
-      res.json({ record });
-    } catch (error) {
-      res.status(400).json({
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
-  });
-  // Continue-from-choice is PRELIM (owner decision 2026-07-16, round 3):
-  // choosing = append the choice under the same comparisonId (latest wins)
-  // + the client switches to the chosen arm session. No id rewriting.
-  app.post(
-    "/api/sessions/:sessionId/ab-comparisons/:comparisonId/choice",
-    (req, res) => {
-      const sessionId = req.params.sessionId;
-      if (!requireSessionRestContentAccess(req, res, sessionId)) return;
-      try {
-        const recordsDir = resolve(dataDir, "sessions", sessionId, "records");
-        const existing = currentAbComparisonRecords(recordsDir).find(
-          (record) => record.comparisonId === req.params.comparisonId,
-        );
-        if (!existing) {
-          res.status(404).json({
-            error: `Unknown comparison id: ${req.params.comparisonId}`,
-          });
-          return;
-        }
-        const body = asObject(req.body);
-        const selectedCandidateId = optionalString(body.selectedCandidateId);
-        if (!selectedCandidateId) {
-          throw new Error("selectedCandidateId is required");
-        }
-        const record = appendAbComparisonRecord(recordsDir, {
-          ...existing,
-          selectedCandidateId,
-          decidedAt: new Date().toISOString(),
-          notes: optionalString(body.notes) ?? existing.notes ?? null,
-        });
-        res.json({ record });
-      } catch (error) {
-        res.status(400).json({
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-    },
-  );
   app.get("/api/sessions/:sessionId/tool-result/:toolCallId", (req, res) => {
     const { sessionId, toolCallId } = req.params;
     if (!requireSessionRestContentAccess(req, res, sessionId)) return;
@@ -1967,28 +1890,6 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
     ids = [...new Set([sessionId, ...ids])].filter((id) => id === sessionId || listed.has(id));
     res.json({ items: markedItems(dataDir, ids) });
   });
-  app.post(
-    "/api/sessions/:sessionId/ab-comparisons/generate",
-    async (req, res) => {
-      const sessionId = req.params.sessionId;
-      if (!requireSessionRestContentAccess(req, res, sessionId)) return;
-      const body = req.body ?? {};
-      const prompt = typeof body.prompt === "string" ? body.prompt : "";
-      const arms = Array.isArray(body.arms) ? body.arms : [];
-      try {
-        const record = await sessionService.generateAbComparison(
-          sessionId,
-          prompt,
-          arms,
-        );
-        res.json({ record });
-      } catch (error) {
-        res.status(400).json({
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-    },
-  );
   async function browseWorkingFiles(req: express.Request, res: Response, owner: WorkingFileOwner) {
     const folderId =
       typeof req.query.folderId === "string" ? req.query.folderId : null;
@@ -2427,125 +2328,11 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
     return getRuntimeModelConfig(agentConfigDir());
   }
 
-  function parseAbComparisonBody(
-    sessionId: string,
-    body: unknown,
-  ): AbComparisonInput {
-    const value = asObject(body);
-    const trigger = optionalString(value.trigger) ?? "manual";
-    if (!isAbTrigger(trigger)) {
-      throw new Error("invalid A/B trigger");
-    }
-    const candidates = asArray(value.candidates).map(parseAbCandidate);
-    return {
-      sessionId,
-      trigger,
-      promptEntryId: optionalString(value.promptEntryId),
-      responseEntryId: optionalString(value.responseEntryId),
-      selectedCandidateId: optionalString(value.selectedCandidateId),
-      candidates,
-      scores:
-        value.scores === undefined
-          ? undefined
-          : asArray(value.scores).map(parseAbScore),
-      notes: optionalString(value.notes),
-      source:
-        value.source === undefined ? undefined : parseAbSource(value.source),
-    };
-  }
-
-  function parseAbCandidate(value: unknown): AbComparisonCandidate {
-    const candidate = asObject(value);
-    const candidateId = optionalString(candidate.candidateId);
-    if (!candidateId) throw new Error("candidateId is required");
-    return {
-      candidateId,
-      label: optionalString(candidate.label),
-      provider: optionalString(candidate.provider),
-      model: optionalString(candidate.model),
-      role: optionalString(candidate.role),
-      promptRef: optionalString(candidate.promptRef),
-      instructionRef: optionalString(candidate.instructionRef),
-      kbDomain: optionalString(candidate.kbDomain),
-      outputText: optionalString(candidate.outputText),
-      artifact:
-        candidate.artifact === undefined
-          ? undefined
-          : parseAbArtifact(candidate.artifact),
-    };
-  }
-
-  function parseAbScore(value: unknown): AbComparisonScore {
-    const score = asObject(value);
-    const candidateId = optionalString(score.candidateId);
-    const metric = optionalString(score.metric);
-    if (!candidateId || !metric) {
-      throw new Error("score candidateId and metric are required");
-    }
-    if (typeof score.value !== "number") {
-      throw new Error("score value must be a number");
-    }
-    return { candidateId, metric, value: score.value };
-  }
-
-  function parseAbSource(value: unknown,): NonNullable<AbComparisonInput["source"]> {
-    const source = asObject(value);
-    return {
-      package: optionalString(source.package),
-      artifactVersion:
-        typeof source.artifactVersion === "string" ||
-        typeof source.artifactVersion === "number"
-          ? source.artifactVersion
-          : null,
-      runId: optionalString(source.runId),
-      asyncDir: optionalString(source.asyncDir),
-      resultFile: optionalString(source.resultFile),
-      eventsFile: optionalString(source.eventsFile),
-    };
-  }
-
-  function parseAbArtifact(
-    value: unknown,
-  ): NonNullable<AbComparisonCandidate["artifact"]> {
-    const artifact = asObject(value);
-    return {
-      runId: optionalString(artifact.runId),
-      sessionId: optionalString(artifact.sessionId),
-      asyncDir: optionalString(artifact.asyncDir),
-      resultFile: optionalString(artifact.resultFile),
-      statusFile: optionalString(artifact.statusFile),
-      eventsFile: optionalString(artifact.eventsFile),
-      outputFile: optionalString(artifact.outputFile),
-      sessionFile: optionalString(artifact.sessionFile),
-    };
-  }
-
-  function isAbTrigger(
-    value: string
-  ): value is AbComparisonInput["trigger"] {
-    return [
-      "manual",
-      "backend_request",
-      "config_rule",
-      "pi_subagents",
-      "imported",
-    ].includes(value);
-  }
-
-  function asArray(value: unknown): unknown[] {
-    if (!Array.isArray(value)) throw new Error("expected array");
-    return value;
-  }
-
   function asObject(value: unknown): Record<string, unknown> {
     if (!value || typeof value !== "object" || Array.isArray(value)) {
       throw new Error("expected object");
     }
     return value as Record<string, unknown>;
-  }
-
-  function optionalString(value: unknown): string | null {
-    return typeof value === "string" && value.trim() ? value : null;
   }
 
   function forwardServiceEvent(
@@ -2582,30 +2369,6 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
     };
   }
 
-  /** A new conversation's marker; a withheld one records that no consent
-   *  to research use was given. */
-  function sessionCreationMetadata(visibility: SessionVisibility) {
-    return {
-      visibility,
-      consentSnapshot: withholdsFromResearch(visibility)
-        ? {
-            researcherReadable: false,
-            quoteAfterAnonymization: false,
-            privateOverride: true,
-          }
-        : null,
-    };
-  }
-
-  /**
-   * Sharing default follows study designation (M7 §4): an install withholds
-   * by default unless it was designated at handout — a marker for a future
-   * export filter, never an expiry.
-   */
-  function defaultDraftVisibility(): SessionVisibility {
-    return "no-export";
-  }
-
   /**
    * The new-conversation defaults (M2: the draft itself — text, files and
    * settings — lives in the client). `thinking` answers for the model the
@@ -2620,7 +2383,6 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
       type: "session_draft",
       payload: {
         status: "draft",
-        visibility: defaultDraftVisibility(),
         currentDomain: selectors.kbDomain,
         rolePresetSlug: selectors.rolePresetSlug,
         soulSlug: selectors.soulSlug,
@@ -2690,8 +2452,6 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
       // A draft saved before 2026-09-25 may still say "understand": retired
       // values read as work, like a stored header.
       if (draft.mode !== undefined) mode = toAltMode(draft.mode);
-      const visibility = draft.visibility ?? defaultDraftVisibility();
-      if (!isSessionVisibility(visibility)) throw new Error("Invalid visibility");
       let workspace: { primaryDir: string } | null = null;
       if (draft.workspacePrimaryDir) {
         const primaryDir = resolve(draft.workspacePrimaryDir);
@@ -2705,13 +2465,11 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
       return {
         selectors,
         metadata: {
-          ...sessionCreationMetadata(visibility),
           mode,
           // Under read-only the value is held dormant.
           fullAccess: draft.fullAccess ?? defaults.fullAccess,
           smartApproval: draft.smartApproval ?? defaults.smartApproval,
           modelOverride: draft.modelOverride ?? null,
-          studyTag: draft.studyTag ?? null,
           workspace,
         },
       };
@@ -3016,41 +2774,6 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
             }
             try {
               await switchAsset({ customInstructionRef });
-            } catch (error) {
-              fail(error);
-            }
-            break;
-          }
-          case "switch_visibility": {
-            if (!isSessionVisibility(msg.payload.visibility)) {
-              fail(new Error("Invalid visibility"));
-              break;
-            }
-            if (!attachedSessionId) {
-              fail(new Error("A materialized session is required"));
-              break;
-            }
-            try {
-              const metadata = sessionCreationMetadata(msg.payload.visibility);
-              // Idle applies now; mid-run the published snapshot carries
-              // the pending choice (no more busy refusal).
-              await sessionService.setVisibility(
-                attachedSessionId,
-                msg.payload.visibility,
-                metadata.consentSnapshot,
-              );
-            } catch (error) {
-              fail(error);
-            }
-            break;
-          }
-          case "set_study_tag": {
-            if (!attachedSessionId) {
-              fail(new Error("A materialized session is required"));
-              break;
-            }
-            try {
-              sessionService.setStudyTag(attachedSessionId, msg.payload.studyTag ?? null);
             } catch (error) {
               fail(error);
             }

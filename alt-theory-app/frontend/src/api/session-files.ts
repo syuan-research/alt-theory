@@ -3,7 +3,6 @@ import { desktopFiles } from "@/lib/native";
 import type {
   DeleteWorkspaceFileResult,
   SessionChanges,
-  SessionFilesResponse,
   SessionTextFileContent,
   UploadWorkspaceFileResult,
   WorkspaceFilesResponse,
@@ -42,14 +41,6 @@ function readFilesUrl(owner: FileOwner, qs: URLSearchParams, suffix = ""): strin
   if (typeof owner === "string") return sessionFilesBase(owner) + suffix + "?" + qs;
   if (owner.primaryDir) qs.set("primaryDir", owner.primaryDir);
   return "/api/draft/files" + suffix + "?" + qs;
-}
-
-export async function listSessionFiles(
-  sessionId: string,
-  root?: "records" | "workspace"
-): Promise<SessionFilesResponse> {
-  const qs = root ? `?root=${encodeURIComponent(root)}` : "";
-  return fetchJson<SessionFilesResponse>(`${sessionFilesBase(sessionId)}${qs}`);
 }
 
 export async function listWorkspaceFiles(

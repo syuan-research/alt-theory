@@ -4,7 +4,6 @@ import { PRESET_TURNS, useApp, useAppLive } from "@/context/AppProvider";
 import { useDraft } from "@/lib/draft";
 import { useConversationContext } from "@/context/ConversationContext";
 import { useShell } from "@/context/ShellContext";
-import { PendingMark } from "@/components/ui/PendingMark";
 import { Grab } from "@/components/ui/Grab";
 import { ApprovalDock } from "@/components/conversation/ApprovalDock";
 import { ModelChip } from "@/components/conversation/ModelChip";
@@ -21,7 +20,6 @@ import { hasRunNotes, NoticeLine, RunStatusSlot } from "@/components/conversatio
 import { SlashPalette, SkillDraftChip, useSlashCommands, useSlashPalette } from "@/components/conversation/SlashPalette";
 import { KB_OFF_VALUE } from "@/lib/constants";
 import { useComposerAttachments } from "./useComposerAttachments";
-import { isWithheld, type SessionVisibility } from "@/api/types";
 import { t } from "@/i18n";
 import { useAutosizeTextarea } from "@/lib/autosizeTextarea";
 import { dismissApprovalHint, useApprovalReviewer } from "@/lib/approvalReviewer";
@@ -174,10 +172,8 @@ export function Composer({ variant, placement = "center" }: {
   const canSend =
     interactive &&
     (hasText || stagedWorkspacePaths.length > 0 || stagedSessions.length > 0);
-  const showVisibility = !right && app.viewMode === "researcher";
   const presetKey = conv.draftKey;
   const presetState = appLive.presetStates[presetKey];
-  const withheld = isWithheld(conv.selectors.visibility);
 
   /**
    * Send what is typed plus the staged files. An armed Steer preset of this
@@ -258,18 +254,6 @@ export function Composer({ variant, placement = "center" }: {
     : t(app.discovery?.kbDomains.find(
         (k) => k.slug === kbDomain,
       )?.displayName ?? "Knowledge base");
-
-  // The marker changes nothing about what is kept.
-  const switchVisibility = (visibility: SessionVisibility) => {
-    if (!conv.switchVisibility(visibility)) return;
-    if (visibility === "no-export") {
-      conv.notify({
-        kind: "text",
-        icon: "bookmark",
-        text: t("Marked as not for export. Nothing is deleted or sent anywhere — this only affects what a future export includes."),
-      });
-    }
-  };
 
   const toggle = (key: MenuKey) => {
     palette.dismiss();
@@ -423,17 +407,6 @@ export function Composer({ variant, placement = "center" }: {
                       {kbOff ? <i className="ph ph-check check" /> : null}
                     </button>
                   </CtxPicker>
-                  {showVisibility ? (
-                    <button
-                      className="ctx-item"
-                      onClick={() => switchVisibility(withheld ? "exportable" : "no-export")}
-                      data-tip={t("A marker only: nothing here is hidden, sent anywhere, or deleted. It sets whether a future export includes this conversation.")}
-                    >
-                      <i className={withheld ? "ph ph-lock-simple" : "ph ph-share-network"} />
-                      {withheld ? t("Not for export") : t("Exportable")}
-                      <PendingMark when={conv.pendingChanges.visibility !== undefined} />
-                    </button>
-                  ) : null}
                 </>
               ),
             },

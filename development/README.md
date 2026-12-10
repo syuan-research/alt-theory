@@ -18,7 +18,7 @@ agent-session output.
   not yet part of the future public documentation system.
 
 Start with `architecture/core-session-engine.md` for runtime behavior,
-`architecture/researcher-console.md` for the application UI, and
+`architecture/information-architecture.md` for the application UI, and
 `releases/release-standard.md` for releases: CHANGELOG format, tag-page
 flow, bundle naming, and Windows/macOS packaging.
 

@@ -79,7 +79,7 @@ export function OpenFilesPanel() {
   };
 
   const rename = async (name: string): Promise<boolean> => {
-    if (!renaming || renaming.root === "local") return false;
+    if (!renaming || renaming.root === "local" || renaming.root === "records") return false;
     try {
       const owner = renaming.sessionId ?? { primaryDir: renaming.draftPrimaryDir ?? null };
       const moved = await renameFile(owner, renaming.root, renaming.path, name);
@@ -155,11 +155,11 @@ function openFileItems(
   const entry = change
     ? findChange(paneMemory.get<ChangeGroup[] | null>(changesMemoryKey(change.sessionId)), change.path)
     : null;
-  // A file outside every root, or one the desktop opened from anywhere, is in no tree.
-  const inTree = file.file ? file.file.root !== "local" : Boolean(entry?.contentRef);
+  const root = file.file?.root;
+  const inTree = file.file ? root === "working" || root === "workspace" : Boolean(entry?.contentRef);
   const renamable = renamableFileTarget(file.file);
-  const trashTarget = file.file && file.file.root !== "local"
-    ? file.file
+  const trashTarget = file.file && (root === "working" || root === "workspace")
+    ? { ...file.file, root }
     : entry?.contentRef && change
       ? { ...entry.contentRef, sessionId: entry.contentRef.sessionId ?? change.sessionId }
       : null;
@@ -273,7 +273,7 @@ export function OpenFileReader({ file, active, onViewChange }: {
         }}
         footer={target?.root === "workspace" ? (
           <button
-            className="wb-apply"
+            className="attach-open-file"
             onClick={() => staged ? unstageInDraft(target.sessionId, [target.path]) : stageInDraft(target.sessionId, [target.path])}
           >
             {staged ? t("Remove from message") : t("Attach to message")}

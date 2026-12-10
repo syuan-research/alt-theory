@@ -1,7 +1,7 @@
 ---
 title: Alt Theory information architecture
 status: v2
-last_updated: 2026-09-15
+last_updated: 2026-12-10
 scope: where user-facing things live, how the major surfaces relate, and which information belongs in each
 ---
 
@@ -21,8 +21,7 @@ surface. Those contracts remain in the owning Architecture documents, including
 
 Alt Theory serves two overlapping audiences: people who want to understand a
 problem, and people who want efficiency without giving up understanding. The
-local bundle must work for non-technical social-science users. Researcher-only
-surfaces remain designation-gated and absent for everyone else.
+local bundle must work for non-technical social-science users.
 
 ## Governing principles
 
@@ -86,10 +85,10 @@ surfaces remain designation-gated and absent for everyone else.
 
 - **Current application shell and desktop frame** (A2 trial; implementation
   fact, not a settled product principle)
-  - One app-root Left rail and resizer is shared by the conversation and
-    Settings surfaces. Settings replaces the center/right work area; Review is
-    full width. The conversation subtree remains mounted but hidden while
-    either surface is open, preserving drafts, DOM editing state, and undo.
+  - The conversation, Settings, and Conversation files share the left rail
+    and its resizer. Settings and Conversation files replace the work area
+    while the conversation stays mounted, preserving drafts, DOM editing state,
+    and undo.
   - `lib/pane-layout.ts` owns every outer width (Owner 2026-11-01);
     `lib/usePaneLayout.ts` connects it to device preferences. `Shell`
     measures the actual root with a ResizeObserver and supplies resolved CSS
@@ -358,9 +357,8 @@ surfaces remain designation-gated and absent for everyone else.
   - **Delete entire family** is a separate consequential action. It moves every
     member of the lineage tree to one recoverable Trash item; ordinary Delete
     keeps its existing single-conversation semantics.
-  - Side chats, subagents, and provisional comparison arms do not become
-    ordinary list rows unless the user promotes them. Branches are
-    list members by nature.
+  - Side chats and subagents appear as list rows when the user promotes them.
+    Branches appear in the list by default.
   - BTW and subagent conversations are attached to their family. **Show in
     conversation list** and **Hide from conversation list** change identity and
     lifecycle membership for those children, not merely their display. Legacy
@@ -374,14 +372,13 @@ surfaces remain designation-gated and absent for everyone else.
 - **Right rail**
   - Holds files/changes and one selected related conversation (Branch, BTW,
     or subagent). What it shows beyond a rail's list is a typed
-    target (`lib/viewTarget.ts`): a conversation, a local page, or a record;
+    target (`lib/viewTarget.ts`): a conversation or a local page;
     a file is an open file (next bullet). Every target names the
     conversation it belongs to and is drawn against it: switching the center
     conversation leaves an open target as it was, scroll position included —
     an open file is still that conversation's file, and attaching it adds it to
-    that conversation's message. A rail's list (Files, Changes, Related,
-    Records), the Related switcher strip, and the Provenance rail
-    show the center conversation. The rail is one global view for now (Owner
+    that conversation's message. The Files, Changes, and Related lists and the Related switcher show the
+    center conversation. The rail is one global view for now (Owner
     2026-09-24); the target type does not name it, so a tab or a split could
     show the same targets.
   - In the Files tree, Delete on a file or folder asks for confirmation with its full path. The desktop app moves the confirmed item to the system Trash and refreshes the tree. Folder confirmation includes its contents. The conversation folder also shows empty subfolders.
@@ -455,11 +452,9 @@ surfaces remain designation-gated and absent for everyone else.
     subagents open beside their parent in the right rail. The approval panel then
     appears in that owning pane. In the application shell the notice sits in the
     lower action area above the composer instead of covering transcript content.
-  - Center multi-arm A/B comparison stays on Workbench compare surfaces only;
-    branches must not open a second center-column “compare pane.”
   - File preview occupies the rail as a real reading surface; rendered Markdown
     is the default for non-technical users, with source available on demand.
-    One renderer serves the open files and Records
+    One renderer serves open files, including links to conversation records
     (`components/inspector/FilePreview.tsx`): the control follows the file
     type (`lib/fileContent.ts` `previewModes`). Changes starts in Diff when
     available. Files and conversation links start in Rendered or Source.
@@ -540,8 +535,8 @@ surfaces remain designation-gated and absent for everyone else.
     its own kind: the navigation state above (what is open, and the way
     back); `lib/paneMemory.ts` (`usePaneMemory`, a reactive per-key
     app-lifetime map keyed per conversation and surface: tree expansion, filter
-    text, view mode, related-pane filters, per-view scroll position, the Records
-    selection, and coalesced Changes diffs via `lib/sessionChanges.ts` kept for
+    text, view mode, related-pane filters, per-view scroll position,
+    and coalesced Changes diffs via `lib/sessionChanges.ts` kept for
     the last 8 conversations);
     `lib/fileDrafts.ts` (unsaved file edits, disk base versions, rename
     remapping, and `pagehide` flush); and `lib/find.ts` (which column
@@ -577,7 +572,7 @@ surfaces remain designation-gated and absent for everyone else.
     It searches once typing pauses (never mid IME composition) and steps
     through at most 1000 matches; beyond that the count reads "1000+".
     Clicking a conversation row counts as touching the center. Nothing happens
-    in Settings or Review, while a modal dialog is open, or on a rendered HTML
+    in Settings, while a modal dialog is open, or on a rendered HTML
     file. The file editor is searched too (2026-09-28): while the bar is bound
     to it, a transparent mirror of the text under the textarea carries the
     matches, and closing the bar selects the current match in the editor.
@@ -642,13 +637,10 @@ surfaces remain designation-gated and absent for everyone else.
     Background offline or rate-limited checks stay silent and do not advance
     the last-checked time; explicit checks report failure. Download links
     open only on GitHub.
-  - Opening Settings or Review hides the mounted conversation instead of
+  - Opening Settings or Conversation files hides the mounted conversation instead of
     unmounting it, so browser undo history and DOM editing state survive the
     round trip (v1.4.7). The composer draft itself belongs to its conversation
     and is kept on this device (see Conversation drafts below).
-- **Researcher-only surfaces**
-  - Inspector, comparison, provenance, and study controls are
-    designation-gated and have zero presence otherwise.
 
 ## Model and provider configuration
 
@@ -824,7 +816,7 @@ conversation share one draft, and closing and reopening a side conversation
 finds its draft again. The drafts live in `lib/draft.ts`, one per
 conversation key (a session id, or `new`).
 
-- **Kept on this device.** Switching, opening Settings or Review, reconnecting
+- **Kept on this device.** Switching, opening Settings or Conversation files, reconnecting
   and restarting the app keep every draft (localStorage — the browser already keeps it per server). Another window of the app on the same
   device reads a draft again when this one saves it. Nothing is synced
   between devices.
@@ -853,12 +845,12 @@ conversation key (a session id, or `new`).
 ### Draft-to-live continuity
 
 Before the first message, model/effort, role, knowledge, permission (mode and
-Full Access), visibility, workspace, study tag, and attachments are one coherent draft —
+Full Access), workspace, and attachments are one coherent draft —
 the new-conversation draft above, held in the client, restored after a
 restart. Changing one of them changes only the draft; nothing about it is held
 on the server connection. The first send (a prompt or a skill)
 carries the draft's settings, the server checks each one (knowledge domain,
-mode, export marker, folder exists;
+mode, folder exists;
 the assembly checks role, soul, instruction and model; under Native Pi the
 Alt selectors are recorded but inactive) and creates the conversation from
 exactly that state in one step; a refused creation leaves nothing behind and

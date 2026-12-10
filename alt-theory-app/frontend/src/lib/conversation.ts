@@ -37,7 +37,6 @@ import type {
   SessionSnapshot,
   SmartApprovalValue,
   StreamPart,
-  StudyTag,
   TranscriptMessage,
   TranscriptUserRow,
 } from "../api/types";
@@ -93,11 +92,9 @@ export const REQUEST_BUSY: Record<ClientMessageBody["type"], boolean> = {
   switch_soul: true,
   switch_instruction: true,
   switch_kb: false,
-  switch_visibility: false,
   switch_mode: false,
   set_full_access: false,
   set_smart_approval: false,
-  set_study_tag: false,
   set_session_model: false,
   describe_draft: false,
   delete_latest: false,
@@ -765,7 +762,6 @@ export interface EffectiveSettings {
   fullAccess: boolean;
   smartApproval: SmartApprovalValue;
   modelOverride: SessionModelOverride | null;
-  studyTag: StudyTag | null;
   workspacePrimaryDir: string | null;
 }
 
@@ -795,14 +791,12 @@ export function effectiveSettings(
       rolePresetSlug: pick(pending.rolePresetSlug, source?.rolePresetSlug ?? null),
       soulSlug: pick(pending.soulSlug, source?.soulSlug ?? null),
       customInstructionRef: pick(pending.customInstructionRef, source?.customInstructionRef ?? null),
-      visibility: pick(pending.visibility?.visibility, source?.visibility ?? "no-export"),
       branchId: (state.snapshot && state.sessionId ? state.snapshot.branchId : undefined) || "main",
     },
     mode: pick(pending.mode, source?.mode ?? "work"),
     fullAccess: pick(pending.fullAccess, source?.fullAccess ?? false),
     smartApproval: source?.smartApproval ?? false,
     modelOverride: pick(pending.model, source?.modelOverride ?? null),
-    studyTag: source?.studyTag ?? null,
     workspacePrimaryDir: source?.workspacePrimaryDir ?? null,
   };
 }
@@ -822,12 +816,10 @@ function draftSource(
       pick("customInstructionRef") !== undefined
         ? (pick("customInstructionRef") ?? null)
         : (defaults?.customInstructionRef ?? null),
-    visibility: pick("visibility") ?? defaults?.visibility,
     mode: pick("mode") ?? defaults?.mode,
     fullAccess: pick("fullAccess") ?? defaults?.fullAccess ?? false,
     smartApproval: pick("smartApproval") ?? defaults?.smartApproval ?? false,
     modelOverride: pick("modelOverride") ?? null,
-    studyTag: pick("studyTag") ?? null,
     workspacePrimaryDir: pick("workspacePrimaryDir") ?? null,
   };
 }

@@ -9,7 +9,6 @@ import { LeftNav } from "@/components/shell/LeftNav";
 import { ConversationPanel } from "@/components/shell/ConversationPanel";
 import { InspectorPanel } from "@/components/shell/InspectorPanel";
 import { SettingsView } from "@/components/shell/SettingsView";
-import { ReviewPage } from "@/components/shell/ReviewPage";
 import { ConversationFilesPage } from "@/components/shell/ConversationFilesPage";
 
 import { ExternalAiSetupDialog } from "@/components/shell/ExternalAiSetupDialog";
@@ -202,7 +201,6 @@ export function Shell() {
     !shell.leftCollapsed && leftWasCollapsed.current ? "leftOpened" : "",
     (geometry.leftFloat ? layout.leftWidth : geometry.left) <= 240 ? "leftNarrow" : "",
     geometry.leftFloat ? "leftFloat" : "",
-    app.viewMode === "researcher" ? "researcher" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -227,12 +225,10 @@ export function Shell() {
       <VersionsDialog />
       <FindBar />
       {shell.surface === "app" ? null : <ApprovalNotice />}
-      {/* One persistent left rail shared by the app and settings surfaces;
-          review stays full width this round (hidden, not unmounted). */}
-      <LeftNav hidden={shell.surface === "review"} />
+      <LeftNav />
       <div
         className="pane-resizer"
-        hidden={shell.surface === "review" || layout.narrow || geometry.rightFull}
+        hidden={layout.narrow || geometry.rightFull}
         role="separator"
         aria-label={t("Resize conversation list")}
         aria-orientation="vertical"
@@ -246,12 +242,10 @@ export function Shell() {
       />
       {shell.surface === "settings" ? (
         <SettingsView />
-      ) : shell.surface === "review" ? (
-        <ReviewPage />
       ) : shell.surface === "files" ? (
         <ConversationFilesPage />
       ) : null}
-      {/* The conversation subtree stays mounted while Settings/Review is
+      {/* The conversation subtree stays mounted while Settings or Conversation files is
           open — hidden, not unmounted — so the composer draft, DOM editing
           state, and browser undo survive the round trip (v1.4.7). */}
       <div

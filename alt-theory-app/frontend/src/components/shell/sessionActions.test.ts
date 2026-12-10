@@ -10,7 +10,6 @@ function makeSession(
 ): SessionSummary {
   return {
     sessionId: id,
-    visibility: "exportable",
     createdAt: "2026-12-04T00:00:00.000Z",
     updatedAt: "2026-12-04T00:00:00.000Z",
     deletedAt: null,
@@ -26,7 +25,6 @@ function makeSession(
     recordModel: "v0.4",
     warnings: [],
     forkedFrom: null,
-    studyTag: null,
     workspacePrimaryDir: null,
     ...overrides,
   };

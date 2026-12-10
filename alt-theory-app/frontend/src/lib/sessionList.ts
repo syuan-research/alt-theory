@@ -72,7 +72,7 @@ export function familyKeyOf(
 }
 
 /**
- * Display marker, e.g. "br1" or "br1-btw2". Null for roots / ab-arms.
+ * Display marker, e.g. "br1" or "br1-btw2". Null for roots.
  * Canonical source is the server's lineageMarker (multi-level, numbering
  * stable across Trash); the fallback is single-level from visible siblings.
  */
@@ -81,7 +81,7 @@ export function relatedDisplayMarker(
   allSessions?: SessionSummary[],
 ): string | null {
   const fork = session.forkedFrom;
-  if (!fork || fork.purpose === "ab-arm") return null;
+  if (!fork) return null;
   if (session.lineageMarker) return session.lineageMarker;
   const token = LINEAGE_TOKEN[fork.purpose as RelatedPurpose];
   if (!token) return null;
@@ -270,7 +270,8 @@ function resolveFamilyHead(familyKey: string, members: SessionSummary[]): Sessio
   );
 }
 
-export function buildSessionIndex(sessions: SessionSummary[]): SessionIndex {
+export function buildSessionIndex(catalog: SessionSummary[]): SessionIndex {
+  const sessions = catalog.filter((session) => (session.forkedFrom?.purpose as string | undefined) !== "ab-arm");
   const byId = new Map<string, SessionSummary>();
   for (const session of sessions) byId.set(session.sessionId, session);
 
@@ -343,8 +344,6 @@ export function purposeIcon(session: SessionSummary): string {
       return "ph-equals";
     case "advisor":
       return "ph-compass";
-    case "ab-arm":
-      return "ph-git-fork";
     default:
       return "ph-arrows-split";
   }
@@ -411,10 +410,7 @@ export function relatedRowsFor(
       createdAt: s.createdAt,
     });
   };
-  const kindOf = (s: SessionSummary): RelatedKind | null => {
-    const purpose = s.forkedFrom?.purpose;
-    return purpose && purpose !== "ab-arm" ? purpose : null;
-  };
+  const kindOf = (s: SessionSummary): RelatedKind | null => s.forkedFrom?.purpose ?? null;
   if (!self) return rows;
   const chain = lineagePathOf(self, byId)
     .map((id) => byId.get(id))

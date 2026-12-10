@@ -100,7 +100,6 @@ export async function submitSessionImport(args: {
       ...(args.workspaceOverride
         ? { workspaceOverrides: { [args.sourceId]: args.workspaceOverride } }
         : {}),
-      visibility: "no-export",
     }),
   });
   const body = (await response.json().catch(() => ({}))) as {

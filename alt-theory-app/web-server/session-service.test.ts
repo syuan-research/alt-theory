@@ -38,7 +38,6 @@ test("retry reconstructs a persisted skill invocation", () => {
 });
 import { listSessionSummaries, readSessionDetail } from "./session-store.js";
 import { createTestService, setupFixture } from "./session-service.fixture.js";
-import { readAbComparisonRecords } from "./ab-records.js";
 import { readV4SessionHeader } from "./session-records.js";
 import { readAppSettings, writeAppSettings } from "./app-settings.js";
 import { readConfigEvents } from "./config-events.js";
@@ -703,86 +702,81 @@ test("SessionService rejects latest-turn delete when no completed turn exists", 
 });
 
 test("SessionService explicit forks create a new session with copied workspace", async () => {
-  async function runCase(purpose: "side" | "ab-arm") {
-    const fixture = setupFixture();
-    const service = createTestService(fixture);
-    const created = await service.createSession({
-      rolePresetSlug: "role-conceptual-theory-companion",
-      kbDomain: "ep-core",
-      soulSlug: "soul-latest",
-    });
-    const manifest = service.getManifest(created.sessionId);
-    writeFileSync(
-      join(manifest.sessionCwd, "shared-note.txt"),
-      "source",
-      "utf-8",
-    );
-    const managed = (
-      service as unknown as {
-        sessions: Map<
-          string,
-          {
-            session: {
-              sessionManager: {
-                appendMessage(message: unknown): string;
-                getLeafId(): string | null;
-              };
+  const fixture = setupFixture();
+  const service = createTestService(fixture);
+  const created = await service.createSession({
+    rolePresetSlug: "role-conceptual-theory-companion",
+    kbDomain: "ep-core",
+    soulSlug: "soul-latest",
+  });
+  const manifest = service.getManifest(created.sessionId);
+  writeFileSync(
+    join(manifest.sessionCwd, "shared-note.txt"),
+    "source",
+    "utf-8",
+  );
+  const managed = (
+    service as unknown as {
+      sessions: Map<
+        string,
+        {
+          session: {
+            sessionManager: {
+              appendMessage(message: unknown): string;
+              getLeafId(): string | null;
             };
-          }
-        >;
-      }
-    ).sessions.get(created.sessionId)!;
-    managed.session.sessionManager.appendMessage({
-      role: "user",
-      content: [{ type: "text", text: "fork source" }],
-      timestamp: Date.now(),
-    });
-    const forkPoint = managed.session.sessionManager.appendMessage({
-      role: "assistant",
-      content: [{ type: "text", text: "fork answer" }],
-      timestamp: Date.now(),
-    });
-    const projectedForkPoint = readSessionDetail(
+          };
+        }
+      >;
+    }
+  ).sessions.get(created.sessionId)!;
+  managed.session.sessionManager.appendMessage({
+    role: "user",
+    content: [{ type: "text", text: "fork source" }],
+    timestamp: Date.now(),
+  });
+  const forkPoint = managed.session.sessionManager.appendMessage({
+    role: "assistant",
+    content: [{ type: "text", text: "fork answer" }],
+    timestamp: Date.now(),
+  });
+  const projectedForkPoint = readSessionDetail(
+    fixture.dataDir,
+    created.sessionId,
+  )?.transcript.find(
+    (message) =>
+      message.role === "assistant" && message.text === "fork answer",
+  )?.entryId;
+  assert.equal(projectedForkPoint, forkPoint);
+
+  try {
+    const forked = await service.forkSession(
+      created.sessionId,
+      "side",
+      projectedForkPoint ?? undefined,
+    );
+    const sourceDetail = readSessionDetail(
       fixture.dataDir,
       created.sessionId,
-    )?.transcript.find(
-      (message) =>
-        message.role === "assistant" && message.text === "fork answer",
-    )?.entryId;
-    assert.equal(projectedForkPoint, forkPoint);
-
-    try {
-      const forked = await service.forkSession(
-        created.sessionId,
-        purpose,
-        projectedForkPoint ?? undefined,
-      );
-      const sourceDetail = readSessionDetail(
-        fixture.dataDir,
-        created.sessionId,
-      );
-      const forkDetail = readSessionDetail(fixture.dataDir, forked.sessionId);
-      const forkManifest = service.getManifest(forked.sessionId);
-      assert.notEqual(forked.sessionId, created.sessionId);
-      assert.equal(sourceDetail?.session.sessionId, created.sessionId);
-      assert.equal(forkDetail?.session.sessionId, forked.sessionId);
-      assert.notEqual(forkManifest.piSessionFile, manifest.piSessionFile);
-      assert.notEqual(forkManifest.sessionCwd, manifest.sessionCwd);
-      assert.equal(
-        readFileSync(
-          join(forkManifest.sessionCwd!, "shared-note.txt"),
-          "utf-8",
-        ),
-        "source",
-      );
-      assert.equal(forkDetail?.transcript.at(-1)?.text, "fork answer");
-    } finally {
-      await service.disposeAll();
-    }
+    );
+    const forkDetail = readSessionDetail(fixture.dataDir, forked.sessionId);
+    const forkManifest = service.getManifest(forked.sessionId);
+    assert.notEqual(forked.sessionId, created.sessionId);
+    assert.equal(sourceDetail?.session.sessionId, created.sessionId);
+    assert.equal(forkDetail?.session.sessionId, forked.sessionId);
+    assert.notEqual(forkManifest.piSessionFile, manifest.piSessionFile);
+    assert.notEqual(forkManifest.sessionCwd, manifest.sessionCwd);
+    assert.equal(
+      readFileSync(
+        join(forkManifest.sessionCwd!, "shared-note.txt"),
+        "utf-8",
+      ),
+      "source",
+    );
+    assert.equal(forkDetail?.transcript.at(-1)?.text, "fork answer");
+  } finally {
+    await service.disposeAll();
   }
-
-  await runCase("side");
-  await runCase("ab-arm");
 });
 
 test("SessionService prepares an idle edit comparison before the target prompt", async () => {
@@ -1394,162 +1388,7 @@ test("imported session without a soul resumes with the current default soul", as
   }
 });
 
-test("forkSession applies per-arm selector overrides (A/B substrate)", async () => {
-  const fixture = setupFixture();
-  const service = createTestService(fixture);
-  const created = await service.createSession({
-    rolePresetSlug: "role-conceptual-theory-companion",
-    kbDomain: "ep-core",
-    soulSlug: "soul-latest",
-  });
-  const managed = (service as any).sessions.get(created.sessionId);
-  managed.session.sessionManager.appendMessage({
-    role: "user",
-    content: [{ type: "text", text: "ab source" }],
-    timestamp: Date.now(),
-  });
-  const forkPoint = managed.session.sessionManager.appendMessage({
-    role: "assistant",
-    content: [{ type: "text", text: "ab answer" }],
-    timestamp: Date.now(),
-  });
-  try {
-    // A/B needs N arms off the SAME live parent: forking must copy the
-    // parent's persisted path without mutating or restarting the parent.
-    const arms = [];
-    for (const overrides of [{ soulSlug: null }, {}, { kbDomain: "none" }]) {
-      arms.push(
-        await service.forkSession(
-          created.sessionId,
-          "ab-arm",
-          forkPoint,
-          overrides,
-        ),
-      );
-    }
-    assert.equal(new Set(arms.map((a) => a.sessionId)).size, 3);
-    assert.equal(
-      service.getManifest(created.sessionId).soul?.slug,
-      "soul-latest",
-    );
-    assert.equal(service.getManifest(arms[0].sessionId).soul?.slug, null);
-    assert.equal(service.getManifest(arms[2].sessionId).kb.domain, "none");
-    for (const arm of arms) {
-      const detail = readSessionDetail(fixture.dataDir, arm.sessionId);
-      assert.equal(detail?.transcript.at(-1)?.text, "ab answer");
-      assert.deepEqual(detail?.session.forkedFrom, {
-        sessionId: created.sessionId,
-        purpose: "ab-arm",
-      });
-    }
-    assert.equal(
-      readSessionDetail(fixture.dataDir, created.sessionId)?.session.forkedFrom,
-      null,
-    );
-    // The parent was never disposed: same managed instance, still promptable.
-    assert.equal((service as any).sessions.get(created.sessionId), managed);
-    managed.session.prompt = async (text: string) => {
-      managed.session.sessionManager.appendMessage({
-        role: "user",
-        content: [{ type: "text", text }],
-        timestamp: Date.now(),
-      });
-    };
-    await service.runPrompt(created.sessionId, "parent continues").completion;
-    assert.equal(
-      readSessionDetail(fixture.dataDir, created.sessionId)?.transcript.at(-1)
-        ?.text,
-      "parent continues",
-    );
-  } finally {
-    await service.disposeAll();
-  }
-});
-
-test("generateAbComparison runs read-only-pinned arms and records candidates on the parent", async () => {
-  const fixture = setupFixture();
-  const service = createTestService(fixture);
-  const created = await service.createSession({
-    rolePresetSlug: "role-conceptual-theory-companion",
-    kbDomain: "ep-core",
-    soulSlug: "soul-latest",
-  });
-  const managed = (service as any).sessions.get(created.sessionId);
-  managed.session.sessionManager.appendMessage({
-    role: "user",
-    content: [{ type: "text", text: "compare source" }],
-    timestamp: Date.now(),
-  });
-  managed.session.sessionManager.appendMessage({
-    role: "assistant",
-    content: [{ type: "text", text: "compare answer" }],
-    timestamp: Date.now(),
-  });
-  // Arms are created inside the generator, so stub each one's prompt lazily
-  // at run time instead of per-session up front.
-  const realRun = (service as any).runPromptWithLineage.bind(service);
-  (service as any).runPromptWithLineage = (
-    armManaged: any,
-    text: string,
-    options?: any,
-  ) => {
-    armManaged.session.prompt = async (t: string) => {
-      armManaged.session.sessionManager.appendMessage({
-        role: "user",
-        content: [{ type: "text", text: t }],
-        timestamp: Date.now(),
-      });
-      armManaged.session.sessionManager.appendMessage({
-        role: "assistant",
-        content: [
-          { type: "text", text: `arm:${armManaged.manifest.sessionId}` },
-        ],
-        timestamp: Date.now(),
-      });
-    };
-    return realRun(armManaged, text, options);
-  };
-  try {
-    const record = await service.generateAbComparison(
-      created.sessionId,
-      "which framing is better?",
-      [
-        { label: "with-soul" },
-        { label: "no-soul", selectorOverrides: { soulSlug: null } },
-      ],
-    );
-    assert.equal(record.candidates.length, 2);
-    assert.equal(record.trigger, "backend_request");
-    for (const candidate of record.candidates) {
-      assert.equal(candidate.outputText, `arm:${candidate.candidateId}`);
-      const armManaged = (service as any).sessions.get(candidate.candidateId);
-      assert.equal(armManaged.getAltMode(), "read-only");
-    }
-    assert.equal(record.candidates[0].role, "role-conceptual-theory-companion");
-    // The record lands on the PARENT's records dir and the parent is untouched.
-    const stored = readAbComparisonRecords(
-      join(fixture.dataDir, "sessions", created.sessionId, "records"),
-    );
-    assert.equal(stored.length, 1);
-    assert.equal(stored[0].comparisonId, record.comparisonId);
-    assert.equal((service as any).sessions.get(created.sessionId), managed);
-    // A bad arm fails the whole request before any arm is created.
-    const sessionCountBefore = (service as any).sessions.size;
-    await assert.rejects(
-      () =>
-        service.generateAbComparison(created.sessionId, "prompt", [
-          { selectorOverrides: { kbDomain: "no-such-domain" } },
-          {},
-        ]),
-      /Unknown KB domain/,
-    );
-    assert.equal((service as any).sessions.size, sessionCountBefore);
-  } finally {
-    await service.disposeAll();
-  }
-});
-
-test("SessionService cleans unactivated comparison fork artifacts", async () => {
+test("SessionService cleans unactivated fork artifacts", async () => {
   const fixture = setupFixture();
   const service = createTestService(fixture);
   const created = await service.createSession({
@@ -1574,7 +1413,7 @@ test("SessionService cleans unactivated comparison fork artifacts", async () => 
 
   try {
     await assert.rejects(
-      () => service.forkSession(created.sessionId, "ab-arm", forkPoint),
+      () => service.forkSession(created.sessionId, "fork", forkPoint),
       /forced fork open failure/,
     );
     const detail = readSessionDetail(fixture.dataDir, created.sessionId);
@@ -1585,40 +1424,51 @@ test("SessionService cleans unactivated comparison fork artifacts", async () => 
   }
 });
 
-test("SessionService writes the export marker and consent snapshot on the header", async () => {
+test("SessionService reopens a historical arm with retired session metadata", async () => {
   const fixture = setupFixture();
+  const selectors = {
+    rolePresetSlug: "role-conceptual-theory-companion",
+    kbDomain: "ep-core",
+    soulSlug: "soul-latest",
+  };
   const service = createTestService(fixture);
-  const snapshot = await service.createSession(
-    {
-      rolePresetSlug: "role-conceptual-theory-companion",
-      kbDomain: "ep-core",
-      soulSlug: "soul-latest",
-    },
-    {
-      visibility: "exportable",
-      consentSnapshot: {
-        researcherReadable: true,
-        quoteAfterAnonymization: true,
-        privateOverride: false,
-      },
-    },
-  );
-
+  const restarted = createTestService(fixture);
   try {
-    const manifest = service.getManifest(snapshot.sessionId);
-    const sessionRecord = JSON.parse(
-      readFileSync(join(manifest.recordsDir, "session.json"), "utf-8"),
-    );
-    assert.equal(sessionRecord.ownerAccountId, undefined);
-    assert.equal(sessionRecord.visibility, "exportable");
-    assert.deepEqual(sessionRecord.consentSnapshot, {
-      researcherReadable: true,
-      quoteAfterAnonymization: true,
-      privateOverride: false,
+    const parent = await service.createSession(selectors);
+    const managed = (service as any).sessions.get(parent.sessionId);
+    managed.session.sessionManager.appendMessage({
+      role: "user",
+      content: [{ type: "text", text: "Which interpretation fits?" }],
+      timestamp: Date.now(),
     });
-    assert.match(sessionRecord.lastActivityAt, /^\d{4}-\d{2}-\d{2}T/);
-    assert.equal(sessionRecord.retentionDueAt, undefined);
+    managed.session.sessionManager.appendMessage({
+      role: "assistant",
+      content: [{ type: "text", text: "Consider the first interpretation." }],
+      timestamp: Date.now(),
+    });
+    const child = await service.forkSession(parent.sessionId, "fork");
+    const headerPath = join(service.getManifest(child.sessionId).recordsDir, "session.json");
+    await service.disposeAll();
+    const header = JSON.parse(readFileSync(headerPath, "utf-8"));
+    const retired = {
+      studyTag: { studyId: "old-study", batch: "a" },
+      visibility: "no-export",
+      consentSnapshot: { researcherReadable: false, quoteAfterAnonymization: false, privateOverride: true },
+    };
+    const forkedFrom = { sessionId: parent.sessionId, purpose: "ab-arm" };
+    writeFileSync(headerPath, JSON.stringify({ ...header, ...retired, forkedFrom }));
+
+    const opened = await restarted.openSession(child.sessionId, selectors);
+    const detail = readSessionDetail(fixture.dataDir, child.sessionId);
+    assert.equal(opened.sessionId, child.sessionId);
+    assert.deepEqual(detail?.session.forkedFrom, forkedFrom);
+    assert.equal(detail?.transcript.at(-1)?.text, "Consider the first interpretation.");
+    for (const field of Object.keys(retired)) {
+      assert.equal(Object.hasOwn(opened, field), false);
+      assert.equal(Object.hasOwn(detail!.session, field), false);
+    }
   } finally {
+    await restarted.disposeAll();
     await service.disposeAll();
   }
 });
@@ -2834,42 +2684,6 @@ test("SessionService switches Alt mode in-session and restores it on reopen", as
     assert.equal(reopened.mode, "work");
   } finally {
     await reopenedService.disposeAll();
-  }
-});
-
-test("SessionService materializes draft mode and study tag in the first snapshot", async () => {
-  const fixture = setupFixture();
-  const service = createTestService(fixture);
-  try {
-    const created = await service.createSession(
-      {
-        rolePresetSlug: "role-conceptual-theory-companion",
-        kbDomain: "ep-core",
-        soulSlug: "soul-latest",
-      },
-      {
-        mode: "work",
-        studyTag: { studyId: "draft-study", batch: "a" },
-      },
-    );
-    assert.equal(created.mode, "work");
-    assert.deepEqual(created.studyTag, {
-      studyId: "draft-study",
-      batch: "a",
-    });
-    const header = JSON.parse(
-      readFileSync(
-        join(service.getManifest(created.sessionId).recordsDir, "session.json"),
-        "utf-8",
-      ),
-    );
-    assert.equal(header.mode, "work");
-    assert.deepEqual(header.studyTag, {
-      studyId: "draft-study",
-      batch: "a",
-    });
-  } finally {
-    await service.disposeAll();
   }
 });
 

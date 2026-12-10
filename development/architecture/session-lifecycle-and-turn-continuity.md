@@ -223,7 +223,7 @@ the only `run_phase: idle` the client hears: the run's `finally` (through
 `finishRun()`), `abort()`, and `compact()`. `settle()` always publishes a
 snapshot, deferred switches applied or not. Every setting change —
 applied now or accepted as pending mid-run (`publish()`: mode, Full Access,
-model, knowledge, visibility, study tag, Role/Soul/instruction, latest-turn
+model, knowledge, Role/Soul/instruction, latest-turn
 delete) — publishes a snapshot to every window of the conversation; the
 WebSocket layer no longer echoes its own copy to the requester. The
 snapshot's `status` is the run phase itself (`idle | running | stopping |
@@ -331,13 +331,13 @@ is re-sent
 events …", `conversation-replay.test.ts`).
 
 A model/thinking, mode, Full Access on, app runtime-mode, Role, Soul, Custom
-Instruction, knowledge-base, or visibility switch during a run is accepted,
+Instruction, or knowledge-base switch during a run is accepted,
 not refused: `RunState.applyOrDefer()` applies it now when idle or records the
 last choice for that key as pending. Turning Full Access off still applies
 immediately, because the guard reads it per tool call. At `settle()`, Role,
 Soul, and Custom Instruction are combined into one instance replacement first
 (subscribers follow the id, so the events after it reach every window), then
-mode, Full Access, model, knowledge, visibility, and runtime changes run
+mode, Full Access, model, knowledge, and runtime changes run
 through their ordinary appliers on the live instance. A null Role, Soul, or
 instruction means clear. A failed drain keeps the unaffected current value and
 emits an error-level `extension_notice`; the settle snapshot follows either

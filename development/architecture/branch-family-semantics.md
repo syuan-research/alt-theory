@@ -58,12 +58,14 @@ walks that stopped at deleted middles; do not reintroduce them.
 - `forkedFrom { sessionId, purpose, listed? }` on every child.
   **Lineage is immutable provenance** — promotion, deletion, restore, and
   moves never rewrite who forked from whom.
-- Purposes: `fork` (Branch), `side` (BTW), `subagent`, `ab-arm`,
+- Purposes created today: `fork` (Branch), `side` (BTW), `subagent`,
   `advisor` (`/advisor`: a fresh conversation with the advisor role and no
   copied history, which reads its source through the history tools;
   `createAdvisorSession` in session-service.ts). Related rows, approvals
   and promotion treat `advisor` like `side`.
   Retired `helper` children normalize to `side` with `listed: true` on read.
+  Older `ab-arm` children keep their disk lineage and are hidden from the
+  conversation list.
 - Derived on every list build (never stored): `lineagePath: string[]`,
   `lineageMarker: string | null` (`withLineage` in session-store.ts).
   The walk goes THROUGH Trash; only a purged (permanently deleted)
@@ -108,7 +110,7 @@ walks that stopped at deleted middles; do not reintroduce them.
   is `marker · base title`.
 - `lineageMarker` = one token segment per fork-child level, joined by
   `-`: tokens `br` (branch), `btw`, `sa` (subagent), `adv` (advisor), `ab`
-  (ab-arm; not shown in UI). Example: `br1-btw2` = second BTW of the
+  (historical A/B arms). Example: `br1-btw2` = second BTW of the
   first branch. Every depth extends the path, so branch-of-btw vs
   btw-of-btw can never collide.
 - Index = birth order (`createdAt`) among same-parent same-purpose
@@ -145,13 +147,12 @@ walks that stopped at deleted middles; do not reintroduce them.
 
 - Cascade (`attachedDeletionTargets`, owner 2026-08-06 — replaces the
   per-node living-branch walk): **Delete removes exactly the chosen
-  conversation.** Attached conversations (side/subagent/ab-arm)
+  conversation.** Attached conversations, including historical A/B arms,
   belong to the FAMILY, not to one parent: they survive any deletion
   that leaves a living anchor (`keepsFamilyAlive`: root — delisted
   counts —, branch, or listed child, at any depth), and the LAST anchor
   takes every remaining unlisted attached conversation with it, so no
-  invisible orphans remain. ab-arm is no longer special-cased (a spare
-  arm record surviving alongside its family is harmless).
+  invisible orphans remain.
 - Living-representative invariant: while any member of a fork tree is
   alive, at least one member is listed. Successor rule (owner
   2026-08-05): nearest living ancestor first (auto-relist), else the
@@ -232,7 +233,7 @@ walks that stopped at deleted middles; do not reintroduce them.
   narrowing to "members that know it" would need fork-time comparison,
   which is deliberately ruled out.
 - Deleting a branch keeps even its OWN subagents while the family has an
-  anchor; a spare ab-arm record likewise persists until family death.
+  anchor.
 
 Tests that pin these rules: `web-server/session-deletion-lifecycle.test.ts`,
 `web-server/session-service.test.ts` (fork family / repoint / promote

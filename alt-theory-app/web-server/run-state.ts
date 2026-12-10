@@ -7,8 +7,7 @@
  * Pi; the service owns the appliers, so this is testable on its own.
  */
 import type { AltMode, RuntimeMode } from "../core/alt-theory-core.js";
-import type { SessionModelOverride, SessionVisibility } from "./session-records.js";
-import type { SessionCreationMetadata } from "./session-service.js";
+import type { SessionModelOverride } from "./session-records.js";
 
 export type RunPhase = "idle" | "running" | "stopping" | "queued";
 
@@ -29,11 +28,6 @@ export interface PendingChanges {
   soulSlug?: string | null;
   customInstructionRef?: string | null;
   kbDomain?: string;
-  /** Export-marker switch; the consent snapshot travels with the choice. */
-  visibility?: {
-    visibility: SessionVisibility;
-    consentSnapshot?: SessionCreationMetadata["consentSnapshot"];
-  };
 }
 
 export interface QueueSnapshot {

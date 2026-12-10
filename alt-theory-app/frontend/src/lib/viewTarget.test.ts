@@ -5,7 +5,7 @@ import { INITIAL_PANE, navigate, railOf, targetTitle, type PaneAction, type View
 const play = (actions: PaneAction[]) => actions.reduce(navigate, INITIAL_PANE);
 const file: ViewTarget = { kind: "file", sessionId: "a", root: "workspace", path: "notes.md", absolutePath: "/p/notes.md" };
 const child: ViewTarget = { kind: "conversation", sessionId: "c1" };
-const record: ViewTarget = { kind: "record", sessionId: "c1", root: "records", path: "run.json" };
+const record: ViewTarget = { kind: "file", sessionId: "c1", root: "records", path: "run.json" };
 const page: ViewTarget = { kind: "page", sessionId: "a", url: "http://localhost:8080" };
 const FILE_KEY = "path:/p/notes.md";
 
@@ -21,7 +21,9 @@ test("a local page reuses the file rail and Back restores the open files", () =>
 
 test("a target opens on its own rail and names its conversation", () => {
   assert.equal(railOf(child), "chats");
-  assert.equal(railOf(record), "records");
+  const opened = play([{ type: "open", target: record }]);
+  assert.equal(opened.rail, "open");
+  assert.deepEqual(opened.openFiles[0].file, record);
   assert.equal(targetTitle({ kind: "file", sessionId: "a", root: "working", path: "primary/docs/y.md" }), "docs/y.md");
   assert.equal(targetTitle(child), undefined);
   const state = play([{ type: "open", target: child }]);
@@ -47,13 +49,13 @@ test("a collapse forgets nothing: the rail reopens on what it showed last", () =
   const reopened = navigate(collapsed, { type: "toggle", rail: "chats" });
   assert.deepEqual([reopened.rail, reopened.target], ["chats", child]);
   // A rail switch keeps each rail's own last target.
-  const other = play([{ type: "open", target: record }, { type: "toggle", rail: "chats" }]);
+  const other = play([{ type: "open", target: page }, { type: "toggle", rail: "chats" }]);
   assert.equal(other.target, null);
-  assert.deepEqual(navigate(other, { type: "toggle", rail: "records" }).target, record);
+  assert.deepEqual(navigate(other, { type: "toggle", rail: "workspace" }).target, page);
 });
 
 test("a rail button forgets the way back; reveal keeps it", () => {
-  const over = play([{ type: "open", target: record }, { type: "open", target: child }]);
+  const over = play([{ type: "open", target: file }, { type: "open", target: child }]);
   assert.equal(navigate(over, { type: "toggle", rail: "changes" }).returnTo, null);
   const revealed = navigate(over, { type: "show", rail: "workspace" });
   assert.deepEqual([revealed.rail, revealed.target], ["workspace", null]);
@@ -61,19 +63,18 @@ test("a rail button forgets the way back; reveal keeps it", () => {
 });
 
 test("a rail's list remembers the way back; the same rail keeps it; opening what is shown changes nothing", () => {
-  const listed = play([{ type: "open", target: record }, { type: "rail", rail: "changes" }]);
+  const listed = play([{ type: "open", target: child }, { type: "rail", rail: "changes" }]);
   assert.deepEqual([listed.rail, listed.target], ["changes", null]);
-  assert.deepEqual(listed.returnTo, { rail: "records", target: record });
+  assert.deepEqual(listed.returnTo, { rail: "chats", target: child });
   assert.deepEqual(navigate(listed, { type: "rail", rail: "changes" }).returnTo, listed.returnTo);
-  const onRecords = navigate(listed, { type: "rail", rail: "records" });
-  const shown = navigate(onRecords, { type: "open", target: record });
-  assert.deepEqual([shown.rail, shown.target], ["records", record]);
-  assert.deepEqual(shown.returnTo, onRecords.returnTo, "the same rail keeps the way back");
-  assert.equal(navigate(shown, { type: "open", target: { ...record } }), shown);
+  const onChats = navigate(listed, { type: "rail", rail: "chats" });
+  const shown = navigate(onChats, { type: "open", target: child });
+  assert.deepEqual([shown.rail, shown.target], ["chats", child]);
+  assert.deepEqual(shown.returnTo, onChats.returnTo, "the same rail keeps the way back");
+  assert.equal(navigate(shown, { type: "open", target: { ...child } }), shown);
 });
 
 test("a deleted conversation's targets and open files leave the view, the rail memory and the way back", () => {
-  assert.equal(railOf(record), "records");
   const state = play([{ type: "open", target: file }, { type: "open", target: child }, { type: "toggle", rail: "chats" }]);
   const forgot = navigate(state, { type: "forget", sessionIds: ["c1", "a"] });
   assert.equal(forgot.target, null, "the side conversation on show goes to the rail's list");

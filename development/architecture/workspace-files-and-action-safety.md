@@ -499,9 +499,8 @@ Branches inherit the parent's mode, Full Access, and smart-approval setting
 at creation. Other derived conversations inherit permission up to smart
 approval (`inheritsSmartApproval`; a strict parent's child starts on strict,
 a Full parent's on ordinary smart approval).
-`spawn_agent` may ask for a read-only child (`clampSubagentMode`), A/B arms
-are read-only, and a later change on the parent does not reach existing
-children. Imported conversations start from the default permission without
+`spawn_agent` may ask for a read-only child (`clampSubagentMode`). A later
+change on the parent does not reach existing children. Imported conversations start from the default permission without
 Full Access. See
 [`alt-theory-core.ts`](../../alt-theory-app/core/alt-theory-core.ts),
 [`security-extension.ts`](../../alt-theory-app/core/security-extension.ts),

@@ -31,8 +31,7 @@ Each is one line here and a canonical page in the system guide.
   Later](../start-here/continue-and-return.md).
 
 - **Trying a different angle.** Edit, try-same-prompt, or branch generate
-  a second version that opens beside the first at equal width. For more
-  than two arms, use the Workbench A/B surface. See
+  a second version that opens beside the first at equal width. See
   [Working with Responses and
   Controls](../system-guide/responses-and-controls.md).
 

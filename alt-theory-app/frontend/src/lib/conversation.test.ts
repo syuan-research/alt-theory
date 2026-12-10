@@ -29,7 +29,6 @@ const snap = (patch: Partial<SessionSnapshot> = {}): SessionSnapshot => ({
 });
 const draft: SessionDraftSnapshot = {
   status: "draft",
-  visibility: "no-export",
   currentDomain: "none",
   rolePresetSlug: null,
   soulSlug: null,
@@ -298,7 +297,6 @@ test("the new-conversation screen shows the user's choices, over what New inheri
   assert.equal(both.selectors.soulSlug, null, "an inherited null is a choice too");
   assert.equal(both.mode, "work");
   assert.equal(both.fullAccess, true);
-  assert.equal(both.selectors.visibility, "no-export", "the default where nothing was chosen");
   // Attached, the snapshot is the truth and the draft plays no part.
   const attached = play([...openedS1]);
   assert.equal(effectiveSettings(attached, { settings: { kbDomain: "none" } }).selectors.currentDomain, "ep-core");

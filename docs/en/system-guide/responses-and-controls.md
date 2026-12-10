@@ -32,9 +32,6 @@ the original is never modified. There is no confirmation dialog.
   conversation, including after Stop. It creates no side or list branch.
 - `/branch` opens a traditional idle branch from the current context.
 
-To compare more than two arms of the same task at once, use the Workbench
-A/B comparison surface rather than stacking branches.
-
 ## Side conversations
 
 - BTW opens a side conversation carrying your current context, for a

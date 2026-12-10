@@ -63,7 +63,6 @@ import {
   writeSessionHeader,
   writeSessionSnippet,
   type ForkPurpose,
-  type SessionVisibility,
   type V4SessionHeader,
 } from "./session-records.js";
 import {
@@ -78,10 +77,6 @@ import {
   type RunRecord,
 } from "./run-records.js";
 import {
-  currentAbComparisonRecords,
-  type AbComparisonRecord,
-} from "./ab-records.js";
-import {
   deletedSessionDueAt,
   listKeptFiles,
   readDeletedSessionRecord,
@@ -95,7 +90,6 @@ export interface SessionSummary {
   sessionId: string;
   alias?: string;
   snippet?: string;
-  visibility: SessionVisibility;
   createdAt: string | null;
   /** Actual message/execution activity; opening and config writes do not advance it. */
   updatedAt: string | null;
@@ -124,7 +118,6 @@ export interface SessionSummary {
     listed?: boolean;
   } | null;
   /** Study designation (M7 §3); null = daily use. */
-  studyTag: { studyId: string; batch?: string } | null;
   /** Working folder (M4); null = default managed workspace. The UI groups by
    *  this and shows only the basename, keeping full paths out of the list. */
   workspacePrimaryDir: string | null;
@@ -165,7 +158,6 @@ export interface SessionDetailResponse {
   effectiveConfig: EffectiveSessionConfig | null;
   configEvents: ConfigEvent[];
   runs: RunRecord[];
-  abComparisons: AbComparisonRecord[];
   warnings: string[];
 }
 
@@ -362,7 +354,6 @@ export function readSessionDetailWithParts(
   const events = readSessionEvents(parts.recordsDir, parts.state);
   const configEvents = readConfigEvents(parts.recordsDir);
   const runs = readRunRecords(parts.recordsDir);
-  const abComparisons = currentAbComparisonRecords(parts.recordsDir);
   const latestRuns = latestRunSnapshots(parts.recordsDir);
   const pi = readPiInfo(
     parts.sessionFile,
@@ -391,7 +382,6 @@ export function readSessionDetailWithParts(
         inferEffectiveConfig(parts.manifest),
       configEvents,
       runs,
-      abComparisons,
       warnings: uniqueWarnings([...session.warnings, ...parts.state.warnings]),
     },
   };
@@ -1696,7 +1686,6 @@ function buildSummary(sessionId: string, parts: SessionParts): SessionSummary {
     sessionId,
     alias,
     snippet,
-    visibility: parts.v4Session?.visibility ?? "no-export",
     createdAt,
     ...(parts.v4Session?.delisted ? { delisted: true } : {}),
     ...(parts.v4Session?.delistedFor
@@ -1723,7 +1712,6 @@ function buildSummary(sessionId: string, parts: SessionParts): SessionSummary {
       ? deletedSessionDueAt(parts.deleted.deletedAt)
       : null,
     forkedFrom: parts.v4Session?.forkedFrom ?? null,
-    studyTag: parts.v4Session?.studyTag ?? null,
     workspacePrimaryDir: parts.v4Session?.workspace?.primaryDir ?? null,
     ...(parts.v4Session?.subagentExecution?.agentType
       ? { agentType: parts.v4Session.subagentExecution.agentType }

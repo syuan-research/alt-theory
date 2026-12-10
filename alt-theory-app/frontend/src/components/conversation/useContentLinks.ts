@@ -52,7 +52,7 @@ export function useContentLinks(sessionId: string | null, base?: FileRef, baseFo
     }
     if (link.kind === "file") {
       if (!externally && desktopFiles() && /^(?:[a-z]:[\\/]|\/)/i.test(link.address)) {
-        if (sessionId && ref && ref.root !== "records") {
+        if (sessionId && ref) {
           shell.openTarget({ kind: "file", sessionId, root: ref.root, path: ref.path, absolutePath: link.address });
         } else if (ref?.root === "working" && draftPrimaryDir !== undefined) {
           shell.openTarget({ kind: "file", sessionId: null, draftPrimaryDir, root: "working", path: ref.path, absolutePath: link.address });
@@ -69,9 +69,7 @@ export function useContentLinks(sessionId: string | null, base?: FileRef, baseFo
             // The address is absolute whenever the file is in a folder: it is what makes the
             // file one open file with the one Files and Changes open.
             if (sessionId) {
-              shell.openTarget(ref.root === "records"
-                ? { kind: "record", sessionId, root: "records", path: ref.path }
-                : { kind: "file", sessionId, root: ref.root, path: ref.path, absolutePath: link.address });
+              shell.openTarget({ kind: "file", sessionId, root: ref.root, path: ref.path, absolutePath: link.address });
               return;
             }
             if (ref.root === "working" && draftPrimaryDir !== undefined) {

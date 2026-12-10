@@ -47,7 +47,7 @@ test("the list hears a conversation start, wait for approval, go on, and end", a
     assert.equal(heard.at(-1)?.status, "running");
     // Setting changes mid-run publish snapshots too; the list hears nothing new.
     const before = heard.length;
-    await service.setStudyTag(id, { studyId: "s", batch: "b" });
+    await service.setSmartApproval(id, true);
     assert.equal(heard.length, before, "no activity change, no event");
 
     release();
@@ -95,7 +95,7 @@ test("a failed turn shows in the list, also when the conversation is opened agai
     restarted.attachActivity((event) => after.push(event));
     await restarted.openSession(id, selectors);
     assert.deepEqual(after, [{ sessionId: id, status: "failed" }]);
-    await restarted.setStudyTag(id, { studyId: "s", batch: "b" });
+    await restarted.setSmartApproval(id, true);
     assert.equal(after.length, 1, "a later publish is no change");
     await restarted.disposeAll();
   } finally {

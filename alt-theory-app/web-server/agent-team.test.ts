@@ -625,7 +625,7 @@ test("a branch shares the subagents spawned before its fork point, and they repo
     });
     spawnResult(after.sessionId, "Later");
 
-    const branch = await service.forkSession(parent.sessionId, "fork", forkPoint, undefined, {
+    const branch = await service.forkSession(parent.sessionId, "fork", forkPoint, {
       exactForkPoint: true,
     });
     const branchManaged = managedOf(service, branch.sessionId);
@@ -1657,7 +1657,7 @@ test("a subagent reaches its leads freely, and another conversation's mail never
       isError: false,
       timestamp: Date.now(),
     });
-    const branch = await service.forkSession(parent.sessionId, "fork", forkPoint, undefined, {
+    const branch = await service.forkSession(parent.sessionId, "fork", forkPoint, {
       exactForkPoint: true,
     });
     stubEchoPrompt(managedOf(service, branch.sessionId), "branch here");
@@ -1785,7 +1785,7 @@ test("spawn_agent records the child's id in details, and a branch finds it there
       isError: false,
       timestamp: Date.now(),
     });
-    const branch = await service.forkSession(parent.sessionId, "fork", forkPoint, undefined, {
+    const branch = await service.forkSession(parent.sessionId, "fork", forkPoint, {
       exactForkPoint: true,
     });
     assert.match(await service.listSubagents(branch.sessionId), new RegExp(child.sessionId));

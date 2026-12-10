@@ -36,7 +36,6 @@ function seedSession(dataDir: string, sessionId: string, alias: string): string 
     sessionId,
     createdAt: now,
     recordModel: "v0.4",
-    visibility: "no-export",
     lastActivityAt: now,
   });
   writeJsonAtomic(join(dirs.recordsDir, "ui-alias.json"), { alias });

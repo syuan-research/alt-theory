@@ -18,8 +18,6 @@ import type {
   ActiveSubagentDispatch,
   SubagentDispatchOutcome,
   SessionSummary,
-  TranscriptView,
-  ViewMode,
   ConfigStatus,
   RuntimeMode,
 } from "@/api/types";
@@ -30,7 +28,6 @@ import {
   setSessionWorkspace as setSessionWorkspaceRequest,
 } from "@/api/workspaces";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { defaultTranscriptView } from "@/lib/viewMode";
 import { pruneDrafts, setDraftScope } from "@/lib/draft";
 import { stepActivity, type ActivityChange, type ActivityMap, type ActivityMessage } from "@/lib/listActivity";
 import { reportStartupReady } from "@/lib/native";
@@ -81,9 +78,6 @@ export interface AppContextValue {
   runtimeMode: RuntimeMode;
   loading: boolean;
 
-  viewMode: ViewMode;
-  toggleViewMode: () => void;
-  transcriptView: TranscriptView;
 
   discovery: DiscoveryLists | null;
   /** Re-fetch role/KB/skill lists after the user adds assets in Settings. */
@@ -169,8 +163,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [discovery, setDiscovery] = useState<DiscoveryLists | null>(null);
   const [localConfig, setLocalConfig] = useState<ConfigStatus | null>(null);
-  const [viewMode, setViewMode] = useState<ViewMode>("user");
-  const [transcriptView, setTranscriptView] = useState<TranscriptView>("user");
 
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [sessionDisplayNames, setSessionDisplayNames] = useState<
@@ -224,14 +216,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void loadApp();
   }, [loadApp]);
-
-  const toggleViewMode = useCallback(() => {
-    setViewMode((prev) => {
-      const next: ViewMode = prev === "researcher" ? "user" : "researcher";
-      setTranscriptView(defaultTranscriptView(next));
-      return next;
-    });
-  }, []);
 
   const refreshDiscovery = useCallback(async () => {
     try {
@@ -593,14 +577,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     () => ({
       runtimeMode,
       loading,
-      viewMode,
-      toggleViewMode,
-      transcriptView,
       discovery,
       refreshDiscovery,
       localConfig,
       refreshLocalConfig,
-      sessions: listed,
+      sessions: sessionIndex.sessions,
       sessionIndex,
       applyActivity,
       resetSubagentDispatches,
@@ -634,14 +615,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [
       runtimeMode,
       loading,
-      viewMode,
-      toggleViewMode,
-      transcriptView,
       discovery,
       refreshDiscovery,
       localConfig,
       refreshLocalConfig,
-      listed,
       sessionIndex,
       applyActivity,
       resetSubagentDispatches,

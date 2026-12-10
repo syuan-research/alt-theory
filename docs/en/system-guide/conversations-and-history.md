@@ -65,8 +65,7 @@ side conversations form a family. A family behaves as one unit.
 - Deleting the mainline of a family does not scatter its branches into
   separate top-level rows. The oldest first-level branch becomes the
   family's head in the list; the others stay nested under it. Only the
-  deleted mainline itself goes to Trash. Temporary A/B comparison arms
-  still follow their parent into Trash.
+  deleted mainline itself goes to Trash.
 - Promoting a branch to be the main conversation is a role swap, not a
   replacement. The branch takes the list spot; the previous mainline
   stays alive and reachable from its family's Related rail, demoted but

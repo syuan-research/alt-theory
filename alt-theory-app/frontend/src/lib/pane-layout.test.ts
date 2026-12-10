@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { initialLayout, paneGeometry, reduceLayout, type PaneLayoutState } from "./pane-layout";
 
-const frame = (state: PaneLayoutState, width: number, rightOpen = true, surface: "app" | "settings" | "review" = "app") =>
+const frame = (state: PaneLayoutState, width: number, rightOpen = true, surface: "app" | "settings" = "app") =>
   reduceLayout(state, { type: "frame", width, rightOpen, surface });
 const start = (width = 1280, rightOpen = true) => frame(initialLayout(256, false), width, rightOpen);
 
@@ -61,9 +61,7 @@ test("right full hides the center, docks the left strip, and ends when the pane 
   assert.equal(frame(state, 1280, false).rightFull, false);
 });
 
-test("review is full width; settings has no right pane", () => {
-  const review = paneGeometry(frame(start(), 1000, true, "review"));
-  assert.deepEqual([review.left, review.center, review.right], [0, 1000, 0]);
+test("settings has no right pane", () => {
   const settings = paneGeometry(frame(start(), 1000, true, "settings"));
   assert.deepEqual([settings.left, settings.right, settings.rail], [256, 0, 0]);
   assert.equal(paneGeometry(frame(start(), 999, true, "app")).left, 48, "the rail counts in the app");

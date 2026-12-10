@@ -36,7 +36,7 @@ export function openFileAddress(file: OpenFile): string {
 
 /** The user's own files rename here; attachments keep the names messages point at. */
 export function renamableFileTarget(file: FileTarget | null | undefined): FileTarget | null {
-  if (!file || file.root === "local") return null;
+  if (!file || file.root === "local" || file.root === "records") return null;
   if (file.root === "workspace" && /^(uploads|extracted)\//.test(file.path)) return null;
   return file;
 }

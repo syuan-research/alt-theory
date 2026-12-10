@@ -6,8 +6,6 @@ import type {
   NewConversationSettings,
   ServerMessage,
   SessionModelOverride,
-  SessionVisibility,
-  StudyTag,
 } from "@/api/types";
 import { retractQueuedText } from "@/api/sessions";
 import { missingAttachments } from "@/api/session-files";
@@ -382,8 +380,6 @@ export function useConversation({ sessionId, enabled, onMessage }: ConversationO
       switchKb: (domain: string) => setting({ kbDomain: domain }, { type: "switch_kb", payload: { domain } }),
       switchRolePreset: (rolePresetSlug: string | null) =>
         setting({ rolePresetSlug }, { type: "switch_role_preset", payload: { rolePresetSlug } }),
-      switchVisibility: (visibility: SessionVisibility) =>
-        setting({ visibility }, { type: "switch_visibility", payload: { visibility } }),
       /** One permission choice = the stored mode, Full Access and smart approval, each sent only when it changes. */
       setPermission(permission: Permission) {
         const now = effectiveSettings(current(), {
@@ -406,8 +402,6 @@ export function useConversation({ sessionId, enabled, onMessage }: ConversationO
       },
       setSessionModel: (override: SessionModelOverride | null) =>
         setting({ modelOverride: override }, { type: "set_session_model", payload: { override } }),
-      setStudyTag: (studyTag: StudyTag | null) =>
-        setting({ studyTag }, { type: "set_study_tag", payload: { studyTag } }),
       /** Where the next new conversation goes (the new-conversation draft's folder). */
       setDraftWorkspace: (primaryDir: string | null) =>
         updateDraft(NEW_DRAFT, (draft) => ({
@@ -431,7 +425,7 @@ export function useConversation({ sessionId, enabled, onMessage }: ConversationO
         return send({ type: "new_session" });
       },
       /** Branch / BTW off this conversation; `seed` is what the child starts with. */
-      fork: (purpose: "fork" | "side" | "ab-arm", seed?: PendingRequest["seed"]) =>
+      fork: (purpose: "fork" | "side", seed?: PendingRequest["seed"]) =>
         purpose === "side"
           ? send({ type: "create_related_session", payload: { purpose } }, { seed })
           : send({ type: "fork_session", payload: { purpose } }, { seed }),
@@ -534,7 +528,6 @@ function useConversationView(
       permission: permissionOf(settings),
       fullAccess: settings.fullAccess,
       modelOverride: settings.modelOverride,
-      studyTag: settings.studyTag,
       workspacePrimaryDir: settings.workspacePrimaryDir,
       thinking: (state.sessionId ? state.snapshot?.thinking : state.draft?.thinking) ?? null,
       currentSessionModel: state.sessionId ? (state.snapshot?.currentModel ?? null) : null,

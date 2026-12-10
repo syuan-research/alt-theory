@@ -11,7 +11,6 @@ function child(
 ): SessionSummary {
   return {
     sessionId,
-    visibility: "no-export",
     createdAt,
     updatedAt: createdAt,
     deletedAt: null,
@@ -27,7 +26,6 @@ function child(
     recordModel: "v0.4",
     warnings: [],
     forkedFrom: { sessionId: parentId, purpose },
-    studyTag: null,
     workspacePrimaryDir: null,
   };
 }
@@ -461,6 +459,14 @@ test("related rows sort by activity, creation or name; the ancestor chain stays 
   assert.deepEqual(ids(sortRelatedRows(fromRoot, "name", (s) => (s.sessionId === "a" ? "z" : "y"))), ["b", "a"]);
   // From a grandchild: root → parent chain first, then the attached rows.
   assert.deepEqual(ids(sortRelatedRows(relatedRowsFor("c", [root, a, b, c]), "activity", (s) => s.sessionId)), ["root", "b", "a"]);
+});
+
+test("the conversation list hides historical A/B arms", () => {
+  const branch = child("branch", "parent", "fork", "2026-07-01T00:00:00.000Z");
+  const arm = { ...branch, sessionId: "old-arm", forkedFrom: { sessionId: "parent", purpose: "ab-arm" } };
+  const index = buildSessionIndex([branch, arm as unknown as SessionSummary]);
+  assert.deepEqual(index.sessions, [branch]);
+  assert.equal(index.byId.has(arm.sessionId), false);
 });
 
 test("buildSessionIndex matches per-session lookups across rooted, delisted, and rootless families", () => {

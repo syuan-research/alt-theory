@@ -19,7 +19,6 @@ import {
   sessionTitle,
   type WorkspaceTree,
 } from "@/lib/sessionList";
-import { Workbench } from "@/components/shell/Workbench";
 import { SessionImportDialog } from "@/components/shell/SessionImportDialog";
 import { HelpMenu } from "@/components/shell/HelpMenu";
 import { SettingsRail } from "@/components/shell/SettingsRail";
@@ -63,7 +62,7 @@ function originTitle(session: SessionSummary): string | undefined {
   }[label];
 }
 
-export function LeftNav({ hidden = false }: { hidden?: boolean }) {
+export function LeftNav() {
   const app = useApp();
   const main = useMainView();
   const shell = useShell();
@@ -97,11 +96,11 @@ export function LeftNav({ hidden = false }: { hidden?: boolean }) {
   // Settings surface: same persistent rail instance, content swapped for the
   // settings nav (foot is only "Back to app"; collapsed strip is logo + ←).
   if (shell.surface === "settings") {
-    return <SettingsRail hidden={hidden} runningCount={runningCount} />;
+    return <SettingsRail runningCount={runningCount} />;
   }
 
   return (
-    <aside ref={railRef} className="left" hidden={hidden} {...foldOnDoubleClick}>
+    <aside ref={railRef} className="left" {...foldOnDoubleClick}>
       <div
         className="mini"
         onClick={(event) => {
@@ -189,7 +188,6 @@ export function LeftNav({ hidden = false }: { hidden?: boolean }) {
         </div>
 
         <UserNav onImport={() => shell.setImportOpen(true)} />
-        <Workbench />
 
         <div className="left-foot">
           <button className="gear" data-tip={t("Settings")} aria-label={t("Settings")} onClick={() => shell.openSettings()}>
@@ -596,10 +594,6 @@ function UserNav({ onImport }: { onImport: () => void }) {
   };
 
   const openContentHit = (session: SessionSummary) => {
-    if (session.forkedFrom?.purpose === "ab-arm") {
-      openSession(session.sessionId);
-      return;
-    }
     const ancestor = nearestAncestor(session, sessionsById, (item) =>
       isListMember(item) && item.hasSessionFile && !item.deletedAt);
     if (!ancestor) {

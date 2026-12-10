@@ -22,7 +22,7 @@ import type { PreviewMode } from "@/lib/fileContent";
 export type { OpenFile, RailKey, ViewTarget };
 
 /** Full-screen surface. `app` is the 3-pane shell; the others take over. */
-export type Surface = "app" | "settings" | "review" | "files";
+export type Surface = "app" | "settings" | "files";
 
 /** How wide the right rail should open for a related conversation. */
 
@@ -31,7 +31,6 @@ export interface ShellContextValue {
   surface: Surface;
   openApp: () => void;
   openSettings: (panel?: string) => void;
-  openReview: () => void;
   /** The Conversation files page (every conversation folder's files). */
   openFiles: () => void;
 
@@ -97,16 +96,6 @@ export interface ShellContextValue {
   /** Session-import dialog (triggered from empty state or the list menu). */
   importOpen: boolean;
   setImportOpen: (open: boolean) => void;
-
-  /** A/B comparison setup panel (float-cmp) over the center (researcher). */
-  compareOpen: boolean;
-  openCompare: () => void;
-  closeCompare: () => void;
-
-  /** A/B side-by-side reader over the center (researcher). null = closed. */
-  armsComparisonId: string | null;
-  openArms: (comparisonId: string) => void;
-  closeArms: () => void;
 }
 
 export interface ShellActionsValue {
@@ -171,14 +160,11 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   );
   const [darkMode, setDarkModeState] = useState(() => readFlag(DARK_MODE_KEY));
   const [importOpen, setImportOpen] = useState(false);
-  const [armsComparisonId, setArmsComparisonId] = useState<string | null>(null);
-  const [compareOpen, setCompareOpen] = useState(false);
   const openApp = useCallback(() => setSurface("app"), []);
   const openSettings = useCallback((panel?: string) => {
     if (panel) setSettingsPanel(panel);
     setSurface("settings");
   }, []);
-  const openReview = useCallback(() => setSurface("review"), []);
   // Second click on the rail entry closes it again (owner 2026-11-26): the
   // files page has no other way back, collapsed or expanded alike.
   const openFiles = useCallback(
@@ -236,20 +222,11 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   const setFileView = useCallback((key: string, view: PreviewMode) => dispatchPane({ type: "fileView", key, view }), [dispatchPane]);
   const openConversationId = pane.target?.kind === "conversation" ? pane.target.sessionId : null;
 
-  const openCompare = useCallback(() => setCompareOpen(true), []);
-  const closeCompare = useCallback(() => setCompareOpen(false), []);
-  const openArms = useCallback((comparisonId: string) => {
-    setCompareOpen(false);
-    setArmsComparisonId(comparisonId);
-  }, []);
-  const closeArms = useCallback(() => setArmsComparisonId(null), []);
-
   const value = useMemo<ShellContextValue>(
     () => ({
       surface,
       openApp,
       openSettings,
-      openReview,
       openFiles,
       settingsPanel,
       setSettingsPanel,
@@ -293,18 +270,11 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       setDarkMode,
       importOpen,
       setImportOpen,
-      compareOpen,
-      openCompare,
-      closeCompare,
-      armsComparisonId,
-      openArms,
-      closeArms,
     }),
     [
       surface,
       openApp,
       openSettings,
-      openReview,
       openFiles,
       settingsPanel,
       setSettingsPanel,
@@ -341,12 +311,6 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       setDarkMode,
       importOpen,
       setImportOpen,
-      compareOpen,
-      openCompare,
-      closeCompare,
-      armsComparisonId,
-      openArms,
-      closeArms,
     ]
   );
 

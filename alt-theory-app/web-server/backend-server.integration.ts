@@ -2327,7 +2327,6 @@ test("a new conversation is created from the draft settings its first request ca
     const greeting = await next((message) => message.type === "session_draft");
     // Default permission (Ask): work without Full Access.
     assert.equal(greeting.payload.mode, "work");
-    assert.equal(greeting.payload.visibility, "no-export");
     assert.equal(greeting.payload.fullAccess, false);
 
     const origin = `http://127.0.0.1:${address.port}`;
@@ -2366,7 +2365,6 @@ test("a new conversation is created from the draft settings its first request ca
 
     // Each invalid setting is refused and leaves no conversation behind.
     for (const [requestId, create, pattern] of [
-      ["bad-visibility", { visibility: "private" }, /Invalid visibility/],
       ["bad-role", { rolePresetSlug: "no-such-role" }, /Unknown role preset/],
       ["bad-kb", { kbDomain: "no-such-kb" }, /Unknown KB domain/],
       ["bad-folder", { workspacePrimaryDir: join(root, "missing") }, /Main folder does not exist/],
@@ -2393,8 +2391,6 @@ test("a new conversation is created from the draft settings its first request ca
         fullAccess: true,
         rolePresetSlug: "tutor",
         kbDomain: "none",
-        visibility: "exportable",
-        studyTag: { studyId: "draft-study", batch: "a" },
         workspacePrimaryDir: folder,
       },
     }));
@@ -2403,8 +2399,6 @@ test("a new conversation is created from the draft settings its first request ca
     assert.equal(snapshot.fullAccess, true);
     assert.equal(snapshot.rolePresetSlug, "tutor");
     assert.equal(snapshot.currentDomain, "none");
-    assert.equal(snapshot.visibility, "exportable");
-    assert.deepEqual(snapshot.studyTag, { studyId: "draft-study", batch: "a" });
     assert.equal(snapshot.workspacePrimaryDir, folder);
     assert.match((await refusedRun).payload.failure.message, /No model is selected/);
     const liveFile = await fetch(`${origin}/api/sessions/${snapshot.sessionId}/files/content?root=working&path=primary/notes.md`);

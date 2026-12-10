@@ -2,12 +2,9 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { useFoldOnBlankDoubleClick } from "@/lib/blankDoubleClick";
 import { useConversationContext } from "@/context/ConversationContext";
 import { useMainView } from "@/context/MainView";
-import { useApp } from "@/context/AppProvider";
 import { useShell, type RailKey } from "@/context/ShellContext";
 import { t } from "@/i18n";
 import { targetKey, targetTitle } from "@/lib/viewTarget";
-import { RecordsPanel } from "@/components/inspector/RecordsPanel";
-import { ProvenancePanel } from "@/components/inspector/ProvenancePanel";
 import { WorkspaceTree } from "@/components/inspector/WorkspaceTree";
 import { ChangesPanel } from "@/components/inspector/ChangesPanel";
 import { LocalPage } from "@/components/inspector/LocalPage";
@@ -19,26 +16,21 @@ import { PaneActionsHost } from "@/components/shell/PaneActions";
 import { paneMemory } from "@/lib/paneMemory";
 import { conversationState } from "@/lib/listActivity";
 
-const RAIL_META: Record<RailKey, { title: string; icon: string; adv?: boolean }> = {
+const RAIL_META: Record<RailKey, { title: string; icon: string }> = {
   chats: { title: t("Related conversations"), icon: "ph-chats" },
   changes: { title: t("Changes"), icon: "ph-pencil-simple-line" },
   workspace: { title: t("Files"), icon: "ph-folder" },
   open: { title: t("Open files"), icon: "ph-file" },
   marks: { title: t("Bookmarks"), icon: "ph-bookmarks-simple" },
-  records: { title: t("Records"), icon: "ph-scroll", adv: true },
-  provenance: { title: t("Provenance"), icon: "ph-tree-structure", adv: true },
 };
 
-const PRIMARY: RailKey[] = ["chats", "changes", "workspace", "open", "marks"];
-const ADVANCED: RailKey[] = ["records", "provenance"];
+const RAILS: RailKey[] = ["chats", "changes", "workspace", "open", "marks"];
 
 export function InspectorPanel() {
-  const app = useApp();
   const conv = useConversationContext();
   const shell = useShell();
   const main = useMainView();
   const related = useRelatedList();
-  const advanced = app.viewMode === "researcher";
   const open = shell.rightPanel !== null;
   const foldOnDoubleClick = useFoldOnBlankDoubleClick(open, shell.closeRight);
   const active = shell.rightPanel;
@@ -173,21 +165,6 @@ export function InspectorPanel() {
           {active === "workspace" ? shell.target?.kind === "page" ? <LocalPage /> : <WorkspaceTree /> : null}
           {active === "open" ? <OpenFilesPanel /> : null}
           {active === "marks" ? <MarksPanel /> : null}
-          {active === "records" ? (
-            <RecordsPanel
-              sessionId={conv.sessionId}
-              sessionReady={conv.sessionReady}
-              tabActive
-            />
-          ) : null}
-          {active === "provenance" ? (
-            <ProvenancePanel
-              sessionId={conv.sessionId}
-              sessionReady={conv.sessionReady}
-              discovery={app.discovery}
-              tabActive
-            />
-          ) : null}
         </div>
       </div>
       <div
@@ -198,7 +175,7 @@ export function InspectorPanel() {
           if (!open && !(event.target as HTMLElement).closest("button")) shell.reopenRight();
         }}
       >
-        {PRIMARY.map((key) => (
+        {RAILS.map((key) => (
           <button
             key={key}
             className={active === key ? "on" : ""}
@@ -213,18 +190,6 @@ export function InspectorPanel() {
             {key === "open" && shell.openedFiles.length > 0 ? <span className="attention-count">{shell.openedFiles.length}</span> : null}
           </button>
         ))}
-        {advanced
-          ? ADVANCED.map((key) => (
-              <button
-                key={key}
-                className={active === key ? "on" : ""}
-                data-tip={RAIL_META[key].title}
-                onClick={() => shell.toggleRail(key)}
-              >
-                <i className={`ph ${RAIL_META[key].icon}`} />
-              </button>
-            ))
-          : null}
         <SlideMark within={railRef} at={active} />
       </div>
       </PaneActionsHost.Provider>

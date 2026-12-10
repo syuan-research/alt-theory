@@ -15,23 +15,21 @@ import type { PreviewMode } from "./fileContent";
  * the entry it came from goes on showing its list.
  */
 
-/** The side view's rails. Records and provenance are researcher-only. */
-export type RailKey = "chats" | "changes" | "workspace" | "open" | "marks" | "records" | "provenance";
+/** The side view's rails. */
+export type RailKey = "chats" | "changes" | "workspace" | "open" | "marks";
 
 export type ViewTarget = (
   /** A local interactive page; it can be opened before a conversation exists. */
   | { kind: "page"; sessionId: string | null; url: string; image?: boolean }
   /** A conversation of the family, shown on its own (BTW, branch, subagent). */
   | { kind: "conversation"; sessionId: string }
-  /** A file of a conversation: its managed workspace, or a working folder
+  /** A file of a conversation: its managed workspace, records, or a working folder
    *  (`path` = "<folderId>/<path in folder>"). */
-  | { kind: "file"; sessionId: string; root: "workspace" | "working"; path: string; absolutePath?: string }
+  | { kind: "file"; sessionId: string; root: "workspace" | "working" | "records"; path: string; absolutePath?: string }
   | { kind: "file"; sessionId: null; draftPrimaryDir: string | null; root: "working"; path: string; absolutePath?: string }
   | { kind: "file"; sessionId: string | null; draftPrimaryDir?: string | null; root: "local"; path: string }
   /** A file a conversation changed; `title` is its display path. */
-  | { kind: "change"; sessionId: string; path: string; title: string }
-  /** A record of a conversation (researcher Records rail). */
-  | { kind: "record"; sessionId: string; root: "records" | "workspace"; path: string }) & { revision?: number };
+  | { kind: "change"; sessionId: string; path: string; title: string }) & { revision?: number };
 
 export type FileTarget = Extract<ViewTarget, { kind: "file" }>;
 export type ChangeTarget = Extract<ViewTarget, { kind: "change" }>;
@@ -69,8 +67,6 @@ export function railOf(target: ViewTarget): RailKey {
       return "open";
     case "change":
       return "open";
-    case "record":
-      return "records";
     default: {
       const unhandled: never = target;
       return unhandled;
@@ -89,8 +85,6 @@ export function targetTitle(target: ViewTarget): string | undefined {
       return target.root === "working" ? target.path.slice(target.path.indexOf("/") + 1) : target.path;
     case "change":
       return target.title;
-    case "record":
-      return target.path;
     default: {
       const unhandled: never = target;
       return unhandled;
@@ -109,8 +103,6 @@ export function targetKey(target: ViewTarget): string {
       return `file:${target.sessionId === null ? `draft:${target.draftPrimaryDir}` : target.sessionId}:${target.root}:${target.path}`;
     case "change":
       return `change:${target.sessionId}:${target.path}`;
-    case "record":
-      return `record:${target.sessionId}:${target.root}:${target.path}`;
     default: {
       const unhandled: never = target;
       return unhandled;
@@ -219,7 +211,7 @@ export function navigate(state: PaneState, action: PaneAction): PaneState {
       }
       const rail = railOf(action.target);
       if (state.rail === rail && state.target && targetKey(state.target) === targetKey(action.target)) {
-        if (action.target.kind !== "page" && !("path" in action.target && (isImagePath(action.target.path) || isHtmlPath(action.target.path)))) return state;
+        if (action.target.kind !== "page") return state;
         return place(state, rail, { ...action.target, revision: (state.target.revision ?? 0) + 1 }, state.returnTo);
       }
       const leaving = state.rail && (state.rail !== rail || (action.target.kind === "page" && state.target?.kind !== "page"))

@@ -16,6 +16,7 @@ export const V4_SCHEMA_VERSION = 1;
  * from it: only roots and "fork" appear in the list; a chosen A/B arm is
  * rewritten to "fork" when it becomes the continuation.
  */
+/** Stored purpose includes arms created by older releases. */
 export type ForkPurpose = "fork" | "side" | "ab-arm" | "subagent" | "advisor";
 
 /** Pre-M7 records used the original two purposes; normalize on read. */
@@ -24,13 +25,6 @@ const LEGACY_FORK_PURPOSE: Record<string, ForkPurpose> = {
   comparison: "ab-arm",
 };
 
-/** Study designation, session level (M7 decision doc §3); absent = daily use. */
-export interface StudyTag {
-  studyId: string;
-  batch?: string;
-}
-
-/** Per-session model choice; absent = deployment-global model config. */
 export interface SessionModelOverride {
   provider: string;
   modelId: string;
@@ -43,42 +37,12 @@ export interface RecordEnvelope {
   recordType: string;
 }
 
-/**
- * What may happen to a conversation beyond this machine: a marker for a
- * future export filter, nothing more. Nothing is hidden, uploaded, or
- * deleted. (The hosted study's `"research"` / `"private"` vocabulary and its
- * 7-day deletion of private conversations were removed on 2026-09-26; an old
- * header's values are read as the marker the app always showed for them —
- * `"research"` as exportable, `"private"` as not for export.)
- */
-export type SessionVisibility = "exportable" | "no-export";
-
-export function isSessionVisibility(value: unknown): value is SessionVisibility {
-  return value === "exportable" || value === "no-export";
-}
-
-/** Whether this conversation is withheld from a research export. */
-export function withholdsFromResearch(visibility: SessionVisibility | undefined): boolean {
-  return visibility === "no-export";
-}
-
-const LEGACY_VISIBILITY: Record<string, SessionVisibility> = {
-  research: "exportable",
-  private: "no-export",
-};
-
 export interface V4SessionHeader extends RecordEnvelope {
   lastFailure?: Failure | null;
   recordType: "session";
   sessionId: string;
   createdAt: string;
   recordModel: "v0.4";
-  visibility?: SessionVisibility;
-  consentSnapshot?: {
-    researcherReadable: boolean;
-    quoteAfterAnonymization: boolean;
-    privateOverride: boolean;
-  };
   /** Recency before any prompt: creation, or an imported source's last update. */
   lastActivityAt?: string;
   /** Per-session tool mode behind the permission control. */
@@ -100,7 +64,6 @@ export interface V4SessionHeader extends RecordEnvelope {
      */
     listed?: boolean;
   };
-  studyTag?: StudyTag;
   modelOverride?: SessionModelOverride;
   /** Full Access (M2, 2026-09-24): present only while on. Never copied to a
    *  child — branches, BTW and subagents start without it. */
@@ -132,12 +95,6 @@ export function writeFoundationRecords(args: {
   sessionRoot: string;
   recordsDir: string;
   manifest: AssemblyManifest;
-  visibility?: SessionVisibility;
-  consentSnapshot?: {
-    researcherReadable: boolean;
-    quoteAfterAnonymization: boolean;
-    privateOverride: boolean;
-  } | null;
   lastActivityAt?: string;
   mode?: AltMode;
   workspace?: {
@@ -147,7 +104,6 @@ export function writeFoundationRecords(args: {
     sessionId: string;
     purpose: ForkPurpose;
   } | null;
-  studyTag?: StudyTag | null;
   modelOverride?: SessionModelOverride | null;
   fullAccess?: boolean;
   smartApproval?: boolean | "strict";
@@ -163,15 +119,10 @@ export function writeFoundationRecords(args: {
     sessionId: args.manifest.sessionId,
     createdAt,
     recordModel: "v0.4",
-    visibility: args.visibility ?? "no-export",
-    ...(args.consentSnapshot
-      ? { consentSnapshot: { ...args.consentSnapshot } }
-      : {}),
     lastActivityAt: args.lastActivityAt ?? createdAt,
     ...(args.mode ? { mode: args.mode } : {}),
     ...(args.workspace ? { workspace: { ...args.workspace } } : {}),
     ...(args.forkedFrom ? { forkedFrom: { ...args.forkedFrom } } : {}),
-    ...(args.studyTag ? { studyTag: { ...args.studyTag } } : {}),
     ...(args.modelOverride ? { modelOverride: { ...args.modelOverride } } : {}),
     ...(args.fullAccess ? { fullAccess: true as const } : {}),
     ...(args.smartApproval ? { smartApproval: args.smartApproval === "strict" ? ("strict" as const) : (true as const) } : {}),
@@ -215,8 +166,6 @@ export function readV4SessionHeader(recordsDir: string): V4SessionHeader | null 
     delete (header as unknown as Record<string, unknown>).helper;
     // Retired values (pure/full, understand) read as work (owner 2026-09-25).
     if (header.mode) header.mode = toAltMode(header.mode);
-    const legacyVisibility = LEGACY_VISIBILITY[header.visibility as string];
-    if (legacyVisibility) header.visibility = legacyVisibility;
     return header;
   }
   return null;

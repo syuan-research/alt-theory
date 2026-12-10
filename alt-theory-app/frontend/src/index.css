@@ -247,7 +247,7 @@
   }
 
   /* Shell-hiding (v1.4.7): the conversation subtree stays mounted under
-     Settings/Review via the native hidden attribute; explicit display rules
+     Settings or Conversation files via the native hidden attribute; explicit display rules
      (e.g. .cols) would otherwise override the UA's hidden styling and leave
      hidden UI focusable. */
   [hidden] {
@@ -971,37 +971,9 @@
   .help-popover span { display: flex; flex-direction: column; gap: var(--space-hair); }
   .help-popover small { color: var(--text-3); font-size: var(--fs-secondary); line-height: 1.35; }
 
-  /* researcher workbench (left, researcher mode) */
-  .workbench { display: none; flex-direction: column; flex: 1; min-height: 0; }
-  .app-root.researcher .left .user-nav { display: none; }
-  .app-root.researcher .workbench { display: flex; }
-  .wb-tabs { display: flex; gap: 2px; margin: var(--space-control) var(--space-control) 0; background: var(--card-2); border-radius: var(--r-sm); padding: 2px; }
-  .wb-tabs button { flex: 1; border: none; background: transparent; border-radius: var(--r-sm); padding: var(--space-tight) 0; font-size: var(--fs-secondary); color: var(--text-2); cursor: pointer; }
-  .wb-tabs button.on { background: var(--surface); color: var(--ink); font-weight: 500; }
-  .wb-view { display: none; flex-direction: column; flex: 1; min-height: 0; }
-  .wb-view.on { display: flex; }
-  .wb-card { background: var(--canvas); border: none; border-radius: var(--r-md); margin: var(--space-control) var(--space-control) 0; padding: var(--space-control); }
-  .wb-card h4 { margin: 0 0 var(--space-tight); font-size: var(--fs-micro); text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-3); font-weight: 600; }
-  .wb-row { display: flex; justify-content: space-between; font-size: var(--fs-primary); padding: var(--space-hair) 0; gap: var(--space-control); }
-  .wb-row .k { color: var(--text-2); }
-  .wb-row .v { font-weight: 500; text-align: right; }
-  .wb-note { font-size: var(--fs-secondary); color: var(--text-3); margin-top: var(--space-tight); }
-  .wb-note-action { display: block; width: 100%; padding: 0; border: 0; background: none; text-align: center; cursor: pointer; }
-  .wb-note-action:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
-  .wb-note-center { text-align: center; }
-  .wb-input { width: 100%; border: 1px solid var(--hairline); border-radius: var(--r-sm); padding: var(--space-tight) var(--space-control); font: inherit; font-size: var(--fs-primary); outline: none; margin-top: var(--space-tight); background: var(--surface); }
-  .wb-input:disabled { opacity: 0.6; }
-  .wb-apply { margin-top: var(--space-tight); width: 100%; border: 1px solid var(--ink); background: var(--surface); color: var(--ink); border-radius: var(--r-sm); padding: var(--space-tight) 0; font-size: var(--fs-primary); cursor: pointer; }
-  .wb-apply:hover:not(:disabled) { background: var(--ink); color: var(--on-ink); }
-  .wb-apply:disabled { opacity: 0.45; cursor: default; }
-  .wb-actions { display: flex; flex-direction: column; gap: var(--space-tight); margin: var(--space-control) var(--space-control) 0; }
-  .wb-actions button { display: flex; align-items: center; gap: var(--space-tight); border: none; background: var(--canvas); border-radius: var(--r-md); padding: var(--space-tight) var(--space-control); font-size: var(--fs-primary); cursor: pointer; color: var(--ink-soft); text-align: left; }
-  .wb-actions button:hover { background: var(--hover); }
-  .wb-sessions { flex: 1; overflow-y: auto; margin-top: var(--space-tight); padding: 0 var(--space-tight); }
-  .wb-sess { display: flex; align-items: center; gap: var(--space-tight); padding: var(--row-pad-2) var(--space-control); border-radius: var(--r-sm); font-size: var(--fs-primary); color: var(--ink-soft); cursor: pointer; white-space: nowrap; overflow: hidden; line-height: var(--row-lh-2); }
-  .wb-sess:hover { background: var(--hover); }
-  .wb-sess.active { background: var(--selected); font-weight: 500; }
-  .wb-sess .tag { margin-left: auto; font-size: var(--fs-micro); color: var(--text-3); font-family: var(--mono); flex-shrink: 0; }
+  .attach-open-file { margin-top: var(--space-tight); width: 100%; border: 1px solid var(--ink); background: var(--surface); color: var(--ink); border-radius: var(--r-sm); padding: var(--space-tight) 0; font-size: var(--fs-primary); cursor: pointer; }
+  .attach-open-file:hover:not(:disabled) { background: var(--ink); color: var(--on-ink); }
+  .attach-open-file:disabled { opacity: 0.45; cursor: default; }
 
   /* ------- center ------- */
   /* The center keeps a readable minimum (smart-approval M4); the right pane gives way first. */
@@ -1569,40 +1541,6 @@
   .model-filter input { min-width: 0; flex: 1; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-primary); }
   .model-filter-provider { margin-left: auto; color: var(--text-3); font-size: var(--fs-micro); }
 
-  /* comparison floating panel */
-  .float-cmp { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 40; background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-lg); box-shadow: var(--shadow-popup); padding: var(--space-control) var(--space-block); min-width: 380px; }
-  .float-cmp .t { font-size: var(--fs-title); font-weight: 600; display: flex; align-items: center; gap: var(--space-tight); }
-  .float-cmp .t .close { margin-left: auto; border: none; background: none; cursor: pointer; color: var(--text-2); }
-  .float-cmp .arms { display: flex; gap: var(--space-control); margin-top: var(--space-control); }
-  .float-cmp .arm { flex: 1; border: none; background: var(--card); border-radius: var(--r-md); padding: var(--space-tight) var(--space-control); font-size: var(--fs-primary); }
-  .float-cmp .arm .s { color: var(--text-3); font-size: var(--fs-secondary); }
-  .float-cmp .go { margin-top: var(--space-control); width: 100%; background: var(--ink); color: var(--on-ink); border: none; border-radius: var(--r-md); padding: var(--space-tight) 0; font-size: var(--fs-primary); cursor: pointer; }
-  .float-cmp .go:disabled { opacity: 0.5; cursor: default; }
-  .cmp-setup { width: min(460px, 92vw); max-height: 80vh; overflow-y: auto; }
-  .cmp-prompt { width: 100%; min-height: 48px; margin-top: var(--space-control); border: 1px solid var(--hairline); border-radius: var(--r-md); padding: var(--space-tight) var(--space-control); font: inherit; font-size: var(--fs-primary); resize: vertical; outline: none; }
-  .cmp-arms { display: flex; flex-direction: column; gap: var(--space-tight); margin-top: var(--space-control); }
-  .cmp-arm { display: flex; align-items: center; gap: var(--space-tight); }
-  .cmp-arm .msel-trigger { flex: 1; min-width: 0; }
-  .cmp-label { width: 52px; border: 1px solid var(--hairline); border-radius: var(--r-sm); padding: var(--space-tight) var(--space-tight); font: inherit; font-size: var(--fs-secondary); outline: none; }
-  .cmp-rm { border: none; background: none; color: var(--danger); cursor: pointer; padding: var(--space-hair); }
-  .cmp-error { margin-top: var(--space-tight); font-size: var(--fs-secondary); color: var(--danger); }
-  .cmp-actions { display: flex; align-items: center; gap: var(--space-tight); margin-top: var(--space-control); }
-  .cmp-add { border: 1px solid var(--hairline); background: var(--surface); border-radius: var(--r-md); padding: var(--space-tight) var(--space-control); font-size: var(--fs-primary); cursor: pointer; color: var(--ink-soft); }
-  .cmp-add:disabled { opacity: 0.5; cursor: default; }
-  .cmp-actions .go { margin-top: 0; flex: 1; }
-
-  /* side-by-side arm reading */
-  .arm-split { flex: 1; display: flex; min-height: 0; }
-  .arm-pane { flex: 1; display: flex; flex-direction: column; min-width: 0; border-right: 1px solid var(--hairline); background: var(--canvas); }
-  .arm-pane:last-child { border-right: none; }
-  .arm-pane .ah { padding: var(--space-control) var(--space-block); border-bottom: 1px solid var(--hairline); background: var(--surface); font-weight: 500; font-size: var(--fs-primary); display: flex; align-items: center; gap: var(--space-tight); }
-  .arm-pane .ah .close { margin-left: auto; border: none; background: none; cursor: pointer; color: var(--text-2); }
-  .arm-pane .ab { flex: 1; overflow-y: auto; padding: var(--space-block) var(--space-column); color: var(--ink-soft); font-size: var(--fs-primary); }
-  .arm-pane .af { padding: var(--space-control) var(--space-block); border-top: 1px solid var(--hairline); background: var(--surface); }
-  .arm-pane .af button { width: 100%; border: 1px solid var(--ink); background: var(--surface); color: var(--ink); border-radius: var(--r-md); padding: var(--space-tight) 0; font-size: var(--fs-primary); font-weight: 500; cursor: pointer; }
-  .arm-pane .af button:hover { background: var(--ink); color: var(--on-ink); }
-  .arm-pane .af button:disabled { opacity: 0.5; cursor: default; }
-
   /* ------- right rail + panel ------- */
   /* Shell supplies feasible dimensions; automatic min-content must not override them. */
   .right { flex: 0 0 calc(var(--right-width) + var(--right-rail-width)); transition: flex-basis 0.18s ease; min-width: 0; display: flex; background: var(--panel); border-left: 1px solid var(--hairline); }
@@ -2017,21 +1955,7 @@
   .right-composer-wrap .composer { border-radius: var(--radius-composer-card) var(--radius-composer-card) 0 0; }
 
 
-  /* ------- full pages (review / settings) ------- */
-  .page { flex: 1; overflow-y: auto; background: var(--canvas); }
-  .page-inner { max-width: 880px; margin: 0 auto; padding: var(--space-page) var(--space-column) calc(var(--space-page) * 2); }
-  .page h2 { font-family: var(--brand); font-weight: 600; font-size: var(--fs-page); margin: 0 0 var(--space-hair); }
-  .page .sub { color: var(--text-2); font-size: var(--fs-primary); margin: 0 0 var(--space-column); }
-  .filters { display: flex; gap: var(--space-control); margin-bottom: var(--space-block); flex-wrap: wrap; }
-  .filters select, .filters button { border: 1px solid var(--hairline); background: var(--surface); border-radius: var(--r-md); padding: var(--space-tight) var(--space-control); font: inherit; font-size: var(--fs-primary); color: var(--ink-soft); cursor: pointer; }
-  .filters .export { margin-left: auto; display: flex; align-items: center; gap: var(--space-tight); }
-  table.review { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-md); overflow: hidden; font-size: var(--fs-primary); }
-  table.review th { text-align: left; background: var(--card); padding: var(--space-control) var(--space-control); font-weight: 600; }
-  table.review td { padding: var(--space-control) var(--space-control); border-top: 1px solid var(--hairline); color: var(--text-2); }
-  table.review td:first-child { font-family: var(--mono); font-size: var(--fs-secondary); }
-  table.review tr { cursor: default; }
-  .chosen { color: var(--ink); font-weight: 600; }
-
+  /* ------- settings ------- */
   .settings { flex: 1; display: flex; min-height: 0; min-width: 0; background: var(--panel); }
   /* Settings nav rows live in the shared left rail (.set-rail in LeftNav);
      same row styling the old in-page set-nav used. */
@@ -2141,7 +2065,6 @@
   .zticks { display: flex; justify-content: space-between; padding: 0 var(--space-tight); margin-top: var(--space-hair); }
   .zticks span { width: 30px; text-align: center; font-size: var(--fs-micro); color: var(--text-3); }
   /* every surface clears the OS overlay-button band (zoom-aware reserve) */
-  .page { padding-top: var(--titlebar-h); }
   .proj { margin-top: var(--space-control); padding-top: var(--space-control); border-top: 1px solid var(--hairline); }
   .proj-head { display: flex; align-items: center; gap: var(--space-tight); font-size: var(--fs-primary); font-weight: 500; }
   .proj-head .sp { flex: 1; }
@@ -2197,7 +2120,6 @@
   @container (max-width: 780px) {
     .agent-preset { grid-template-columns: 1fr; gap: var(--space-control); }
   }
-  .participant-label { font-family: var(--mono); font-size: var(--fs-primary); color: var(--ink); background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r-sm); padding: var(--space-hair) var(--space-control); }
   .model-row { display: flex; align-items: center; gap: var(--space-control); padding: var(--space-control) 0; border-top: 1px solid var(--hairline); font-size: var(--fs-primary); }
   .model-row:first-of-type { border-top: none; }
   .model-row .name { font-weight: 500; }

@@ -167,17 +167,7 @@
   {
     "file": "alt-theory-app/web-server/session-service.ts",
     "code": "TS2322",
-    "message": "Type '\"study_tag_changed\"' is not assignable to type 'SessionEventType'."
-  },
-  {
-    "file": "alt-theory-app/web-server/session-service.ts",
-    "code": "TS2322",
     "message": "Type 'SessionModelOverride' is not assignable to type 'string | number | boolean'."
-  },
-  {
-    "file": "alt-theory-app/web-server/session-service.ts",
-    "code": "TS2322",
-    "message": "Type 'StudyTag' is not assignable to type 'string | number | boolean'."
   },
   {
     "file": "alt-theory-app/web-server/session-service.ts",

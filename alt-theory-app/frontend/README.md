@@ -22,6 +22,6 @@ npm run dev:frontend-v6        # http://localhost:5173
 
 ## SWE plan status
 
-See `development/architecture/researcher-console.md` for the current frontend architecture.
+See [Information architecture](../../development/architecture/information-architecture.md) for the application surfaces and navigation.
 
 Handoff Milestone 1 was proof-only, not product completion.

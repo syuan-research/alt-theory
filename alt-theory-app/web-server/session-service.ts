@@ -77,10 +77,6 @@ import { pickReclaims, type RuntimeView } from "./runtime-retention.js";
 import { resolveThinkingLevel, type ResolvedThinking } from "./thinking-level.js";
 import { t } from "./i18n.js";
 import {
-  appendAbComparisonRecord,
-  type AbComparisonRecord,
-} from "./ab-records.js";
-import {
   buildSessionMetrics,
   persistSessionMetrics,
   type SessionCounters,
@@ -110,13 +106,10 @@ import {
 import { extractToolDetail, extractToolPath, type ToolDetail } from "./tool-detail.js";
 import {
   readV4SessionHeader,
-  withholdsFromResearch,
   writeFoundationRecords,
   writeSessionHeader,
   type ForkPurpose,
   type SessionModelOverride,
-  type SessionVisibility,
-  type StudyTag,
 } from "./session-records.js";
 import {
   appendConfigEvent,
@@ -245,12 +238,6 @@ export interface SessionSelectors {
 }
 
 export interface SessionCreationMetadata {
-  visibility?: SessionVisibility;
-  consentSnapshot?: {
-    researcherReadable: boolean;
-    quoteAfterAnonymization: boolean;
-    privateOverride: boolean;
-  } | null;
   /**
    * Work/Native workspace (spec §5.1). primaryDir replaces the default session
    * workspace as Pi's cwd. Local app form only — the server layer gates this.
@@ -258,7 +245,6 @@ export interface SessionCreationMetadata {
   workspace?: {
     primaryDir?: string;
   } | null;
-  studyTag?: StudyTag | null;
   modelOverride?: SessionModelOverride | null;
   subagentExecution?: {
     agentType: string;
@@ -277,7 +263,7 @@ export interface SessionCreationMetadata {
   smartApproval?: SmartApprovalSetting;
 }
 
-export type { ForkPurpose, StudyTag, SessionModelOverride };
+export type { ForkPurpose, SessionModelOverride };
 
 /** One model an auxiliary task (smart approval, auto-title) can try. */
 interface AuxiliaryStep {
@@ -604,9 +590,6 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
   /** Conversations whose runtime was released while idle (WP 2.1). */
   private readonly reclaimed = new Map<string, ReclaimedRuntime>();
 
-  /** A conversation without a recorded marker is withheld from export. */
-  private readonly fallbackVisibility: SessionVisibility = "no-export";
-
   /** Trash sweep guard — never delete a conversation that is open. */
   isOpen(sessionId: string): boolean {
     const managed = this.sessions.get(sessionId);
@@ -803,15 +786,6 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       ["fullAccess", () => this.applyFullAccess(current, drained.fullAccess!)],
       ["model", () => this.applyModel(current, drained.model!)],
       ["kbDomain", () => this.applyKbDomain(current, drained.kbDomain!)],
-      [
-        "visibility",
-        () =>
-          this.applyVisibility(
-            current,
-            drained.visibility!.visibility,
-            drained.visibility!.consentSnapshot,
-          ),
-      ],
       ["runtime", () => this.applyRuntime(current, drained.runtime!)],
     ];
     for (const [key, apply] of steps) {
@@ -1236,7 +1210,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
 
     // No history yet: the runtime is assembled afresh, from what the header
     // says this conversation is (it used to fall back to defaults and lose
-    // mode, folder, visibility, parent and Full Access).
+    // mode, folder, parent and Full Access).
     const header = readV4SessionHeader(dirs.recordsDir);
     const replacement = await this.withHold(previous, () => this.hasSessionHistory(previous)
       ? this.createManagedFromExistingWithSelectors(
@@ -1245,12 +1219,9 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
           previous,
         )
       : this.createManagedFromDirs(dirs, selectors, {
-          visibility: header?.visibility,
-          consentSnapshot: header?.consentSnapshot,
           mode: previous.getAltMode(),
           workspace: header?.workspace ?? null,
           forkedFrom: header?.forkedFrom ?? null,
-          studyTag: header?.studyTag ?? null,
           modelOverride: header?.modelOverride ?? null,
           subagentExecution: header?.subagentExecution ?? null,
           fullAccess: header?.fullAccess,
@@ -2142,12 +2113,11 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
 
   async forkSession(
     sessionId: string,
-    purpose: ForkPurpose,
+    purpose: Exclude<ForkPurpose, "ab-arm" | "advisor">,
     forkPointEntryId?: string | null,
-    selectorOverrides?: Partial<SessionSelectors>,
     options?: { exactForkPoint?: boolean; allowEmpty?: boolean },
   ): Promise<SessionSnapshot> {
-    if (!["fork", "side", "ab-arm", "subagent"].includes(purpose)) {
+    if (!["fork", "side", "subagent"].includes(purpose)) {
       throw new Error(`Unsupported conversation purpose: ${purpose}`);
     }
     const previous = this.requireSession(sessionId);
@@ -2156,14 +2126,6 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     const smartApproval = purpose === "fork"
       ? previous.getSmartApproval()
       : inheritsSmartApproval(previous, mode);
-    // The sub-session substrate (M5): a fork inherits the parent by default, but
-    // an A/B arm (or any child that must differ) can override any assembly layer
-    // — role, KB domain, soul, instruction — while keeping the parent's
-    // conversation. The child still routes through createManaged, so it is
-    // mediated and non-headless like any session.
-    const childSelectors: SessionSelectors = selectorOverrides
-      ? { ...previous.selectors, ...selectorOverrides }
-      : previous.selectors;
     let leafId = options?.exactForkPoint
       ? (forkPointEntryId ?? null)
       : (forkPointEntryId ?? previous.session.sessionManager.getLeafId());
@@ -2212,8 +2174,8 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       throw new Error("Fork point must be in the current Pi conversation");
     }
     const forkSessionId = allocateReadableSessionId(this.config.dataDir, {
-      rolePresetSlug: childSelectors.rolePresetSlug,
-      soulSlug: childSelectors.soulSlug,
+      rolePresetSlug: previous.selectors.rolePresetSlug,
+      soulSlug: previous.selectors.soulSlug,
     });
     const forkDirs = createSessionDirs(this.config.dataDir, forkSessionId);
     // Build the child's session file by COPYING the parent's persisted path —
@@ -2221,7 +2183,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     // re-points the live parent's SessionManager at the new file, forcing a
     // dispose+restore of the parent that survives only one fork cycle. Copying
     // getBranch(leafId) keeps the parent untouched, so forking is N-repeatable
-    // and non-kicking (A/B arms and /btw fork the same live parent).
+    // and non-kicking (BTW can fork a live parent).
     const parentManager = previous.session.sessionManager;
     const parentHeader = parentManager.getHeader();
     if (!parentHeader) {
@@ -2281,7 +2243,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         sessionFile: copiedForkFile,
         sessionDirs: forkDirs,
         forkPurpose: purpose,
-        selectors: childSelectors,
+        selectors: previous.selectors,
         originalManifest: previous.manifest,
         branchId: "main",
         openedFrom: previous.openedFrom,
@@ -2305,19 +2267,15 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         result.manifest,
       );
       const sourceHeader = readV4SessionHeader(previous.manifest.recordsDir);
-      const visibility = sourceHeader?.visibility ?? this.fallbackVisibility;
       writeFoundationRecords({
         sessionRoot: forkDirs.sessionRoot,
         recordsDir: forkDirs.recordsDir,
         manifest: result.manifest,
-        visibility,
-        consentSnapshot: sourceHeader?.consentSnapshot ?? null,
         mode,
         workspace: sourceHeader?.workspace
           ? result.manifest.workspace
           : null,
         forkedFrom: { sessionId, purpose },
-        studyTag: sourceHeader?.studyTag ?? null,
         modelOverride: sourceHeader?.modelOverride ?? null,
         fullAccess,
         smartApproval,
@@ -2387,106 +2345,8 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       sessionId,
       "fork",
       entry.parentId ?? null,
-      undefined,
       { exactForkPoint: true, allowEmpty: true },
     );
-  }
-
-  /**
-   * M6 Understand response comparison (spec §14.6), thin over the M5 substrate:
-   * fork one Understand-pinned arm per config off the same live parent, run the
-   * same prompt in every arm, and record the outputs as an ab-comparison on
-   * the parent. The participant's choice/scores arrive later via the existing
-   * POST endpoint; continue-from-choice is a separate, undecided step.
-   */
-  async generateAbComparison(
-    sessionId: string,
-    prompt: string,
-    arms: Array<{
-      label?: string | null;
-      selectorOverrides?: Partial<SessionSelectors>;
-    }>,
-  ): Promise<AbComparisonRecord> {
-    if (!prompt.trim()) {
-      throw new Error("A/B comparison requires a prompt");
-    }
-    if (arms.length < 2 || arms.length > 8) {
-      throw new Error("A/B comparison takes 2-8 arms");
-    }
-    // Validate every arm before creating any (HTTP callers pass overrides
-    // verbatim); a bad arm must not leave earlier arms behind as orphans.
-    for (const arm of arms) {
-      const overrides = arm.selectorOverrides;
-      if (!overrides) continue;
-      for (const key of Object.keys(overrides)) {
-        if (
-          !["rolePresetSlug", "kbDomain", "soulSlug", "customInstructionRef",].includes(key)
-        ) {
-          throw new Error(`Unknown selector override: ${key}`);
-        }
-      }
-      if (overrides.rolePresetSlug !== undefined) {
-        this.resolveOptionalRolePresetPath(overrides.rolePresetSlug);
-      }
-      if (overrides.soulSlug !== undefined) {
-        this.resolveOptionalSoulPath(overrides.soulSlug);
-      }
-      if (
-        overrides.kbDomain !== undefined &&
-        overrides.kbDomain !== KB_DISABLED_DOMAIN &&
-        !isKnownKbDomain(this.config.kbDir, overrides.kbDomain)
-      ) {
-        throw new Error(`Unknown KB domain: ${overrides.kbDomain}`);
-      }
-    }
-    const parent = this.requireSession(sessionId);
-    this.assertIdle(parent);
-    const promptEntryId = parent.session.sessionManager.getLeafId();
-    // Forks are sequential (each reads the live parent); the arm runs are
-    // independent sessions and execute in parallel.
-    const armSnapshots: SessionSnapshot[] = [];
-    for (const arm of arms) {
-      const forked = await this.forkSession(
-        sessionId,
-        "ab-arm",
-        undefined,
-        arm.selectorOverrides,
-      );
-      await this.switchMode(forked.sessionId, "read-only");
-      armSnapshots.push(forked);
-    }
-    await Promise.all(
-      armSnapshots.map(
-        (snap) => this.runPrompt(snap.sessionId, prompt).completion,
-      ),
-    );
-    const candidates = armSnapshots.map((snap, index) => {
-      const manifest = this.getManifest(snap.sessionId);
-      const transcript =
-        readSessionDetail(this.config.dataDir, snap.sessionId)?.transcript ??
-        [];
-      const lastAssistant = [...transcript]
-        .reverse()
-        .find((message) => message.role === "assistant");
-      return {
-        candidateId: snap.sessionId,
-        label: arms[index].label ?? null,
-        provider: manifest.provider,
-        model: manifest.model,
-        role: manifest.rolePreset.slug,
-        instructionRef: manifest.customInstruction.ref,
-        kbDomain: manifest.kb.domain,
-        outputText: lastAssistant?.text?.slice(0, 20000) ?? null,
-        artifact: { sessionId: snap.sessionId },
-      };
-    });
-    return appendAbComparisonRecord(parent.manifest.recordsDir, {
-      sessionId,
-      trigger: "backend_request",
-      prompt,
-      promptEntryId,
-      candidates,
-    });
   }
 
   private runPromptWithLineage(
@@ -3306,78 +3166,6 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
   }
 
   /**
-   * Visibility switch (busy-refusal cure, 2026-09-13): same in-place header
-   * write as before, only the idle gate moved — idle applies now, running
-   * defers to settle with the consent snapshot captured at choice time.
-   */
-  async setVisibility(
-    sessionId: string,
-    visibility: SessionVisibility,
-    consentSnapshot?: SessionCreationMetadata["consentSnapshot"],
-  ): Promise<SessionSnapshot> {
-    const managed = this.requireSession(sessionId);
-    const header = readV4SessionHeader(managed.manifest.recordsDir);
-    if (!header) throw new Error("v0.4 session header is required");
-    await managed.runState.applyOrDefer(
-      { visibility: { visibility, consentSnapshot } },
-      () => this.applyVisibility(managed, visibility, consentSnapshot),
-    );
-    return this.publish(managed);
-  }
-
-  private applyVisibility(
-    managed: ManagedSession,
-    visibility: SessionVisibility,
-    consentSnapshot?: SessionCreationMetadata["consentSnapshot"],
-  ): void {
-    const sessionId = managed.manifest.sessionId;
-    const header = readV4SessionHeader(managed.manifest.recordsDir);
-    if (!header) throw new Error("v0.4 session header is required");
-    if (header.visibility === visibility) {
-      return;
-    }
-    const next = {
-      ...header,
-      visibility,
-      consentSnapshot:
-        withholdsFromResearch(visibility)
-          ? {
-              researcherReadable: false,
-              quoteAfterAnonymization: false,
-              privateOverride: true,
-            }
-          : consentSnapshot
-            ? { ...consentSnapshot, privateOverride: false }
-            : header.consentSnapshot
-              ? { ...header.consentSnapshot, privateOverride: false }
-              : undefined,
-    };
-    writeSessionHeader(managed.manifest.recordsDir, next);
-    appendSessionEvent(managed.manifest.recordsDir, {
-      sessionId,
-      type: "visibility_changed",
-      details: { visibility },
-    });
-  }
-
-  setStudyTag(sessionId: string, studyTag: StudyTag | null): SessionSnapshot {
-    const managed = this.requireSession(sessionId);
-    const header = readV4SessionHeader(managed.manifest.recordsDir);
-    if (!header) throw new Error("v0.4 session header is required");
-    const { studyTag: _dropped, ...rest } = header;
-    writeSessionHeader(
-      managed.manifest.recordsDir,
-      studyTag ? { ...rest, studyTag } : rest,
-    );
-    appendSessionEvent(managed.manifest.recordsDir, {
-      sessionId,
-      type: "study_tag_changed",
-      details: { studyTag },
-    });
-    return this.publish(managed);
-  }
-
-  /**
    * Per-session model choice (M7 §5b). Persists to the v0.4 header and, when
    * the model is resolvable in the live registry, switches the running
    * session immediately (same mechanism as the fallback chain); otherwise it
@@ -3452,7 +3240,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
 
   /**
    * Ordinary and spawned conversations can delegate; spawned conversations
-   * also get message_parent. A/B arms remain comparison instruments. The
+   * also get message_parent. The
    * subagent prompt section is formatted from the caller's config snapshot
    * (read once per assembly) so it cannot diverge from spawn validation.
    */
@@ -3557,9 +3345,6 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         ],
       };
     }
-    if (purpose === "ab-arm") {
-      return { extraTools: [], extraPromptSections: [] };
-    }
     return {
       extraTools: [...createAgentTeamTools(this, sessionId, "lead", roleIds), ...historyTools, documentTool],
       extraPromptSections: [
@@ -3618,26 +3403,13 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         smartApproval: metadata.smartApproval,
       }),
     });
-    const visibility = metadata.visibility ?? this.fallbackVisibility;
-    const consentSnapshot =
-      withholdsFromResearch(visibility)
-        ? {
-            researcherReadable: metadata.consentSnapshot?.researcherReadable ?? false,
-            quoteAfterAnonymization:
-              metadata.consentSnapshot?.quoteAfterAnonymization ?? false,
-            privateOverride: true,
-          }
-        : ( metadata.consentSnapshot ?? null);
     writeFoundationRecords({
       sessionRoot: sessionDirs.sessionRoot,
       recordsDir: sessionDirs.recordsDir,
       manifest: result.manifest,
-      visibility,
-      consentSnapshot,
       mode: result.getAltMode(),
       workspace: metadata.workspace ? result.manifest.workspace : null,
       forkedFrom: metadata.forkedFrom ?? null,
-      studyTag: metadata.studyTag ?? null,
       modelOverride: metadata.modelOverride ?? null,
       fullAccess: metadata.fullAccess,
       smartApproval: metadata.smartApproval,
@@ -3660,7 +3432,6 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         kbDomain: selectors.kbDomain,
         rolePresetSlug: selectors.rolePresetSlug,
         soulSlug: selectors.soulSlug,
-        visibility,
         model: managed.manifest.model,
         provider: managed.manifest.provider,
         fullAccess: metadata.fullAccess === true,
@@ -3935,10 +3706,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     const header = readV4SessionHeader(source.manifest.recordsDir);
     const mode = source.getAltMode();
     const advisor = await this.createSession({ ...source.selectors, rolePresetSlug: ADVISOR_ROLE }, {
-      visibility: header?.visibility ?? this.fallbackVisibility,
-      consentSnapshot: header?.consentSnapshot ?? null,
       workspace: header?.workspace ?? null,
-      studyTag: header?.studyTag ?? null,
       modelOverride: header?.modelOverride ?? null,
       forkedFrom: { sessionId: sourceId, purpose: "advisor" },
       mode,
@@ -4033,10 +3801,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     let child: SessionSnapshot;
     try {
       child = await this.createSession(selectors, {
-        visibility: header?.visibility ?? this.fallbackVisibility,
-        consentSnapshot: header?.consentSnapshot ?? null,
         workspace: header?.workspace ?? null,
-        studyTag: header?.studyTag ?? null,
         modelOverride: modelOverride ?? null,
         subagentExecution: { agentType, modelChain },
         forkedFrom: { sessionId: parentSessionId, purpose: "subagent" },
@@ -5971,7 +5736,6 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     const header = readV4SessionHeader(managed.manifest.recordsDir);
     return {
       sessionId: managed.manifest.sessionId,
-      visibility: header?.visibility ?? this.fallbackVisibility,
       status: managed.runState.state(),
       pending: managed.runState.pendingChanges(),
       thinking: managed.thinking,
@@ -5990,7 +5754,6 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
             modelId: managed.session.model.id,
           }
         : undefined,
-      studyTag: header?.studyTag ?? null,
       workspace: managed.getWorkspace(),
       workspacePrimaryDir: header?.workspace?.primaryDir ?? null,
       openedFrom: managed.openedFrom,

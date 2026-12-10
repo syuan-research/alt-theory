@@ -34,7 +34,6 @@ import {
 } from "../core/data-dir.js";
 import {
   writeFoundationRecords,
-  type SessionVisibility,
 } from "./session-records.js";
 import {
   discoverOpenCodeSessions,
@@ -148,12 +147,6 @@ interface ImportRegistrationCore {
   workspacePrimaryDir?: string;
   rolePresetSlug?: string | null;
   soulSlug?: string | null;
-  visibility?: SessionVisibility;
-  consentSnapshot?: {
-    researcherReadable: boolean;
-    quoteAfterAnonymization: boolean;
-    privateOverride: boolean;
-  } | null;
 }
 
 export type ImportRegistrationArgs = ImportRegistrationCore & {
@@ -594,8 +587,6 @@ function registerPreparedImport(
       sessionRoot: dirs.sessionRoot,
       recordsDir: dirs.recordsDir,
       manifest,
-      visibility: args.visibility,
-      consentSnapshot: args.consentSnapshot,
       lastActivityAt: args.source.updatedAt,
       mode: args.mode,
       workspace: manifest.workspace,

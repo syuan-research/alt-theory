@@ -4,8 +4,6 @@ import { useShell } from "@/context/ShellContext";
 import { t } from "@/i18n";
 import { Composer } from "@/components/conversation/Composer";
 import { MessageList } from "@/components/conversation/MessageList";
-import { ArmSplit } from "@/components/shell/ArmSplit";
-import { Comparison } from "@/components/shell/Comparison";
 import { ApprovalNotice } from "@/components/shell/ApprovalNotice";
 import { OpenFileReader } from "@/components/inspector/OpenFilesPanel";
 import { useMainView } from "@/context/MainView";
@@ -36,11 +34,8 @@ export function ConversationPanel() {
     <main className="center">
       <div className="workcard">
         <ApprovalNotice />
-        {shell.compareOpen ? <Comparison /> : null}
         {main.centerFile ? (
           <CenterFile key={main.centerFile.key} file={main.centerFile} />
-        ) : shell.armsComparisonId ? (
-          <ArmSplit />
         ) : conv.sessionId ? (
           <div className="live-state with-conversation-head">
             <div className="center-head center-conversation-head">

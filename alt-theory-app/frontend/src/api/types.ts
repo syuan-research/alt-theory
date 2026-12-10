@@ -1,21 +1,5 @@
 import type { AgentReference } from "../../../shared/agent-tool-inspection";
 
-export type ViewMode = "user" | "researcher";
-
-/**
- * What may happen to a conversation beyond this machine (backend:
- * `session-records.ts`): a marker for a future export filter that never
- * hides, uploads, or deletes anything.
- */
-export type SessionVisibility = "exportable" | "no-export";
-
-/** True for the value that withholds a conversation from a research export. */
-export function isWithheld(visibility: SessionVisibility | undefined): boolean {
-  return visibility === "no-export";
-}
-
-export type TranscriptView = "user" | "developer";
-
 export interface AppInfoResponse {
   app: {
     runtimeMode: RuntimeMode;
@@ -62,7 +46,6 @@ export interface DiscoveryLists {
  */
 export interface SessionDraftSnapshot {
   status: "draft";
-  visibility: SessionVisibility;
   currentDomain: string;
   rolePresetSlug: string | null;
   soulSlug: string | null;
@@ -86,10 +69,8 @@ export interface NewConversationSettings {
   rolePresetSlug?: string | null;
   soulSlug?: string | null;
   customInstructionRef?: string | null;
-  visibility?: SessionVisibility;
   mode?: AltMode;
   modelOverride?: SessionModelOverride | null;
-  studyTag?: StudyTag | null;
   workspacePrimaryDir?: string | null;
   fullAccess?: boolean;
   smartApproval?: SmartApprovalValue;
@@ -103,12 +84,6 @@ export type ThinkingLevel =
   | "high"
   | "xhigh"
   | "max";
-
-/** Study designation, session level (M7 §3); absent = daily use. */
-export interface StudyTag {
-  studyId: string;
-  batch?: string;
-}
 
 /** Per-session model choice; absent = deployment-global model config. */
 export interface SessionModelOverride {
@@ -177,7 +152,6 @@ export interface PendingChanges {
   soulSlug?: string | null;
   customInstructionRef?: string | null;
   kbDomain?: string;
-  visibility?: { visibility: SessionVisibility };
 }
 
 /** The thinking resolver's answer: the level in use and where it came from. */
@@ -198,7 +172,6 @@ export interface SessionSnapshot {
   thinking?: ResolvedThinking;
   /** Pi's prompt queue for this session (steer = next API call). */
   queue?: { steering: string[]; followUp: string[] };
-  visibility?: SessionVisibility;
   currentDomain: string;
   rolePresetSlug: string | null;
   soulSlug: string | null;
@@ -210,7 +183,6 @@ export interface SessionSnapshot {
   smartApproval?: SmartApprovalValue;
   modelOverride?: SessionModelOverride | null;
   currentModel?: { provider: string; modelId: string };
-  studyTag?: StudyTag | null;
   workspace?: { primaryDir: string } | null;
   /** The conversation's recorded main folder (header); null = independent. */
   workspacePrimaryDir?: string | null;
@@ -335,7 +307,6 @@ export interface SessionSummary {
   sessionId: string;
   alias?: string;
   snippet?: string;
-  visibility: SessionVisibility;
   createdAt: string | null;
   updatedAt: string | null;
   deletedAt: string | null;
@@ -360,12 +331,10 @@ export interface SessionSummary {
   /** Fork lineage (M5 substrate); null = a root conversation. */
   forkedFrom: {
     sessionId: string;
-    purpose: "fork" | "side" | "ab-arm" | "subagent" | "advisor";
+    purpose: "fork" | "side" | "subagent" | "advisor";
     /** Added to the conversation list by the user, purpose kept (alpha.6). */
     listed?: boolean;
   } | null;
-  /** Study designation (M7 §3); null = daily use. */
-  studyTag: StudyTag | null;
   /** Working folder (M4); null = default managed workspace. */
   workspacePrimaryDir: string | null;
   /** Subagent role preset recorded at spawn; absent for everything else. */
@@ -398,29 +367,6 @@ export interface RunRecord {
   revisionId: string;
 }
 
-export interface AbComparisonCandidate {
-  candidateId: string;
-  label?: string | null;
-  provider?: string | null;
-  model?: string | null;
-  role?: string | null;
-  instructionRef?: string | null;
-  kbDomain?: string | null;
-  outputText?: string | null;
-}
-
-export interface AbComparisonRecord {
-  comparisonId: string;
-  createdAt: string;
-  sessionId: string;
-  trigger: string;
-  prompt?: string | null;
-  selectedCandidateId?: string | null;
-  decidedAt?: string | null;
-  candidates: AbComparisonCandidate[];
-  notes?: string | null;
-}
-
 export interface SessionDetailResponse {
   session: SessionSummary;
   sessionRoot?: string;
@@ -429,7 +375,6 @@ export interface SessionDetailResponse {
   warnings: string[];
   effectiveConfig?: EffectiveSessionConfig | null;
   runs?: RunRecord[];
-  abComparisons?: AbComparisonRecord[];
 }
 
 /** Mirror of session-store.ts FileChange / ChangeGroup (card 7). */
@@ -607,12 +552,6 @@ export interface WorkspaceUsage {
   sessionQuotaBytes: number;
 }
 
-export interface SessionFilesResponse {
-  files: SessionTextFile[];
-  entries?: WorkspaceFileEntry[];
-  usage?: WorkspaceUsage;
-}
-
 export interface WorkspaceFilesResponse {
   directories?: string[];
   files: WorkspaceFileEntry[];
@@ -730,7 +669,6 @@ export type ClientMessageBody =
       type: "switch_instruction";
       payload: { customInstructionRef: string | null };
     }
-  | { type: "switch_visibility"; payload: { visibility: SessionVisibility } }
   | {
       type: "invoke_skill";
       payload: { skillName: string; userText?: string };
@@ -744,7 +682,7 @@ export type ClientMessageBody =
   | {
       type: "fork_session";
       payload: {
-        purpose: "fork" | "side" | "ab-arm" | "subagent";
+        purpose: "fork" | "side" | "subagent";
         forkPointEntryId?: string;
         sourceSessionId?: string;
       };
@@ -760,7 +698,6 @@ export type ClientMessageBody =
   | { type: "switch_mode"; payload: { mode: AltMode } }
   | { type: "set_full_access"; payload: { enabled: boolean } }
   | { type: "set_smart_approval"; payload: { enabled: SmartApprovalValue } }
-  | { type: "set_study_tag"; payload: { studyTag: StudyTag | null } }
   | {
       type: "set_session_model";
       payload: { override: SessionModelOverride | null };
@@ -917,7 +854,6 @@ export interface SessionSelectors {
   rolePresetSlug: string | null;
   soulSlug: string | null;
   customInstructionRef: string | null;
-  visibility: SessionVisibility;
   branchId: string;
 }
 

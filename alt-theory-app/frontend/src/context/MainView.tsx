@@ -59,7 +59,7 @@ export interface MainViewValue {
   closeWorkspace: (id: number) => void;
   startNewSession: (projectDir?: string | null) => void;
   compactCurrentSession: () => void;
-  forkCurrentSession: (purpose: "fork" | "side" | "ab-arm", seedPrompt?: string) => void;
+  forkCurrentSession: (purpose: "fork" | "side", seedPrompt?: string) => void;
   askAboutAlt: () => void;
   duplicateSession: (sessionId: string) => void;
   /** Draft for a just-created child; helper sends immediately, compare waits. */
@@ -129,14 +129,9 @@ export function MainViewProvider({ children }: { children: ReactNode }) {
         raiseAlerts(app.applyActivity(message));
         break;
       case "session_updated": {
-        // The list shows tag and role (its run state is pushed): refresh
-        // when they moved.
+        // Run state is pushed separately. Refresh when the list row changes role.
         const row = app.sessionIndex.byId.get(message.payload.sessionId);
-        if (
-          row &&
-          (row.rolePresetSlug !== message.payload.rolePresetSlug ||
-            JSON.stringify(row.studyTag ?? null) !== JSON.stringify(message.payload.studyTag ?? null))
-        ) {
+        if (row && row.rolePresetSlug !== message.payload.rolePresetSlug) {
           void app.refreshSessions();
         }
         break;
@@ -341,7 +336,7 @@ export function MainViewProvider({ children }: { children: ReactNode }) {
   }, [conv, sessionId]);
 
   const forkCurrentSession = useCallback(
-    (purpose: "fork" | "side" | "ab-arm", seedPrompt?: string) => {
+    (purpose: "fork" | "side", seedPrompt?: string) => {
       if (!sessionId) return;
       // The child asks the question the user already typed, instead of
       // opening with "what can I help with?".

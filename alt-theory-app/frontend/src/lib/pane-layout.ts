@@ -24,7 +24,7 @@ export const CONTEXT_DIM_DELAY_MS = 30_000;
 const NARROW_HYSTERESIS = 24;
 const SHARE_MIN = 0.1;
 const SHARE_MAX = 0.9;
-export type LayoutSurface = "app" | "settings" | "review" | "files";
+export type LayoutSurface = "app" | "settings" | "files";
 
 export interface PaneLayoutState {
   width: number;
@@ -95,10 +95,6 @@ export function reduceLayout(state: PaneLayoutState, action: LayoutAction): Pane
 
 export function paneGeometry(state: PaneLayoutState) {
   const width = state.width;
-  if (state.surface === "review") {
-    return { left: 0, center: width, right: 0, rail: 0, leftMini: true, leftFloat: false, rightFull: false,
-      work: width, leftMax: 0, rightMin: 0, rightMax: 0 };
-  }
   const rail = state.surface === "app" ? RIGHT_PANE.collapsed : 0;
   const leftMini = leftDocksMini(state) || state.leftCollapsed;
   const left = leftMini ? LEFT_PANE.collapsed

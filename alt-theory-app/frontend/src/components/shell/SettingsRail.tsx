@@ -22,7 +22,7 @@ const SETTINGS_NAV_ITEMS = [
  * across collapsed and expanded states so SlideMark and the nav rail never
  * remount on toggle; CSS hides the labels when collapsed.
  */
-export function SettingsRail({ hidden, runningCount }: { hidden?: boolean; runningCount: number }) {
+export function SettingsRail({ runningCount }: { runningCount: number }) {
   const shell = useShell();
   const collapsed = shell.leftCollapsed;
   const setRailRef = useRef<HTMLElement>(null);
@@ -31,7 +31,6 @@ export function SettingsRail({ hidden, runningCount }: { hidden?: boolean; runni
   return (
     <aside
       className="left"
-      hidden={hidden}
       {...foldOnDoubleClick}
       onClick={collapsed ? (event) => {
         if (!(event.target as HTMLElement).closest("button")) shell.setLeftCollapsed(false);

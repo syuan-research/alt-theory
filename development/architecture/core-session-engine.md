@@ -43,7 +43,7 @@ may be uneven.
 | Agent behavior and prompt composition | [`agent-behavior-and-assets.md`](agent-behavior-and-assets.md) | Coherent mechanism; prompt assembly and runtime asset loading remain coupled. |
 | Provider/model configuration and selection | [`provider-model-configuration-and-selection.md`](provider-model-configuration-and-selection.md) | Coherent mechanism; persistence, UI, runtime resolution, and Pi are distributed. |
 | Workspace, files, and action safety | [`workspace-files-and-action-safety.md`](workspace-files-and-action-safety.md) | Coherent policy mechanism; roots, lifecycle, routes, and Pi interception are distributed. |
-| Access policy, study designation, export marker, and deletion | [`research-identity-visibility-privacy-and-retention.md`](research-identity-visibility-privacy-and-retention.md) | One seam (`web-server/access-policy.ts`, local policy only); designation and marker are stable; researcher workflow remains provisional. |
+| Access policy and conversation retention | [`research-identity-visibility-privacy-and-retention.md`](research-identity-visibility-privacy-and-retention.md) | Local access policy in `web-server/access-policy.ts` and the conversation Trash lifecycle. |
 | External-session import | [`session-import-adapters.md`](session-import-adapters.md) | Relatively clear adapter boundary in front of the ordinary session path. |
 
 The maturity descriptions are honest descriptions of the current code, not
@@ -141,8 +141,7 @@ The owning documents explain which record is authoritative for each mechanism:
   runtime resolution — [`provider-model-configuration-and-selection.md`](provider-model-configuration-and-selection.md);
 - workspace roots, file routes, approvals, guarded actions, and audit —
   [`workspace-files-and-action-safety.md`](workspace-files-and-action-safety.md);
-- access policy, study designation, the export marker, and what deletes a
-  conversation —
+- access policy and what deletes a conversation —
   [`research-identity-visibility-privacy-and-retention.md`](research-identity-visibility-privacy-and-retention.md);
 - source provenance and imported-session records —
   [`session-import-adapters.md`](session-import-adapters.md).
@@ -163,7 +162,7 @@ selection and policy details belong elsewhere:
   [`workspace-files-and-action-safety.md`](workspace-files-and-action-safety.md);
 - lineage, family membership, and related-child semantics are owned by
   [`branch-family-semantics.md`](branch-family-semantics.md);
-- access, study designation, the export marker, and deletion are owned by
+- access and conversation retention are owned by
   [`research-identity-visibility-privacy-and-retention.md`](research-identity-visibility-privacy-and-retention.md);
 - imported sessions enter the ordinary lifecycle after adapter preflight and
   projection, as described in [`session-import-adapters.md`](session-import-adapters.md).
@@ -206,9 +205,6 @@ These documents remain useful but are not additional high-level modules:
 - [`information-architecture.md`](information-architecture.md) — product-surface
   placement, user-visible state, and navigation rules. It points to owning
   module documents for detailed behavior.
-- [`researcher-console.md`](researcher-console.md) — current researcher-facing
-  surface facts. Its study/review product meaning is provisional; unfinished
-  user stories and pause reasons remain in private issues or SWE Plans.
 - [`i18n.md`](i18n.md) — the small cross-cutting language mechanism.
 - [`repo-structure-v0.3.md`](repo-structure-v0.3.md) — public repository and
   documentation boundaries; the filename is retained for link compatibility.
@@ -239,10 +235,6 @@ business logic is unsettled, keep useful current facts in the most natural
 existing Architecture document, while the pause, unfinished user stories, and
 future direction stay in a private issue or SWE Plan. Do not create a new public
 document type for this case.
-
-The current researcher console follows the latter rule: its implemented surface
-facts remain documented, while its unresolved study setup, comparison protocol,
-review meaning, and export direction are not Architecture facts.
 
 ## Verification and change guidance
 

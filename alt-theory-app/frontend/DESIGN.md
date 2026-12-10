@@ -178,7 +178,6 @@ Do:
 
 - Preserve the existing quiet, warm, low-noise research-tool character.
 - Make component hierarchy explicit through tokens and reusable primitives.
-- Keep participant, researcher, local, and online modes visually coherent.
 - Use sentence case for UI labels and actions.
 - Keep spacing stable and responsive.
 
