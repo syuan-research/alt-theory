@@ -169,8 +169,9 @@ export function Composer({ variant, placement = "center" }: {
   // screen the choice applies once the first message materializes the
   // session.
   const altControlsDisabled = app.runtimeMode === "native-pi";
+  const stopping = conv.runState.stopping || conv.runState.jumping !== null;
   const canSend =
-    interactive &&
+    interactive && !stopping &&
     (hasText || stagedWorkspacePaths.length > 0 || stagedSessions.length > 0);
   const presetKey = conv.draftKey;
   const presetState = appLive.presetStates[presetKey];
@@ -201,6 +202,7 @@ export function Composer({ variant, placement = "center" }: {
   // that turn from where it broke off (owner 2026-11-26), and so does Enter.
   const canContinue = interactive && !canSend && !helpQuestionArmed && Boolean(conv.recovery?.canContinue) && !conv.isRunning;
   const handleSubmit = () => {
+    if (stopping) return;
     if (canContinue) {
       conv.continueLatest();
       return;
@@ -566,7 +568,7 @@ export function Composer({ variant, placement = "center" }: {
                 e.preventDefault();
                 if (menu) setMenu(null);
                 else if (palette.open) palette.dismiss();
-                else if (conv.isRunning) conv.abort();
+                else if (conv.isRunning && !stopping) conv.abort();
                 return;
               }
               if (palette.onKeyDown(e)) return;
@@ -647,10 +649,12 @@ export function Composer({ variant, placement = "center" }: {
                 </button>
                 <button
                   className="send stop"
+                  disabled={stopping}
+                  aria-label={stopping ? t("Stopping…") : t("Stop")}
+                  data-tip={stopping ? t("Stopping…") : t("Stop")}
                   onClick={() => conv.abort()}
-                  data-tip={t("Stop")}
                 >
-                  <i className="ph ph-square" />
+                  <i className={stopping ? "ph ph-hourglass" : "ph ph-square"} />
                 </button>
               </>
             ) : (

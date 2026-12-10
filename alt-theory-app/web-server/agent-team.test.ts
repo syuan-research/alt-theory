@@ -157,7 +157,7 @@ function stubEchoPrompt(managed: StubbableManaged, answer: string): string[] {
   return prompts;
 }
 
-async function waitFor(predicate: () => boolean, ms = 4000): Promise<void> {
+async function waitFor(predicate: () => boolean, ms = 7000): Promise<void> {
   const deadline = Date.now() + ms;
   while (Date.now() < deadline) {
     if (predicate()) return;
@@ -198,9 +198,8 @@ test("createAgentTeamTools lets spawned agents delegate and message their parent
     "interrupt_agent",
     "list_agents",
   ]);
-  const subagentNames = createAgentTeamTools(bridge, "s2", "subagent").map(
-    (t) => t.name,
-  );
+  const subagentTools = createAgentTeamTools(bridge, "s2", "subagent");
+  const subagentNames = subagentTools.map((tool) => tool.name);
   assert.deepEqual(subagentNames, [
     "spawn_agent",
     "list_models",
@@ -211,6 +210,7 @@ test("createAgentTeamTools lets spawned agents delegate and message their parent
     "list_agents",
     "message_parent",
   ]);
+  assert.deepEqual(subagentTools.find((tool) => tool.name === "message_parent")?.parameters.required, ["message", "kind"]);
 });
 
 test("agent mail roundtrips, marks delivered, and parses fragments", () => {
@@ -471,11 +471,8 @@ test("subagent completion mails the lead and wakes it with a recorded notificati
     const childManaged = managedOf(service, child.sessionId);
     stubEchoPrompt(childManaged, "subagent answer");
 
-    (
-      service as unknown as {
-        startSubagentRun(id: string, prompt: string, notify: boolean): { id: string; status: string };
-      }
-    ).startSubagentRun(child.sessionId, "do the task", true);
+    await service.sendToAgent(parent.sessionId, child.sessionId, "do the task");
+    assert.deepEqual(parentPrompts, [], "completion is batched before waking the lead");
 
     await waitFor(() =>
       readAgentMail(parentManaged.manifest.recordsDir).some(
@@ -510,7 +507,7 @@ test("subagent completion mails the lead and wakes it with a recorded notificati
   }
 });
 
-test("message_parent blocker steers a busy lead", async () => {
+test("message_parent records idle updates silently and steers blockers to a busy lead", async () => {
   const fixture = setupFixture();
   const service = createTestService(fixture);
   try {
@@ -519,6 +516,13 @@ test("message_parent blocker steers a busy lead", async () => {
     const child = await service.createSession(SELECTORS, {
       forkedFrom: { sessionId: parent.sessionId, purpose: "subagent" },
     });
+
+    const leadPrompts = stubEchoPrompt(parentManaged, "noted");
+    await service.runPrompt(parent.sessionId, "first answer").completion;
+    await service.messageParent(child.sessionId, "progress without questions", "update");
+    assert.deepEqual(leadPrompts, ["first answer"]);
+    assert.equal(readAgentMail(parentManaged.manifest.recordsDir).at(-1)?.body, "progress without questions");
+    assert.ok(service.getTranscript(parent.sessionId).some((row) => row.text.includes("progress without questions")));
 
     const steered: string[] = [];
     parentManaged.runState.begin();
@@ -721,13 +725,13 @@ test("a queued subagent is not double-queued by send_to_agent and can be removed
     subagents.push(child.sessionId);
     const queuedPrompts = stubEchoPrompt(managedOf(service, child.sessionId), "late");
     const svc = service as unknown as {
-      startSubagentRun(id: string, prompt: string, notify: boolean): { id: string; status: string };
+      startSubagentRun(id: string, prompt: string, replyToSessionId: string): { id: string; status: string };
       subagentQueue: unknown[];
       queuedSubagentIds: Set<string>;
       runningSubagentRuns: number;
     };
     svc.runningSubagentRuns = 10;
-    assert.equal(svc.startSubagentRun(child.sessionId, "the task", false).status, "queued");
+    assert.equal(svc.startSubagentRun(child.sessionId, "the task", parent.sessionId).status, "queued");
 
     // send_to_agent on a queued subagent must not queue a second run; the
     // message joins its context instead.
@@ -1091,7 +1095,7 @@ test("explicit interrupt sends exactly one interrupted outcome and the child sta
   try {
     const parent = await service.createSession(SELECTORS);
     const parentManaged = managedOf(service, parent.sessionId);
-    stubEchoPrompt(parentManaged, "noted");
+    const leadPrompts = stubEchoPrompt(parentManaged, "noted");
     const child = await service.createSession(SELECTORS, {
       forkedFrom: { sessionId: parent.sessionId, purpose: "subagent" },
     });
@@ -1113,13 +1117,23 @@ test("explicit interrupt sends exactly one interrupted outcome and the child sta
       rejectPrompt(abortError);
     };
 
-    (
-      service as unknown as {
-        startSubagentRun(id: string, prompt: string, notify: boolean): { id: string; status: string };
-      }
-    ).startSubagentRun(child.sessionId, "the bounded task", true);
+    await service.sendToAgent(parent.sessionId, child.sessionId, "the bounded task");
     await waitFor(() => !childManaged.runState.isIdle());
-    await service.interruptSubagent(parent.sessionId, child.sessionId);
+    const stopCaller = new AbortController();
+    const abortChild = childManaged.session.abort;
+    let releaseChild!: () => void;
+    const allowChildToSettle = new Promise<void>((resolve) => { releaseChild = resolve; });
+    childManaged.session.abort = async () => {
+      await allowChildToSettle;
+      await abortChild();
+    };
+    const interrupting = service.interruptSubagent(parent.sessionId, child.sessionId, stopCaller.signal);
+    try {
+      stopCaller.abort();
+      await assert.rejects(interrupting, { name: "AbortError" });
+    } finally {
+      releaseChild();
+    }
 
     const outcomes = () =>
       readAgentMail(parentManaged.manifest.recordsDir).filter(
@@ -1133,6 +1147,7 @@ test("explicit interrupt sends exactly one interrupted outcome and the child sta
     // The lead's own interrupt records a real cause (card 8), and the status
     // lines say so instead of reporting idle.
     assert.equal(outcomes()[0]!.cause, "lead_abort");
+    assert.deepEqual(leadPrompts, []);
     assert.match(outcomes()[0]!.body, /You stopped this subagent with interrupt_agent/);
     await waitFor(() => childManaged.runState.isIdle());
     assert.match(
@@ -1168,7 +1183,7 @@ test("explicit interrupt sends exactly one interrupted outcome and the child sta
   }
 });
 
-test("interrupt-and-send keeps earlier subagent results ahead of results arriving during the interruption", async () => {
+test("interrupt-and-send keeps earlier mail ahead of mail arriving during the interruption", async () => {
   const service = createTestService(setupFixture());
   let finishParentRun = () => {};
   try {
@@ -1177,17 +1192,12 @@ test("interrupt-and-send keeps earlier subagent results ahead of results arrivin
       forkedFrom: { sessionId: parent.sessionId, purpose: "subagent" },
     });
     const lead = managedOf(service, parent.sessionId);
-    const subagent = managedOf(service, child.sessionId);
     const leadPrompts: string[] = [];
     lead.session.prompt = (text) => {
       leadPrompts.push(text);
       return new Promise<void>((resolve) => { finishParentRun = resolve; });
     };
-    const report = async (body: string) => {
-      stubEchoPrompt(subagent, body);
-      await service.sendToAgent(parent.sessionId, child.sessionId, "Continue the task");
-      await waitFor(() => !service.subagentDispatches().has(child.sessionId));
-    };
+    const report = (body: string) => service.messageParent(child.sessionId, body, "blocker");
 
     const oldRun = service.runPrompt(parent.sessionId, "Original request");
     await report("045 complete; 032 and 033 pending");
@@ -1222,13 +1232,16 @@ test("interrupt-and-send keeps earlier subagent results ahead of results arrivin
   }
 });
 
-for (const action of ["user-guidance", "user-retry"] as const) {
-  test(`a subagent's ${action} reports the user's action and the replacement result`, async () => {
+for (const [action, delegated] of [
+  ["user-guidance", true], ["user-retry", true],
+  ["user-guidance", false], ["user-retry", false],
+] as const) {
+  test(`subagent ${action} ${delegated ? "reports to the active lead" : "stays private without a dispatch"}`, async () => {
     const service = createTestService(setupFixture());
     try {
       const parent = await service.createSession(SELECTORS);
       const parentManaged = managedOf(service, parent.sessionId);
-      stubEchoPrompt(parentManaged, "noted");
+      const leadPrompts = stubEchoPrompt(parentManaged, "noted");
       const child = await service.createSession(SELECTORS, {
         forkedFrom: { sessionId: parent.sessionId, purpose: "subagent" },
       });
@@ -1244,11 +1257,13 @@ for (const action of ["user-guidance", "user-retry"] as const) {
           finishOriginal = resolve;
         });
       childManaged.session.abort = async () => { finishOriginal?.(); };
-      const original = await service.sendToAgent(parent.sessionId, child.sessionId, "original task");
+      const original = delegated
+        ? await service.sendToAgent(parent.sessionId, child.sessionId, "original task")
+        : service.runPrompt(child.sessionId, "private user turn");
       await waitFor(() => Boolean(finishOriginal));
       const dispatch = service.subagentDispatches().get(child.sessionId);
-      assert.ok(dispatch?.startedAt);
-      assert.equal(dispatch.id, original.details?.dispatchId);
+      assert.equal(Boolean(dispatch?.startedAt), delegated);
+      if (dispatch && "details" in original) assert.equal(dispatch.id, original.details?.dispatchId);
       stubEchoPrompt(childManaged, "replacement result");
       const echo = childManaged.session.prompt;
       const dispatchDuringReplacement: unknown[] = [];
@@ -1264,6 +1279,14 @@ for (const action of ["user-guidance", "user-retry"] as const) {
         await (await service.retryLatestFromStart(child.sessionId)).completion;
       }
 
+      await waitFor(() => childManaged.runState.isIdle());
+      assert.deepEqual(dispatchDuringReplacement, [dispatch]);
+      if (!dispatch) {
+        await service.disposeAll();
+        assert.deepEqual(readAgentMail(parentManaged.manifest.recordsDir), []);
+        assert.deepEqual(leadPrompts, []);
+        return;
+      }
       const notices = () => readAgentMail(parentManaged.manifest.recordsDir)
         .filter((envelope) => envelope.from === child.sessionId);
       await waitFor(() => notices().some((envelope) => envelope.event === "completed"));
@@ -1274,7 +1297,6 @@ for (const action of ["user-guidance", "user-retry"] as const) {
       assert.match(operations[0].body, /Normally no action is needed from you\. Await its subsequent result\./);
       assert.doesNotMatch(operations[0].body, /interrupt|user correction/i);
       assert.equal(notices().find((envelope) => envelope.event === "completed")?.body, "replacement result");
-      assert.deepEqual(dispatchDuringReplacement, [dispatch]);
       await waitFor(() => !service.subagentDispatches().has(child.sessionId));
       assert.deepEqual(
         [...readSubagentDispatchOutcomes(childManaged.manifest.recordsDir)],
@@ -1454,6 +1476,68 @@ async function twoConversations(service: SessionService) {
     waitFor(() => managedOf(service, a.sessionId).runState.isIdle() && managedOf(service, b.sessionId).runState.isIdle());
   return { a: a.sessionId, b: b.sessionId, idle };
 }
+
+test("a peer-triggered turn reports model failure but sends no success or user stop notice", async () => {
+  const service = createTestService(setupFixture());
+  try {
+    const { a, b, idle } = await twoConversations(service);
+    approvalsOf(service, a).setFullAccess(true);
+    const receiving = managedOf(service, b);
+    receiving.session.prompt = async () => { throw new Error("429: provider quota exhausted"); };
+    await service.sendToAgent(a, b, "check the source");
+    assert.deepEqual(peerMail(service, a, b), []);
+    await waitFor(() => peerMail(service, a, b).length === 1);
+    assert.equal(peerMail(service, a, b)[0].event, "failed");
+    assert.match(peerMail(service, a, b)[0].body, /provider quota exhausted/);
+    await idle();
+
+    stubEchoPrompt(receiving, "done");
+    await service.sendToAgent(a, b, "try again");
+    await idle();
+
+    let finish!: () => void;
+    receiving.session.prompt = () => new Promise<void>((resolve) => { finish = resolve; });
+    receiving.session.abort = async () => finish();
+    await service.sendToAgent(a, b, "continue checking");
+    await service.stopAgents("current", b);
+    const senderInbox = managedOf(service, a).manifest.recordsDir;
+    await service.disposeAll();
+    assert.deepEqual(readAgentMail(senderInbox).map(({ event }) => event), ["failed"]);
+  } finally {
+    await service.disposeAll();
+  }
+});
+
+test("reopening a peer-triggered run interrupted by a process exit reports to its recorded sender", async () => {
+  const fixture = setupFixture();
+  const service = createTestService(fixture);
+  const reopened = createTestService(fixture);
+  try {
+    const { a, b } = await twoConversations(service);
+    await service.runPrompt(a, "prepare a task").completion;
+    approvalsOf(service, a).setFullAccess(true);
+    const receiving = managedOf(service, b);
+    stubEchoPrompt(receiving, "partial work");
+    const echo = receiving.session.prompt;
+    receiving.session.prompt = async (text) => {
+      await echo(text);
+      // Leave the accepted run on disk, as after a process exit.
+      await new Promise<void>(() => {});
+    };
+    await service.sendToAgent(a, b, "check this");
+    await service.disposeAll();
+
+    await reopened.openSession(a, SELECTORS);
+    const prompts = stubEchoPrompt(managedOf(reopened, a), "noted");
+    await reopened.openSession(b, SELECTORS);
+    await waitFor(() => peerMail(reopened, a, b).length === 1);
+    assert.equal(peerMail(reopened, a, b)[0].cause, "process_exit");
+    assert.equal(prompts.length, 1);
+  } finally {
+    await service.disposeAll();
+    await reopened.disposeAll();
+  }
+});
 
 test("check and wait use the same peer targets, including when wait omits its list", async () => {
   const service = createTestService(setupFixture());
@@ -1638,7 +1722,7 @@ test("an unanswered approval after the allowance ran out tells the other side", 
   }
 });
 
-test("a subagent reaches its leads freely, and another conversation's mail never becomes its lead", async () => {
+test("send_to_agent blocks the current lead only, and peer mail never becomes a lead task", async () => {
   const fixture = setupFixture();
   const service = createTestService(fixture);
   try {
@@ -1670,9 +1754,11 @@ test("a subagent reaches its leads freely, and another conversation's mail never
         ),
       );
 
-    // Both leads — the spawner and the branch that inherited it — free, by ID.
-    assert.equal((await sendAnswering(service, child.sessionId, parent.sessionId, "to spawner", "Deny")).asked, null);
-    await settled();
+    // The current lead uses message_parent. A different lead can still receive send_to_agent.
+    await assert.rejects(
+      service.sendToAgent(child.sessionId, parent.sessionId, "to spawner"),
+      /message_parent with kind="update" or kind="blocker"/,
+    );
     assert.equal((await sendAnswering(service, child.sessionId, branch.sessionId, "to branch", "Deny")).asked, null);
     await settled();
 

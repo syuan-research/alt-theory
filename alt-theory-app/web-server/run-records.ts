@@ -1,5 +1,6 @@
 import { appendFileSync, existsSync, readFileSync } from "fs";
 import { join } from "path";
+import type { MailAssignment } from "./agent-mail-delivery.js";
 import { noteSessionCatalogChange } from "../core/data-dir.js";
 
 export type RunStatus =
@@ -33,6 +34,8 @@ export interface RunRecord {
   runId: string;
   status: RunStatus;
   interruptionCause?: InterruptionCause | null;
+  /** The sender to notify if an accepted mail-triggered run is interrupted on reopen. */
+  mailAssignment?: MailAssignment;
   piSessionFile: string | null;
   userEntryId: string | null;
   assistantEntryIds: string[];

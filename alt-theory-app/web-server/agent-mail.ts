@@ -27,6 +27,8 @@ export interface AgentMailEnvelope {
   event?:
     | "spawned"
     | "completed"
+    | "outcomes"
+    | "progress-update"
     | "failed"
     | "interrupted"
     | "user-guidance"
@@ -118,7 +120,7 @@ export function formatEnvelopeForContext(
     event: envelope.event,
     cause: envelope.cause,
     peer: envelope.peer,
-    fromSessionId: envelope.from === "user" ? undefined : envelope.from,
+    fromSessionId: envelope.from === "user" || envelope.from === "system" ? undefined : envelope.from,
     body: envelope.body,
   });
 }

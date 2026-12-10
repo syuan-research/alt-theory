@@ -460,7 +460,9 @@ function onServer(state: ConversationState, message: ServerMessage): Conversatio
 
     case "queue_updated": {
       const { steering, followUp, restored, restoredAttachments, restoredId } = message.payload;
-      const next = state.snapshot ? { ...state, snapshot: { ...state.snapshot, queue: { steering, followUp } } } : state;
+      const jumping = message.payload.jumping === null ? undefined : state.snapshot?.queue?.jumping;
+      const queue = { steering, followUp, ...(jumping && { jumping }) };
+      const next = state.snapshot ? { ...state, snapshot: { ...state.snapshot, queue } } : state;
       return restored?.length
         ? withReturned(next, state.sessionId, restored.join("\n"), restoredAttachments, restoredId)
         : next;
@@ -692,7 +694,9 @@ export function recoveryOf(state: ConversationState) {
 
 export function queuedTexts(state: ConversationState): string[] {
   const queue = state.snapshot?.queue;
-  return [...(queue?.steering ?? []), ...(queue?.followUp ?? [])];
+  const texts = [...(queue?.steering ?? []), ...(queue?.followUp ?? [])];
+  if (queue?.jumping && !texts.includes(queue.jumping)) texts.unshift(queue.jumping);
+  return texts;
 }
 
 /** Switches accepted mid-run; the controls show them as chosen + pending. */

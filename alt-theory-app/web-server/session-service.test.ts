@@ -4475,6 +4475,10 @@ test("interrupt-and-send stops the run, sends the selection, and re-queues the r
     assert.equal(runningBegins.length, 2);
     assert.ok(failedAt > runningBegins[0]);
     assert.ok(failedAt < runningBegins[1]);
+    const stoppedRunUpdates = events.slice(runningBegins[0] + 1, failedAt)
+      .filter((event) => event.type === "session_updated");
+    assert.deepEqual(stoppedRunUpdates.map(({ payload }) => payload.status), ["stopping", "idle"]);
+    assert.equal(stoppedRunUpdates[0].payload.queue?.jumping, "B");
     assert.deepEqual(promptTexts, ["long turn", "B"]);
     // The rest sits behind B, in order, as follow-ups — never steer, or
     // they would enter B's first model request.
@@ -4533,7 +4537,7 @@ test("interrupt-and-send publishes one delivered bubble and no stale recovery wh
     );
     assert.equal(starts.length, 2);
     assert.equal(starts[1].payload.recovery, null);
-    assert.deepEqual(starts[1].payload.queue, { steering: [], followUp: [] });
+    assert.deepEqual(starts[1].payload.queue, { steering: [], followUp: [], jumping: "selected" });
     assert.deepEqual(
       events.filter((event) => event.type === "user_steered").map((event) => event.payload.text),
       ["selected"],
@@ -4574,6 +4578,10 @@ test("Stop hands unsent queued text and its staged paths back to the editor", as
     managed.session.abort = async () => release();
     await service.abort(created.sessionId, "user_stop", "user_abort");
     await run.completion.catch(() => {});
+    assert.deepEqual(
+      events.filter((event) => event.type === "session_updated").map(({ payload }) => payload.status),
+      ["running", "stopping", "idle"],
+    );
     const restored = events.find(
       (event) => event.type === "queue_updated" && event.payload.restored,
     );

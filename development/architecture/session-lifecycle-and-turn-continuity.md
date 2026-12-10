@@ -219,8 +219,11 @@ Pi's queue). Every mutation that needs an idle session checks this state
 through `assertIdle()`; `busy || isStreaming` is no longer restated. A run
 calls the service's `beginRun()` at its start, which pushes a `session_updated`
 snapshot, and `settle()` at its end, which is the only idle transition and
-the only `run_phase: idle` the client hears: the run's `finally` (through
-`finishRun()`), `abort()`, and `compact()`. `settle()` always publishes a
+the only `run_phase: idle` the client hears. The run's `finally` owns
+settlement. Stop publishes `stopping` before waiting for that settlement.
+Interrupt-and-send includes the selected text in `queue.jumping` until
+handoff or rollback so attached panes can show it while Pi's queue is
+temporarily empty. `settle()` always publishes a
 snapshot, deferred switches applied or not. Every setting change —
 applied now or accepted as pending mid-run (`publish()`: mode, Full Access,
 model, knowledge, Role/Soul/instruction, latest-turn
@@ -451,24 +454,26 @@ are two separate derivations (`session-service.ts`):
   Pi path (`subagentsSpawnedOnPath` parses the spawn report). A branch
   therefore shares the subagents its source spawned before the fork point;
   the path survives compaction. Shared means one child, not a copy.
-- **Reporting** (`subagentReplyTarget`): outcomes, user guidance and retry
-  notices, and `message_parent` go
-  to the last session that sent the child a task through `send_to_agent`
-  (read from the child's own inbox; senders in Trash or purged, and the
-  child's own subagents, are skipped), else to the spawner. A task from a
-  non-spawner is labelled `lead <alias>` in the child's context. The same
-  target keeps a waiting lead loaded (`reclaimIdleRuntimes`) and supplies
-  the lead entries that smart approval reviews a subagent against
-  (`leadEntries`).
+- **Explicit reports** use `subagentReplyTarget`. The target is the last
+  session that sent the child a task through `send_to_agent`, or its spawner.
+  The lookup reads the child's inbox and skips trashed or purged senders
+  and the child's own subagents. Smart approval uses this lead's entries
+  (`leadEntries`). A task from a non-spawner is labelled `lead <alias>`.
+- **Automatic reports** use the assignment bound to the accepted run. A
+  subagent task records its task giver and keeps it through a user retry
+  or interrupt-and-send. A peer message records its sender when it starts
+  an idle recipient's turn. The accepted run record keeps this attribution
+  for recovery after a process exit.
 
 Mail between other conversations (owner 2026-10-12) uses the same tool and
 inbox. `send_to_agent` (`sendToAgent`) takes a subagent's name or Session ID,
 or any listed conversation's Session ID — the Session ID is the only address
 for another conversation. One rule decides how it travels:
 
-- **Lead and own subagent, both directions:** free. The target counts the
-  sender among its `subagentChildren` (a subagent writing to its spawner or
-  to a branch that inherited it), or the sender counts the target.
+- **Lead and own subagent** can communicate without approval. The current
+  lead receives `message_parent` with an explicit `update` or `blocker`.
+  `send_to_agent` rejects that same destination and remains available for
+  other leads that share the child.
 - **Any other pair** (`approvePeerMessage`): Full Access in force sends.
   Otherwise a standing `contact:<id>` grant, or an unspent allowance, sends;
   else smart approval's reviewer (an allow grants the allowance) or the
@@ -509,32 +514,23 @@ watches all eligible agents active at the time of the call. The first watched
 agent to finish or the timeout releases the wait with every watched status.
 These operations leave the target's runtime and mail allowance alone.
 
-Subagent run outcomes are composed by `describeChildOutcome()`
-(`web-server/child-outcome.ts`): the envelope's `event`, its `cause`, the body,
-and the status word that `check_agent`, `wait_for_agents`, and `list_agents`
-report. An interrupted envelope carries the run's `interruptionCause`; the
-context tag renders it as `cause="…"`. For `user_abort` the body tells the
-lead the user stopped the subagent and not to restart or continue it unless
-the user asks (Owner ruling 2026-09-02); `lead_abort` (the lead's own
-`interrupt_agent`) and `process_exit` keep a factual body that leaves the child
-continuable. A child whose accepted run is reconciled as `process_exit` on
-reopen mails its lead once, at that reopen. Status lines derive from the same
-function, so an interrupted child reads "interrupted (…)", never idle
-(`child-outcome.test.ts`; `agent-team.test.ts` interrupt cases).
+The mail policy and five-second batching live in
+`web-server/agent-mail-delivery.ts` and deliver through `deliverEnvelope`.
+Progress updates enter context immediately without waking the lead.
+Blockers wake it immediately. An active subagent task reports completion,
+failure, or abnormal interruption in the waking batch. A peer-triggered
+turn reports only failure or abnormal interruption. The lead's own
+interrupt enters its context immediately and silently. A run reconciled
+as `process_exit` reports once on reopen using its persisted assignment.
 
-When the user uses Interrupt-and-send or retries a subagent, the lead gets a
-notice to await the result. Interrupt-and-send records the action when the
-queued message is selected. Ordinary messages to the subagent stay in its
-conversation. If the action replaces a running turn, that turn's
-`user_continuation` interruption stays in the run record. The replacement
-reports its own outcome to the same lead.
-
-User stop, guidance and retry notices for each lead are grouped until five
-seconds after the latest operation. A user message to that lead delivers the
-pending group early. The group enters conversation context without starting
-a model turn or adding entries to the steering queue. Stops are recorded
-when requested so the children's different settlement times do not split a
-group. Completion and failure reports keep their ordinary delivery behavior.
+User stops, queue jumps, and retries send a silent notice only for an
+active subagent assignment. A queue jump or retry keeps that assignment
+for the replacement, which reports its terminal outcome once. Stops are
+recorded when requested. Private turns and peer turns send no user
+operation notice. Each five-second window is keyed by recipient and wake
+behavior. A user's next message to the lead flushes its silent notices
+early so the model sees them. A waking batch arrives as one notification.
+Desktop quit saves any pending batches to the inbox for the next open.
 
 ## Run records and active-turn projection
 

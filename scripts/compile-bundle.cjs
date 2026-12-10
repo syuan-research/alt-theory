@@ -16,7 +16,7 @@ const bundleDir = path.join(root, "dist-bundle");
 const serverDir = path.join("alt-theory-app", "web-server");
 const { outputFiles } = buildSync({
   absWorkingDir: root,
-  entryPoints: [path.join(serverDir, "server.ts")],
+  entryPoints: ["server.ts", "workspace-extract-worker.ts"].map((file) => path.join(serverDir, file)),
   outdir: path.join(bundleDir, serverDir),
   bundle: true,
   platform: "node",
@@ -44,4 +44,4 @@ for (const file of outputFiles) {
   fs.mkdirSync(path.dirname(file.path), { recursive: true });
   fs.writeFileSync(file.path, file.contents);
 }
-console.log(`[compile-bundle] Built ${path.join(serverDir, "server.js")} with ${outputFiles.length / 2 - 1} chunks and source maps.`);
+console.log(`[compile-bundle] Built ${path.join(serverDir, "server.js")} with ${outputFiles.length / 2 - 2} chunks and source maps.`);

@@ -39,6 +39,7 @@ export interface AgentTeamBridge {
   spawnSubagent(
     parentSessionId: string,
     options: SpawnSubagentOptions,
+    signal?: AbortSignal,
   ): Promise<{ report: string; sessionId: string; dispatchId: string }>;
   sendToAgent(
     fromSessionId: string,
@@ -58,7 +59,7 @@ export interface AgentTeamBridge {
     timeoutS: number,
     signal?: AbortSignal,
   ): Promise<string>;
-  interruptSubagent(parentSessionId: string, agent: string): Promise<string>;
+  interruptSubagent(parentSessionId: string, agent: string, signal?: AbortSignal): Promise<string>;
   listSubagents(parentSessionId: string): Promise<string>;
   messageParent(
     childSessionId: string,
@@ -152,9 +153,9 @@ export const LEAD_DELEGATION_PROMPT_SECTION = [
 export const SUBAGENT_PROMPT_SECTION = [
   "## Subagent Role",
   "This conversation was spawned by a lead conversation to complete one bounded task (its first mail to you). Work autonomously; the user can watch and join at any time.",
-  "- Use message_parent to report a blocker or an important interim update; do not use it for routine narration.",
+  "- Use message_parent with kind=update for important progress or kind=blocker when you need input to continue.",
   "- Complete the task yourself by default. Use spawn_agent only when the user or the lead agent explicitly asks you to use your own subagents. Being assigned a task does not itself authorize further delegation.",
-  "- Your final answer is reported back to the lead conversation automatically — end with a clear, self-contained result.",
+  "- Your final answer to a delegated task is reported back to the lead automatically — end with a clear, self-contained result.",
 ].join("\n");
 
 // ---------------------------------------------------------------------------
@@ -252,7 +253,7 @@ export function createAgentTeamTools(
     description:
       "Delegate a bounded task to a background subagent (a real conversation the user can watch and join). Returns the subagent's name and status; its completion arrives in this conversation automatically.",
     parameters,
-    async execute(_id, params) {
+    async execute(_id, params, signal) {
       const spawned = await bridge.spawnSubagent(sessionId, {
         message: params.message,
         name: params.name,
@@ -260,7 +261,7 @@ export function createAgentTeamTools(
         role: params.role,
         model: params.model,
         permission: params.permission,
-      });
+      }, signal);
       // The child's id rides on the result's details (never shown to the
       // model): a branch finds the subagents on its path by it.
       return { ...text(spawned.report), details: { sessionId: spawned.sessionId, dispatchId: spawned.dispatchId } };
@@ -278,7 +279,7 @@ export function createAgentTeamTools(
     name: "send_to_agent",
     label: "Message subagent",
     description:
-      "Send a message to guide, redirect, or resume an existing agent's work, retaining its context. A running agent receives it at its next step. An idle agent starts a turn immediately. Address your subagents by name or Session ID, and other conversations by the Session ID the user gave you. Your own subagents and lead conversations are always reachable. Other conversations may require user approval for a limited number of messages each way.",
+      "Send a message to guide, redirect, or resume an existing agent's work, retaining its context. A running agent receives it at its next step. An idle agent starts a turn immediately. Address your subagents by name or Session ID, and other conversations by the Session ID the user gave you. Use message_parent for your current lead. Other conversations may require user approval for a limited number of messages each way.",
     parameters: sendSchema,
     // One at a time: two sends in one turn must not both spend the last
     // message of an allowance.
@@ -350,8 +351,8 @@ export function createAgentTeamTools(
     description:
       "Stop a subagent's current turn, retaining its context for further instructions through send_to_agent.",
     parameters: interruptSchema,
-    async execute(_id, params) {
-      return agentResult("interrupt_agent", params, await bridge.interruptSubagent(sessionId, params.agent));
+    async execute(_id, params, signal) {
+      return agentResult("interrupt_agent", params, await bridge.interruptSubagent(sessionId, params.agent, signal));
     },
   };
 
@@ -368,25 +369,22 @@ export function createAgentTeamTools(
 
   const messageParentSchema = Type.Object({
     message: Type.String({ description: "The message for the parent conversation" }),
-    kind: Type.Optional(
-      Type.Union([Type.Literal("update"), Type.Literal("blocker")], {
-        description:
-          "update = interim progress worth relaying; blocker = you need input or a dependency to continue",
-      }),
-    ),
+    kind: Type.Union([Type.Literal("update"), Type.Literal("blocker")], {
+      description: "update = progress without waking the lead; blocker = needs the lead's attention",
+    }),
   });
   const messageParent: ToolDefinition<typeof messageParentSchema, { agentRefs: AgentReference[] }> = {
     name: "message_parent",
     label: "Message parent conversation",
     description:
-      "Send a message to the conversation that spawned this agent. Use kind=blocker when you cannot continue without input.",
+      "Send progress or a blocker to your current lead.",
     parameters: messageParentSchema,
     async execute(_id, params) {
       return agentResult("message_parent", params,
         await bridge.messageParent(
           sessionId,
           params.message,
-          params.kind ?? "update",
+          params.kind,
         ),
       );
     },

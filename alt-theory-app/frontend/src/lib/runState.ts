@@ -3,7 +3,6 @@ import type { ConnStatus } from "@/components/ui/StatusBadge";
 import { t } from "@/i18n";
 import {
   busyRequests,
-  isBusy,
   isRunning,
   pendingChanges,
   type ConversationState,
@@ -26,6 +25,8 @@ export interface RunStateView {
   /** Live detail while running or waiting ("Thinking…", a tool, "Opening…"). */
   detail: string;
   pending: PendingChanges;
+  stopping: boolean;
+  jumping: string | null;
 }
 
 /** The one label set for run-state surfaces (queued / stopping included). */
@@ -88,6 +89,8 @@ export function requestLabel(request: PendingRequest): string {
       return t("Switching role preset…");
     case "compact":
       return t("Compacting conversation…");
+    case "send_queued_now":
+      return t("Jumping the queue…");
     case "abort":
       return runPhaseLabels().stopping;
     case "prompt":
@@ -106,9 +109,15 @@ export function requestLabel(request: PendingRequest): string {
 export function runStateView(state: ConversationState): RunStateView {
   const labels = runPhaseLabels();
   const running = isRunning(state);
+  const requests = busyRequests(state);
+  const stopRequested = requests.some(({ message }) => message.type === "abort");
+  const jumpRequest = requests.find(({ message }) => message.type === "send_queued_now")?.message;
+  const jumping = state.snapshot?.queue?.jumping ??
+    (jumpRequest?.type === "send_queued_now" ? jumpRequest.payload.text : null);
+  const stopping = stopRequested || state.snapshot?.status === "stopping";
   const phase: ConnStatus =
     state.socket === "open"
-      ? running || isBusy(state)
+      ? running || jumping || requests.length > 0
         ? "running"
         : "idle"
       : state.socket === "closed"
@@ -116,8 +125,9 @@ export function runStateView(state: ConversationState): RunStateView {
         : state.socket;
   // The latest request speaks first (a Stop over its running turn), then
   // the turn's own activity.
-  const waiting = busyRequests(state).map(requestLabel).filter(Boolean).at(-1) ?? "";
-  const detail = phase === "running" ? waiting || activityLabel(state.turn.activity) : "";
+  const waiting = requests.map(requestLabel).filter(Boolean).at(-1) ?? "";
+  const action = jumping ? t("Jumping the queue…") : stopping ? labels.stopping : waiting;
+  const detail = phase === "running" ? action || activityLabel(state.turn.activity) : "";
   return {
     phase,
     label: {
@@ -129,6 +139,8 @@ export function runStateView(state: ConversationState): RunStateView {
     }[phase],
     detail,
     pending: pendingChanges(state),
+    stopping,
+    jumping,
   };
 }
 

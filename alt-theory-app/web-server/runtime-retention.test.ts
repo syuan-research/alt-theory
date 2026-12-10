@@ -311,17 +311,17 @@ test("a lead whose subagent waits for a slot stays, and so does the subagent", a
   const { service, sessionId: leadId, dataDir } = await resumedConversation();
   // Auto-naming (a model call) would hold the child on its own.
   writeAppSettings(dataDir, { ...readAppSettings(dataDir), autoTitle: { enabled: false } });
-  const child = await service.createSession(SELECTORS);
+  const child = await service.createSession(SELECTORS, {
+    forkedFrom: { sessionId: leadId, purpose: "subagent" },
+  });
   stubAnswers(service, child.sessionId);
   await service.runPrompt(child.sessionId, "sub task").completion;
-  const inner = service as unknown as {
-    sessions: Map<string, { subagentParentId: string | null }>;
-    queuedSubagentIds: Set<string>;
-  };
-  inner.sessions.get(child.sessionId)!.subagentParentId = leadId;
-  inner.queuedSubagentIds.add(child.sessionId);
+  const inner = service as unknown as { runningSubagentRuns: number };
+  inner.runningSubagentRuns = Infinity;
+  const sent = await service.sendToAgent(leadId, child.sessionId, "follow-up task");
+  assert.match(sent.report, /queued/);
   assert.deepEqual(await service.reclaimIdleRuntimes(LATER()), []);
-  inner.queuedSubagentIds.delete(child.sessionId);
+  await service.interruptSubagent(leadId, child.sessionId);
   assert.deepEqual((await service.reclaimIdleRuntimes(LATER())).sort(), [leadId, child.sessionId].sort());
   await service.disposeAll();
 });

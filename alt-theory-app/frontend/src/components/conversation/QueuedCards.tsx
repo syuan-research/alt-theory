@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useConversationContext } from "@/context/ConversationContext";
 import { t } from "@/i18n";
 
@@ -9,10 +10,19 @@ import { t } from "@/i18n";
  */
 export function QueuedCards({ onEdit }: { onEdit?: () => void }) {
   const conversation = useConversationContext();
+  const [retracting, setRetracting] = useState<string | null>(null);
+  const { jumping, stopping } = conversation.runState;
   if (conversation.queuedTexts.length === 0) return null;
+  const queueBusy = jumping !== null || stopping || retracting !== null;
   const recall = async (text: string, toEditor: boolean) => {
-    const retracted = await conversation.retractQueued(text, toEditor);
-    if (toEditor && retracted !== null) onEdit?.();
+    if (queueBusy) return;
+    setRetracting(text);
+    try {
+      const retracted = await conversation.retractQueued(text, toEditor);
+      if (toEditor && retracted !== null) onEdit?.();
+    } finally {
+      setRetracting(null);
+    }
   };
   return (
     <div className="queued-prompts" aria-label={t("Queued messages")}>
@@ -22,9 +32,15 @@ export function QueuedCards({ onEdit }: { onEdit?: () => void }) {
           <span className="queued-prompt-text" data-tip={text}>
             {text}
           </span>
+          {text === jumping || text === retracting ? (
+            <span role="status">
+              {text === jumping ? t("Jumping the queue…") : t("Removing from the queue…")}
+            </span>
+          ) : null}
           <button
             type="button"
             className="queued-prompt-action"
+            disabled={queueBusy}
             onClick={() => void recall(text, true)}
           >
             {t("Edit")}
@@ -32,6 +48,7 @@ export function QueuedCards({ onEdit }: { onEdit?: () => void }) {
           <button
             type="button"
             className="queued-prompt-action"
+            disabled={queueBusy}
             onClick={() => conversation.sendQueuedNow(text)}
           >
             {t("Jump the queue")}
@@ -39,6 +56,7 @@ export function QueuedCards({ onEdit }: { onEdit?: () => void }) {
           <button
             type="button"
             className="queued-prompt-action"
+            disabled={queueBusy}
             onClick={() => void recall(text, false)}
             data-tip={t("Delete")}
             aria-label={t("Delete")}

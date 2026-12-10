@@ -523,6 +523,8 @@ const catalog: Record<string, string> = {
   "Invoke {skillName}": "調用 {skillName}",
   "Its whole family moves with it — branches and attached conversations always share one main folder.": "它的整個家族將一同移動——分支與附屬對話始終共用同一個主資料夾。",
   "Jump the queue": "插隊發送",
+  "Jumping the queue…": "正在插隊發送…",
+  "Removing from the queue…": "正在移出隊列…",
   "Keep Alt Theory's bundled skills discoverable in Native Pi. This does not add Alt Theory behavior.": "在 Native Pi 中仍可找到 Alt Theory 的內置技能。這不會加入 Alt Theory 行為。",
   "Keep side paths without losing the main conversation": "保留旁支路徑，不丟失主對話。",
   "Keep this conversation in your list, with where it came from.": "将此對話保留在列表中，並保留其來源。",

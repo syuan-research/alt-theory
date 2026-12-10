@@ -1,6 +1,8 @@
 import { copyMarks } from "./session-marks.js";
 import { cpSync, existsSync, lstatSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, } from "fs";
 import { randomUUID } from "crypto";
+import { addAbortListener } from "node:events";
+import { setTimeout as sleep } from "node:timers/promises";
 import { isAgentTool, requestedAgentReferences, type AgentReference } from "../shared/agent-tool-inspection.js";
 import type {
   AgentSession,
@@ -155,6 +157,7 @@ import {
   undeliveredAgentMail,
   type AgentMailEnvelope,
 } from "./agent-mail.js";
+import { AgentMailDelivery, type MailAssignment } from "./agent-mail-delivery.js";
 import { describeChildOutcome, type ChildOutcome } from "./child-outcome.js";
 import {
   clampSubagentMode,
@@ -365,6 +368,7 @@ export type SessionServiceEvent =
       payload: {
         steering: string[];
         followUp: string[];
+        jumping?: null;
         restored?: string[];
         restoredAttachments?: string[];
         /** One hand-back, however many windows show it: a draft takes it once. */
@@ -513,7 +517,19 @@ export const ADVISOR_ROLE = "role-advisor";
 export const PEER_ALLOW_MESSAGES = "Allow 5 messages each way";
 export const PEER_ALLOW_ALWAYS = "Always allow between these conversations";
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Release the tool caller while work it already started settles independently. */
+async function waitUnlessAborted<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return work;
+  let subscription!: ReturnType<typeof addAbortListener>;
+  const stopped = new Promise<never>((_, reject) => {
+    subscription = addAbortListener(signal, () => reject(signal.reason));
+  });
+  try {
+    return await Promise.race([work, stopped]);
+  } finally {
+    subscription[Symbol.dispose]();
+  }
+}
 
 /**
  * Whether the Pi agent's trailing message is an assistant with visible text
@@ -568,7 +584,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     Set<(event: SessionServiceEvent) => void>
   >();
   private readonly activityListeners = new Set<(event: ActivityEvent) => void>();
-  private readonly activeSubagentDispatches = new Map<string, ActiveSubagentDispatch>();
+  private readonly activeSubagentDispatches = new Map<string, ActiveSubagentDispatch & MailAssignment>();
   /** The non-idle activity last told to the lists, per conversation. */
   private readonly lastActivity = new Map<string, Exclude<ListActivity, "idle">>();
   private readonly approvalListeners = new Set<
@@ -580,11 +596,12 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
   private readonly queuedSubagentIds = new Set<string>();
   private readonly pendingSubagentSpawns = new Set<{ parentId: string; controller: AbortController }>();
   private readonly stoppingAgentGroups = new Set<Set<string>>();
-  private readonly interruptMail = new Map<string, string[]>();
-  private readonly pendingSubagentNotices = new Map<string, {
-    notices: Array<Omit<AgentMailEnvelope, "delivered">>;
-    timer: ReturnType<typeof setTimeout>;
-  }>();
+  private readonly queueJumps = new Map<string, { text: string; fragments: string[] }>();
+  private readonly mailDelivery = new AgentMailDelivery(
+    (mail, wake) => this.deliverEnvelope(mail.to, mail, wake),
+    (id) => this.sessionAlias(id),
+  );
+  private mailClosing = false;
   /** Cold opens in flight: concurrent opens of one id share one runtime. */
   private readonly opening = new Map<string, Promise<ManagedSession>>();
   /** Conversations whose runtime was released while idle (WP 2.1). */
@@ -822,6 +839,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
 
   /** A run owns the session from here; the client hears it at once. */
   private beginRun(managed: ManagedSession): void {
+    managed.runSettlement = null;
     managed.runState.begin();
     this.emit(managed, { type: "session_updated", payload: this.snapshot(managed) });
   }
@@ -847,11 +865,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     userEntryId: string | null,
   ): Promise<void> {
     if (outcome !== null) this.recordFailure(managed, outcome === "completed" ? null : outcome.failure);
-    const settled = await this.settle(managed);
-    // Stop (and interrupt-and-send) settle on their own first, which may
-    // already have replaced the instance; the outcome goes out through
-    // whichever instance owns the conversation now, or no window hears it.
-    const current = this.sessions.get(managed.manifest.sessionId) ?? settled;
+    const current = await this.settle(managed);
     current.pendingInterruptionCause = null;
     managed.pendingInterruptSendText = null;
     current.pendingInterruptSendText = null;
@@ -976,7 +990,9 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
   async createSession(
     selectors: SessionSelectors,
     metadata: SessionCreationMetadata = {},
+    signal?: AbortSignal,
   ): Promise<SessionSnapshot> {
+    signal?.throwIfAborted();
     const runtimeModelConfig = this.modelArgsFor(metadata.modelOverride);
     const sessionId = allocateReadableSessionId(this.config.dataDir, {
       rolePresetSlug: selectors.rolePresetSlug,
@@ -987,6 +1003,10 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     let managed: ManagedSession;
     try {
       managed = await this.createManagedFromDirs(dirs, selectors, metadata, runtimeModelConfig);
+      if (signal?.aborted) {
+        await this.disposeManaged(managed);
+        signal.throwIfAborted();
+      }
     } catch (error) {
       // A refused creation (unknown role/soul/model, missing folder) leaves
       // no half-made conversation behind.
@@ -1142,13 +1162,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
   async reclaimIdleRuntimes(now = Date.now()): Promise<string[]> {
     // A lead waiting on a working subagent stays loaded: the one it reports to.
     const leadsOfActiveChildren = new Set(
-      [...this.sessions.values()]
-        .filter(
-          (child) =>
-            child.subagentParentId &&
-            this.agentIsActive(child.manifest.sessionId),
-        )
-        .map((child) => this.subagentReplyTarget(child)),
+      [...this.activeSubagentDispatches.values()].map((dispatch) => dispatch.replyToSessionId),
     );
     const views: RuntimeView[] = [...this.sessions.values()].map((managed) => {
       const sessionId = managed.manifest.sessionId;
@@ -1159,7 +1173,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         hold: managed.hold,
         pendingApprovals: managed.approvalBridge.listPending().length,
         queuedSubagent: this.queuedSubagentIds.has(sessionId),
-        activeChildren: leadsOfActiveChildren.has(sessionId),
+        activeChildren: leadsOfActiveChildren.has(sessionId) || this.mailDelivery.hasPendingWake(sessionId),
         idleSince: managed.idleSince,
         onDisk: Boolean(managed.session.sessionFile && existsSync(managed.session.sessionFile)),
       };
@@ -1688,7 +1702,8 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     sessionId: string, text: string, attachments?: string[], userSubagentAction?: "user-guidance",
   ): RunHandle {
     const managed = this.requireSession(sessionId);
-    this.flushSubagentNotices(sessionId);
+    if (this.queueJumps.has(sessionId) && !userSubagentAction) throw new SessionBusyError(sessionId);
+    this.mailDelivery.flushUserOperations(sessionId);
     // Imported sessions (session-import-source.json in the records dir) get
     // the imported-session-context skill on their first Alt Theory run, so
     // the agent learns what the import preserved and lost before continuing.
@@ -1714,16 +1729,18 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
   /** Run the latest user message again from its start, without a visible child. */
   async retryLatestFromStart(sessionId: string): Promise<RunHandle> {
     const previous = this.requireSession(sessionId);
+    if (this.queueJumps.has(sessionId) || previous.runState.state() === "stopping") {
+      throw new SessionBusyError(sessionId);
+    }
     const dispatch = this.activeSubagentDispatches.get(sessionId);
     try {
       if (!previous.runState.isIdle()) {
         await this.abort(sessionId, "retry_latest", "user_continuation");
-        await previous.runSettlement;
       }
       return this.retryLatestUserMessage(sessionId);
     } catch (error) {
       if (dispatch?.startedAt != null && this.sessions.get(sessionId)?.runState.isIdle()) {
-        this.endSubagentDispatch(sessionId, dispatch.id, "failed");
+        this.failSubagentDispatch(sessionId, dispatch.id, error);
       }
       throw error;
     }
@@ -2356,8 +2373,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       turnId?: string;
       supersedesRunId?: string | null;
       attachments?: string[];
-      /** Subagent runs started by the agent team: mail the outcome to the lead. */
-      notifyParent?: boolean;
+      peerAssignment?: MailAssignment;
       dispatchId?: string;
       userSubagentAction?: "user-guidance" | "user-retry";
     } = {},
@@ -2382,6 +2398,15 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       managed.session.sessionManager.getEntries().map((entry) => entry.id),
     );
 
+    const active = this.activeSubagentDispatches.get(sessionId);
+    const dispatch = active && (
+      options.dispatchId === active.id ||
+      (options.userSubagentAction && active.startedAt !== null)
+    ) ? active : undefined;
+    const assignment: MailAssignment | undefined = dispatch
+      ? { origin: dispatch.origin, replyToSessionId: dispatch.replyToSessionId }
+      : options.peerAssignment;
+
     appendRunRecord(managed.manifest.recordsDir, {
       sessionId,
       branchId: managed.branchId,
@@ -2389,6 +2414,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       revisionId,
       runId,
       status: "accepted",
+      ...(assignment && { mailAssignment: assignment }),
       piSessionFile: managed.session.sessionFile ?? null,
       userEntryId: null,
       assistantEntryIds: [],
@@ -2397,17 +2423,13 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       completedAt: null,
     });
 
-    const dispatch = this.activeSubagentDispatches.get(sessionId);
-    const dispatchId = options.dispatchId ??
-      (options.userSubagentAction && dispatch?.startedAt != null ? dispatch.id : undefined);
-    if (dispatch && options.dispatchId === dispatch.id) {
-      this.activeSubagentDispatches.set(sessionId, { id: dispatch.id, startedAt: Date.parse(acceptedAt) });
+    if (dispatch && dispatch.startedAt === null) {
+      this.activeSubagentDispatches.set(sessionId, { ...dispatch, startedAt: Date.parse(acceptedAt) });
       this.noteActivity(managed, true);
     }
     this.emitRunPhase(managed, "connecting");
 
-    const notifyParent = managed.subagentParentId && (options.notifyParent || options.userSubagentAction);
-    if (options.userSubagentAction === "user-retry") {
+    if (dispatch && options.userSubagentAction === "user-retry") {
       this.notifyUserSubagentAction(managed, "user-retry");
     }
 
@@ -2489,17 +2511,17 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
             "run",
           ),
         };
-        if (notifyParent) {
-          const outcome = describeChildOutcome(
+        if (assignment) {
+          const report = describeChildOutcome(
             {
               status: interrupted ? "interrupted" : "failed",
               interruptionCause: interrupted
                 ? (managed.pendingInterruptionCause ?? "unknown")
                 : null,
             },
-            { error: finalError ?? String(promptError ?? "unknown error") },
+            { error: finalError ?? String(promptError ?? pendingError ?? "unknown error"), peer: assignment.origin === "peer-message" },
           );
-          if (outcome) this.deliverSubagentOutcome(managed, outcome);
+          if (report) this.deliverMailOutcome(managed, assignment, report);
         }
         throw ( promptError ?? pendingError ?? new Error(finalError ?? "Run failed")
         );
@@ -2521,7 +2543,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       });
       dispatchOutcome = "completed";
 
-      if (notifyParent) {
+      if (dispatch) {
         const lastAssistant = entries
           .filter(
             (entry) =>
@@ -2531,7 +2553,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
           .at(-1) as { message?: { content?: unknown } } | undefined;
         const answer = contentToText(lastAssistant?.message?.content).trim();
         const outcome = describeChildOutcome({ status: "completed" }, { answer });
-        if (outcome) this.deliverSubagentOutcome(managed, outcome);
+        if (outcome) this.deliverMailOutcome(managed, dispatch, outcome);
       }
 
       // Auto-name the conversation once, after its first real turn (v1.2.1).
@@ -2541,8 +2563,8 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       // finishRun, and the old instance's model runtime would die mid-call.
       outcome = "completed";
     })().finally(async () => {
-      if (dispatchId && managed.pendingInterruptionCause !== "user_continuation") {
-        this.endSubagentDispatch(sessionId, dispatchId, dispatchOutcome);
+      if (dispatch && managed.pendingInterruptionCause !== "user_continuation") {
+        this.endSubagentDispatch(sessionId, dispatch.id, dispatchOutcome);
       }
       await this.finishRun(managed, outcome, userEntryId);
       if (outcome !== "completed") return;
@@ -2595,7 +2617,8 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     deliverAs: "steer" | "followUp",
   ): Promise<void> {
     const managed = this.requireSession(sessionId);
-    this.flushSubagentNotices(sessionId);
+    if (managed.runState.state() === "stopping") throw new SessionBusyError(sessionId);
+    this.mailDelivery.flushUserOperations(sessionId);
     const images = imageAttachmentsFor(attachments, managed.session.model);
     const imageArgs = images.length ? images : undefined;
     // Recorded before the queue call: a delivery that interleaves after it
@@ -2627,6 +2650,9 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     text: string,
   ): Promise<{ text: string; attachments: string[] }> {
     const managed = this.requireSession(sessionId);
+    if (managed.retractingQueue || this.queueJumps.has(sessionId)) {
+      throw new SessionBusyError(sessionId);
+    }
     const steering = [...managed.session.getSteeringMessages()];
     const followUp = [...managed.session.getFollowUpMessages()];
     const inSteering = steering.indexOf(text);
@@ -2705,16 +2731,12 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     try {
       // Remove queued work before any of the running subagents can free a slot.
       for (const id of targets) {
-        if (this.cancelQueuedSubagent(id)) this.notifyUserSubagentStop(this.requireSession(id));
+        this.cancelQueuedSubagent(id, true);
       }
       const results = await Promise.allSettled([...targets].map(async (id) => {
         const managed = this.sessions.get(id);
         if (!managed || managed.runState.isIdle()) return;
-        const settlement = managed.runSettlement;
-        if (managed.runState.state() !== "stopping") {
-          await this.abort(id, "user_stop", "user_abort");
-        }
-        await settlement;
+        await this.abort(id, "user_stop", "user_abort");
       }));
       const failed = results.find((result) => result.status === "rejected");
       if (failed) throw failed.reason;
@@ -2729,9 +2751,14 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     interruptionCause: InterruptionCause = "unknown",
   ): Promise<void> {
     const managed = this.requireSession(sessionId);
-    const dispatch = this.activeSubagentDispatches.get(sessionId);
+    const settlement = managed.runSettlement;
+    if (managed.runState.state() === "stopping") {
+      await settlement;
+      return;
+    }
     managed.pendingInterruptionCause = interruptionCause;
     managed.runState.stopping();
+    this.emit(managed, { type: "session_updated", payload: this.snapshot(managed) });
     if (interruptionCause === "user_abort") this.notifyUserSubagentStop(managed);
     // Unsent queued messages go back to the editor whole: the text and the
     // paths staged with it (round 1 dropped the staged paths — that loss is
@@ -2755,12 +2782,18 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         },
       });
     }
-    managed.session.abortCompaction();
-    await managed.session.abort();
-    await this.settle(managed);
-    if (dispatch?.startedAt != null && interruptionCause !== "user_continuation") {
-      this.endSubagentDispatch(sessionId, dispatch.id, "stopped");
+    try {
+      await managed.session.abort();
+    } catch (error) {
+      if (managed.runState.state() === "stopping") {
+        managed.pendingInterruptionCause = null;
+        managed.runState.begin();
+        this.emit(managed, { type: "session_updated", payload: this.snapshot(managed) });
+      }
+      throw error;
     }
+    if (settlement) await settlement;
+    else if (!managed.runState.isIdle()) await this.settle(managed);
     appendSessionEvent(managed.manifest.recordsDir, {
       sessionId: managed.manifest.sessionId,
       type: "run_aborted",
@@ -2780,7 +2813,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
    */
   async interruptAndSend(sessionId: string, text: string): Promise<void> {
     const managed = this.requireSession(sessionId);
-    if (this.interruptMail.has(sessionId)) return;
+    if (this.queueJumps.has(sessionId) || managed.retractingQueue || managed.runState.state() === "stopping") return;
     const steering = [...managed.session.getSteeringMessages()];
     const followUp = [...managed.session.getFollowUpMessages()];
     const inSteering = steering.indexOf(text);
@@ -2797,7 +2830,8 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     const mail = remaining.filter((entry) => !isUserQueueText(entry));
     const dispatchId = this.activeSubagentDispatches.get(sessionId)?.id;
     this.notifyUserSubagentAction(managed, "user-guidance");
-    this.interruptMail.set(sessionId, mail);
+    this.queueJumps.set(sessionId, { text, fragments: mail });
+    let started = false;
     managed.retractingQueue = true;
     try {
       // One clear of Pi's queue; the mirror catches up with the re-queues.
@@ -2805,13 +2839,11 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       managed.queuedAttachments.clear();
       managed.runState.queue = { steering: [], followUp: [] };
       await this.abort(sessionId, "interrupt_send_now", "user_continuation");
-      // The stopped run's final events (run_failed) must land before the
-      // next message starts, or the client reads "stopped" while it runs.
-      await managed.runSettlement;
       // A deferred selector switch may have replaced the managed runtime at
       // settle(); mark the instance that will actually receive message_start.
       this.requireSession(sessionId).pendingInterruptSendText = text;
       this.runPrompt(sessionId, text, selectedAttachments, "user-guidance");
+      started = true;
     } catch (error) {
       managed.pendingInterruptSendText = null;
       // Nothing taken out may be lost: if the stop or the selected
@@ -2819,7 +2851,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       // way plain Stop would, then report the failure.
       const live = this.requireSession(sessionId);
       if (dispatchId && live.runState.isIdle()) {
-        this.endSubagentDispatch(sessionId, dispatchId, "failed");
+        this.failSubagentDispatch(sessionId, dispatchId, error);
       }
       live.pendingInterruptSendText = null;
       const restoredAttachments = [
@@ -2840,21 +2872,42 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     } finally {
       managed.retractingQueue = false;
       try {
-        // Keep accepting Mail behind this batch until its async steering writes finish.
+        const restore: typeof rest = [];
+        // A failed handoff already restored the entire queue in the catch above.
+        if (started) {
+          for (const item of rest) {
+            try {
+              await this.queuePrompt(sessionId, item.text, item.attachments, "followUp");
+            } catch {
+              restore.push(item);
+            }
+          }
+        }
+        const live = this.sessions.get(sessionId);
+        if (live && restore.length) {
+          this.emit(live, {
+            type: "queue_updated",
+            payload: {
+              ...live.runState.queue,
+              restored: restore.map(({ text }) => text),
+              restoredAttachments: restore.flatMap(({ attachments }) => attachments),
+              restoredId: randomUUID(),
+            },
+          });
+        }
+        // Drain last so mail received during the stop or re-queue is kept.
+        // Steering still precedes the restored follow-ups.
         for (const fragment of mail) {
-          const live = this.sessions.get(sessionId);
-          if (!live) break;
-          await this.deliverWakeMail(live, fragment);
+          const target = this.sessions.get(sessionId);
+          if (!target) break;
+          await this.deliverWakeMail(target, fragment);
         }
       } finally {
-        this.interruptMail.delete(sessionId);
-      }
-    }
-    for (const item of rest) {
-      try {
-        await this.queuePrompt(sessionId, item.text, item.attachments, "followUp");
-      } catch (error) {
-        console.warn("[interrupt_send_now] re-queuing an entry failed", error);
+        this.queueJumps.delete(sessionId);
+        const live = this.sessions.get(sessionId);
+        if (live) this.emit(live, {
+          type: "queue_updated", payload: { ...live.runState.queue, jumping: null },
+        });
       }
     }
   }
@@ -2890,7 +2943,9 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     const managed = this.requireSession(sessionId);
     this.assertIdle(managed);
     this.beginRun(managed);
-    return this.runCompaction(managed);
+    const completion = this.runCompaction(managed);
+    managed.runSettlement = completion.then(() => {}, () => {});
+    return completion;
   }
 
   private async runCompaction(managed: ManagedSession): Promise<SessionSnapshot> {
@@ -3228,14 +3283,22 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     });
   }
 
+  flushPendingAgentMailOnExit(): void {
+    this.mailClosing = true;
+    this.mailDelivery.flushAll();
+  }
+
   async disposeAll(): Promise<void> {
     const sessions = [...this.sessions.values()];
     this.sessions.clear();
-    for (const [id, batch] of this.pendingSubagentNotices) {
-      clearTimeout(batch.timer);
-      this.flushSubagentNotices(id);
-    }
-    await Promise.all(sessions.map((managed) => this.disposeManaged(managed)));
+    this.flushPendingAgentMailOnExit();
+    await Promise.all(sessions.map(async (managed) => {
+      const running = managed.session.isStreaming;
+      if (running) managed.pendingInterruptionCause ??= "process_exit";
+      await this.disposeManaged(managed);
+      if (running) await managed.runSettlement;
+    }));
+    this.mailDelivery.flushAll();
   }
 
   /**
@@ -3723,7 +3786,9 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
   async spawnSubagent(
     parentSessionId: string,
     options: SpawnSubagentOptions,
+    signal?: AbortSignal,
   ): Promise<{ report: string; sessionId: string; dispatchId: string }> {
+    signal?.throwIfAborted();
     const parent = this.requireSession(parentSessionId);
     const header = readV4SessionHeader(parent.manifest.recordsDir);
     const mode = clampSubagentMode(parent.getAltMode(), options.permission);
@@ -3798,20 +3863,16 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
 
     const spawn = { parentId: parentSessionId, controller: new AbortController() };
     this.pendingSubagentSpawns.add(spawn);
-    let child: SessionSnapshot;
-    try {
-      child = await this.createSession(selectors, {
-        workspace: header?.workspace ?? null,
-        modelOverride: modelOverride ?? null,
-        subagentExecution: { agentType, modelChain },
-        forkedFrom: { sessionId: parentSessionId, purpose: "subagent" },
-        mode,
-        smartApproval: inheritsSmartApproval(parent, mode),
-      });
-    } finally {
-      this.pendingSubagentSpawns.delete(spawn);
-    }
-    spawn.controller.signal.throwIfAborted();
+    const spawnSignal = signal ? AbortSignal.any([signal, spawn.controller.signal]) : spawn.controller.signal;
+    const creating = this.createSession(selectors, {
+      workspace: header?.workspace ?? null,
+      modelOverride: modelOverride ?? null,
+      subagentExecution: { agentType, modelChain },
+      forkedFrom: { sessionId: parentSessionId, purpose: "subagent" },
+      mode,
+      smartApproval: inheritsSmartApproval(parent, mode),
+    }, spawnSignal).finally(() => this.pendingSubagentSpawns.delete(spawn));
+    const child = await waitUnlessAborted(creating, spawnSignal);
     const childManaged = this.requireSession(child.sessionId);
     // Prefer a human name when given. Default is English "Subagent N" (space),
     // not "subagent-N". List UI still prefixes siblings as "Subagent N · …".
@@ -3854,7 +3915,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     const started = this.startSubagentRun(
       child.sessionId,
       formatEnvelopeForContext(task, "lead"),
-      true,
+      parentSessionId,
     );
     // Birth push only — no receipt, no catalog special case. Visibility rides
     // on the accepted run record runPromptWithLineage writes before the model
@@ -3891,14 +3952,19 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     signal?: AbortSignal,
     toolCallId = "",
   ): Promise<AgentMessageResult> {
+    signal?.throwIfAborted();
     const needle = agent.trim();
+    const from = this.requireSession(fromId);
+    if (needle === this.subagentReplyTarget(from)) {
+      throw new Error('Use message_parent with kind="update" or kind="blocker" to message your lead.');
+    }
     const children = this.subagentChildren(fromId);
     // A Session ID wins over a name, so a subagent named like another
     // conversation's ID never takes that conversation's mail.
     const own =
       children.find((child) => child.sessionId === needle) ??
       children.find((child) => child.alias?.toLowerCase() === needle.toLowerCase());
-    if (own) return this.messageSubagent(fromId, own.sessionId, message);
+    if (own) return this.messageSubagent(fromId, own.sessionId, message, signal);
     if (needle === fromId) {
       throw new Error("That Session ID belongs to this conversation itself.");
     }
@@ -3912,8 +3978,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         `Unknown agent "${agent}". Use one of your subagents (list_agents), or a conversation's Session ID that the user gave you.`,
       );
     }
-    const from = this.requireSession(fromId);
-    if (!this.sessions.get(needle)) await this.openSession(needle, from.selectors);
+    if (!this.sessions.get(needle)) await waitUnlessAborted(this.openSession(needle, from.selectors), signal);
     const target = this.requireSession(needle);
     const label = this.sessionAlias(needle) ?? needle;
     // One rule both ways: the target counts this conversation among its own
@@ -3927,9 +3992,10 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     }
     // The approval may have taken minutes: the target's runtime may have been
     // released or replaced meanwhile, so look it up again.
-    if (!this.sessions.get(needle)) await this.openSession(needle, from.selectors);
+    if (!this.sessions.get(needle)) await waitUnlessAborted(this.openSession(needle, from.selectors), signal);
+    signal?.throwIfAborted();
     const idle = this.requireSession(needle).runState.isIdle() && !this.queuedSubagentIds.has(needle);
-    this.deliverEnvelope(needle, {
+    this.mailDelivery.send({
       at: new Date().toISOString(),
       from: fromId,
       to: needle,
@@ -3990,7 +4056,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     const { always, since } = this.peerContactGrants(from, targetId, target.getGrants());
     const spent = since
       ? readAgentMail(target.manifest.recordsDir).filter(
-          (envelope) => envelope.peer && envelope.from === fromId && envelope.at >= since,
+          (envelope) => envelope.kind === "message" && envelope.peer && envelope.from === fromId && envelope.at >= since,
         ).length >= PEER_MESSAGE_ALLOWANCE
       : false;
     if (!readOnly) {
@@ -4039,7 +4105,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       if (spent) {
         // The allowance ran out and nobody answered: the other side should
         // not wait for a reply that cannot come (owner 2026-10-12).
-        this.deliverEnvelope(targetId, {
+        this.mailDelivery.send({
           at: new Date().toISOString(),
           from: fromId,
           to: targetId,
@@ -4075,11 +4141,13 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     parentSessionId: string,
     childId: string,
     message: string,
+    signal?: AbortSignal,
   ): Promise<AgentMessageResult> {
     if (!this.sessions.get(childId)) {
       const parent = this.requireSession(parentSessionId);
-      await this.openSession(childId, parent.selectors);
+      await waitUnlessAborted(this.openSession(childId, parent.selectors), signal);
     }
+    signal?.throwIfAborted();
     const child = this.requireSession(childId);
     const details = { sessionId: childId, label: this.sessionAlias(childId) ?? undefined };
     const envelope: AgentMailEnvelope = {
@@ -4106,7 +4174,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     // A message to an idle subagent always acts (owner 2026-08-07: the old
     // opt-in start_turn left messages lying unread — removed).
     if (!this.queuedSubagentIds.has(childId) && !this.activeSubagentDispatches.has(childId)) {
-      const started = this.startSubagentRun(childId, fragment, true);
+      const started = this.startSubagentRun(childId, fragment, parentSessionId);
       return {
         report: started.status === "queued"
           ? "The subagent is queued; it acts on your message when a slot frees up."
@@ -4302,26 +4370,35 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       initiallyActive.every((id) => this.agentIsActive(id)) &&
       !signal?.aborted
     ) {
-      await sleep(Math.min(300, Math.max(0, deadline - Date.now())));
+      try {
+        await sleep(Math.min(300, Math.max(0, deadline - Date.now())), undefined, { signal });
+      } catch (error) {
+        if (!signal?.aborted) throw error;
+      }
     }
     const lines = [...watched].map((id) => this.agentStatusLine(id));
     if (signal?.aborted) lines.unshift("Wait cut short by the user's stop. Watched agents keep running.");
     return lines.join("\n");
   }
 
-  private cancelQueuedSubagent(childId: string): boolean {
+  private cancelQueuedSubagent(childId: string, userStopped = false): boolean {
     if (!this.queuedSubagentIds.delete(childId)) return false;
     const queued = this.subagentQueue.findIndex((entry) => entry.childId === childId);
     if (queued >= 0) this.subagentQueue.splice(queued, 1);
     const dispatch = this.activeSubagentDispatches.get(childId);
-    if (dispatch) this.endSubagentDispatch(childId, dispatch.id, "stopped");
+    if (dispatch) {
+      if (userStopped) this.notifyUserSubagentStop(this.requireSession(childId));
+      this.endSubagentDispatch(childId, dispatch.id, "stopped");
+    }
     return true;
   }
 
   async interruptSubagent(
     parentSessionId: string,
     agent: string,
+    signal?: AbortSignal,
   ): Promise<string> {
+    signal?.throwIfAborted();
     const childId = this.resolveSubagentId(parentSessionId, agent);
     if (this.cancelQueuedSubagent(childId)) {
       return "Removed from the queue before it started. Use send_to_agent to give it a task later.";
@@ -4330,8 +4407,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     if (!child || child.runState.isIdle()) {
       return "The subagent is not running; nothing to interrupt.";
     }
-    await this.abort(childId, "interrupt_agent", "lead_abort");
-    await child.runSettlement;
+    await waitUnlessAborted(this.abort(childId, "interrupt_agent", "lead_abort"), signal);
     return "Interrupted. The subagent's completed work is kept; message it with send_to_agent to continue.";
   }
 
@@ -4372,14 +4448,17 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     if (!parentId) {
       throw new Error("This conversation has no lead conversation to message");
     }
-    this.deliverEnvelope(parentId, {
+    if (kind !== "update" && kind !== "blocker") {
+      throw new Error('Specify kind="update" or kind="blocker".');
+    }
+    this.mailDelivery.send({
       at: new Date().toISOString(),
       from: childSessionId,
       to: parentId,
       kind: "message",
-      ...(kind === "blocker" ? { event: "input-requested" as const } : {}),
+      event: kind === "blocker" ? "input-requested" : "progress-update",
       body: message,
-    });
+    }, kind === "update" ? "update" : "message");
     return kind === "blocker"
       ? "Blocker sent to the lead conversation. Continue any work that does not depend on the answer."
       : "Update sent to the lead conversation.";
@@ -4508,30 +4587,20 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
   private startSubagentRun(
     childId: string,
     prompt: string,
-    notifyParent: boolean,
+    replyToSessionId: string,
   ): { id: string; status: "started" | "queued" | "failed" } {
     const dispatchId = randomUUID();
-    this.activeSubagentDispatches.set(childId, { id: dispatchId, startedAt: null });
+    const assignment: MailAssignment = { origin: "subagent-task", replyToSessionId };
+    this.activeSubagentDispatches.set(childId, { id: dispatchId, startedAt: null, ...assignment });
     const start = () => {
       this.queuedSubagentIds.delete(childId);
       let handle: RunHandle;
       try {
         handle = this.runPromptWithLineage(this.requireSession(childId), prompt, {
-          notifyParent,
           dispatchId,
         });
       } catch (error) {
-        this.endSubagentDispatch(childId, dispatchId, "failed");
-        const child = this.sessions.get(childId);
-        if (notifyParent && child) {
-          const outcome = describeChildOutcome(
-            { status: "failed" },
-            {
-              error: `could not start: ${error instanceof Error ? error.message : String(error)}`,
-            },
-          );
-          if (outcome) this.deliverSubagentOutcome(child, outcome);
-        }
+        this.failSubagentDispatch(childId, dispatchId, error);
         return false;
       }
       this.runningSubagentRuns += 1;
@@ -4550,6 +4619,19 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       return { id: dispatchId, status: "queued" };
     }
     return { id: dispatchId, status: start() ? "started" : "failed" };
+  }
+
+  private failSubagentDispatch(sessionId: string, dispatchId: string, error: unknown): void {
+    const dispatch = this.activeSubagentDispatches.get(sessionId);
+    if (dispatch?.id !== dispatchId) return;
+    this.endSubagentDispatch(sessionId, dispatchId, "failed");
+    const child = this.sessions.get(sessionId);
+    if (!child) return;
+    const outcome = describeChildOutcome(
+      { status: "failed" },
+      { error: "could not start: " + (error instanceof Error ? error.message : String(error)) },
+    );
+    if (outcome) this.deliverMailOutcome(child, dispatch, outcome);
   }
 
   private endSubagentDispatch(sessionId: string, dispatchId: string, outcome: SubagentDispatchOutcome): void {
@@ -4577,7 +4659,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
   }
 
   /**
-   * Where a subagent reports (outcomes and message_parent): the lead that
+   * Where a subagent can explicitly report with message_parent: the lead that
    * last gave it a task through send_to_agent — a branch sharing the
    * subagent, say — else the lead that spawned it (this step's rule, owner
    * 2026-09-29). Read from the child's own inbox, so it holds across
@@ -4591,6 +4673,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     const tasks = readAgentMail(child.manifest.recordsDir).filter(
       (envelope) =>
         envelope.kind === "message" &&
+        !envelope.event &&
         !envelope.peer &&
         envelope.from !== "user" &&
         envelope.from !== childId,
@@ -4614,16 +4697,6 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     return spawner;
   }
 
-  private deliverSubagentOutcome(
-    child: ManagedSession,
-    outcome: ChildOutcome,
-  ): void {
-    // User operations have their own notices. An interrupted replacement's
-    // old run does not report a separate outcome.
-    if (outcome.cause === "user_continuation" || outcome.cause === "user_abort") return;
-    this.deliverSubagentMail(child, outcome);
-  }
-
   private notifyUserSubagentStop(child: ManagedSession): void {
     const outcome = describeChildOutcome({ status: "interrupted", interruptionCause: "user_abort" });
     if (outcome) this.queueSubagentNotice(child, outcome);
@@ -4633,7 +4706,6 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     child: ManagedSession,
     event: "user-guidance" | "user-retry",
   ): void {
-    if (!child.subagentParentId) return;
     const action = event === "user-retry"
       ? "The user is retrying this subagent's turn."
       : "The user sent new guidance directly to this subagent and may be adjusting its task.";
@@ -4647,58 +4719,25 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     child: ManagedSession,
     notice: Pick<AgentMailEnvelope, "event" | "cause" | "body">,
   ): void {
-    const leadId = this.subagentReplyTarget(child);
-    if (!leadId) return;
-    const pending = this.pendingSubagentNotices.get(leadId);
-    if (pending) clearTimeout(pending.timer);
-    const notices = pending?.notices ?? [];
-    notices.push({
-      at: new Date().toISOString(), from: child.manifest.sessionId, to: leadId,
+    const dispatch = this.activeSubagentDispatches.get(child.manifest.sessionId);
+    if (!dispatch) return;
+    this.mailDelivery.send({
+      at: new Date().toISOString(), from: child.manifest.sessionId, to: dispatch.replyToSessionId,
       kind: "lifecycle", ...notice,
-    });
-    const timer = setTimeout(() => this.flushSubagentNotices(leadId), 5_000);
-    timer.unref();
-    this.pendingSubagentNotices.set(leadId, { notices, timer });
+    }, "user-operation");
   }
 
-  private flushSubagentNotices(leadId: string): void {
-    const batch = this.pendingSubagentNotices.get(leadId);
-    if (!batch) return;
-    const { notices, timer } = batch;
-    const first = notices[0];
-    const envelope: Omit<AgentMailEnvelope, "delivered"> = notices.length === 1 ? first : {
-      at: first.at,
-      from: "user",
-      to: leadId,
-      kind: "lifecycle",
-      event: "user-operations",
-      body: notices.map(({ from, body }) => {
-        const label = this.sessionAlias(from);
-        return `- ${label ? `${label} (Session ID ${from})` : from}: ${body}`;
-      }).join("\n"),
-    };
-    try {
-      this.deliverEnvelope(leadId, envelope, false);
-      clearTimeout(timer);
-      this.pendingSubagentNotices.delete(leadId);
-    } catch (error) {
-      console.warn("Could not deliver subagent operation notices:", error);
-    }
-  }
-
-  private deliverSubagentMail(
-    child: ManagedSession,
-    notice: Pick<AgentMailEnvelope, "event" | "cause" | "body">,
-  ): void {
-    const leadId = this.subagentReplyTarget(child);
-    if (!leadId) return;
-    this.deliverEnvelope(leadId, {
+  private deliverMailOutcome(child: ManagedSession, assignment: MailAssignment, outcome: ChildOutcome): void {
+    this.mailDelivery.send({
       at: new Date().toISOString(),
       from: child.manifest.sessionId,
-      to: leadId,
+      to: assignment.replyToSessionId,
       kind: "lifecycle",
-      ...notice,
-    });
+      event: outcome.event,
+      cause: outcome.cause,
+      body: outcome.body,
+      ...(assignment.origin === "peer-message" && { peer: true }),
+    }, "outcome");
   }
 
   /**
@@ -4713,11 +4752,11 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
   private deliverEnvelope(
     targetSessionId: string,
     envelope: Omit<AgentMailEnvelope, "delivered">,
-    wake = true,
+    wake: boolean,
   ): void {
     const dirs = getSessionDirs(this.config.dataDir, targetSessionId);
     if (!dirs || !existsSync(dirs.recordsDir)) return;
-    const target = this.sessions.get(targetSessionId);
+    const target = this.mailClosing ? undefined : this.sessions.get(targetSessionId);
     if (!target) {
       appendAgentMail(dirs.recordsDir, { ...envelope, delivered: false });
       return;
@@ -4729,12 +4768,12 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       { ...envelope, delivered: true },
       this.agentMailLabel(envelope, target),
     );
-    // Operation notices, queued subagents, and idle members of a group being
-    // stopped receive mail as context without starting another turn.
-    if (!wake || this.queuedSubagentIds.has(targetSessionId) || (
-      target.runState.isIdle() &&
-      [...this.stoppingAgentGroups].some((group) => group.has(targetSessionId))
-    )) {
+    // A plain Stop also keeps incoming mail in context after clearing Pi's queue.
+    const handoff = this.queueJumps.get(targetSessionId);
+    const groupStopping = target.runState.isIdle() &&
+      [...this.stoppingAgentGroups].some((group) => group.has(targetSessionId));
+    if (!wake || this.queuedSubagentIds.has(targetSessionId) || groupStopping ||
+      (!handoff && target.runState.state() === "stopping")) {
       void target.session
         .sendCustomMessage(
           { customType: "agent-team", content: fragment, display: true, details: { from: envelope.from, event: envelope.event ?? null } },
@@ -4743,25 +4782,30 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         .catch(() => {});
       return;
     }
-    const pendingMail = this.interruptMail.get(targetSessionId);
-    if (pendingMail) {
-      pendingMail.push(fragment);
+    if (handoff) {
+      handoff.fragments.push(fragment);
       return;
     }
-    void this.deliverWakeMail(target, fragment);
+    const assignment: MailAssignment | undefined = envelope.peer && envelope.kind === "message"
+      ? { origin: "peer-message", replyToSessionId: envelope.from }
+      : undefined;
+    void this.deliverWakeMail(target, fragment, assignment);
   }
 
-  private async deliverWakeMail(target: ManagedSession, fragment: string): Promise<void> {
+  private async deliverWakeMail(target: ManagedSession, fragment: string, peerAssignment?: MailAssignment): Promise<void> {
     if (!target.runState.isIdle()) {
       await target.session.steer(fragment).catch(() => {});
       return;
     }
     try {
-      const handle = this.runPromptWithLineage(target, fragment);
+      const handle = this.runPromptWithLineage(target, fragment, { peerAssignment });
       void handle.completion.catch(() => {});
     } catch (error) {
       if (error instanceof SessionBusyError) {
         await target.session.steer(fragment).catch(() => {});
+      } else if (peerAssignment) {
+        const outcome = describeChildOutcome({ status: "failed" }, { error: String(error), peer: true });
+        if (outcome) this.deliverMailOutcome(target, peerAssignment, outcome);
       }
     }
   }
@@ -4771,7 +4815,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     target: ManagedSession,
   ): string {
     const { from } = envelope;
-    if (from === "user") return "user";
+    if (from === "user" || from === "system") return from;
     if (target.subagentParentId === from) return "lead";
     const alias = this.sessionAlias(from) ?? from;
     // Another conversation: its Session ID is the address to answer with.
@@ -5029,15 +5073,15 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         branchId: managed.branchId,
       });
     }
-    // A child that died with the app tells its lead so on reopen (card 8);
-    // the stale run is reconciled once, so this mail is sent once.
+    // Reconciliation reports to the sender recorded when this run started.
     const reconciled =
       staleRun?.status === "accepted"
         ? reconciledRuns.find((run) => run.runId === staleRun.runId)
         : undefined;
-    if (reconciled && managed.subagentParentId) {
-      const outcome = describeChildOutcome(reconciled);
-      if (outcome) this.deliverSubagentOutcome(managed, outcome);
+    if (reconciled?.mailAssignment) {
+      const assignment = reconciled.mailAssignment;
+      const outcome = describeChildOutcome(reconciled, { peer: assignment.origin === "peer-message" });
+      if (outcome) this.deliverMailOutcome(managed, assignment, outcome);
     }
     return managed;
   }
@@ -5373,7 +5417,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     managed: ManagedSession,
     error: string,
   ): Promise<boolean> {
-    if (!managed.subagentParentId || managed.subagentModelChain.length === 0) {
+    if (managed.pendingInterruptionCause || !managed.subagentParentId || managed.subagentModelChain.length === 0) {
       return false;
     }
     return this.trySubagentModelFallback(managed, error);
@@ -5440,6 +5484,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       );
       if (!resolved) continue;
       await this.switchLiveModel(managed, resolved, { ...next });
+      if (managed.pendingInterruptionCause) return false;
       appendSessionEvent(managed.manifest.recordsDir, {
         sessionId: managed.manifest.sessionId,
         type: "model_fallback",
@@ -5734,12 +5779,13 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     overrides?: Partial<SessionSnapshot>,
   ): SessionSnapshot {
     const header = readV4SessionHeader(managed.manifest.recordsDir);
+    const jumping = this.queueJumps.get(managed.manifest.sessionId)?.text;
     return {
       sessionId: managed.manifest.sessionId,
       status: managed.runState.state(),
       pending: managed.runState.pendingChanges(),
       thinking: managed.thinking,
-      queue: managed.runState.queue,
+      queue: jumping ? { ...managed.runState.queue, jumping } : managed.runState.queue,
       currentDomain: managed.selectors.kbDomain,
       rolePresetSlug: managed.selectors.rolePresetSlug,
       soulSlug: managed.selectors.soulSlug,

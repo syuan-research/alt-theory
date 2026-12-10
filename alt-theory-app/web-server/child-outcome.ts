@@ -21,10 +21,11 @@ export interface ChildOutcome {
 
 export function describeChildOutcome(
   run: Pick<RunRecord, "status" | "interruptionCause">,
-  detail: { answer?: string | null; error?: string | null } = {},
+  detail: { answer?: string | null; error?: string | null; peer?: boolean } = {},
 ): ChildOutcome | null {
   const outcome = runOutcome(run);
   if (!outcome) return null;
+  const agent = detail.peer ? "conversation" : "subagent";
   if (outcome === "completed") {
     return {
       event: "completed",
@@ -37,7 +38,7 @@ export function describeChildOutcome(
     return {
       event: "failed",
       cause: null,
-      body: `The subagent's turn failed: ${detail.error?.trim() || "unknown error"}`,
+      body: `The ${agent}'s turn failed: ${detail.error?.trim() || "unknown error"}`,
       statusWord: "failed",
     };
   }
@@ -67,13 +68,13 @@ export function describeChildOutcome(
     case "process_exit":
       return {
         ...interrupted,
-        body: "The app closed while this subagent was running. Its completed work is kept; message it with send_to_agent to continue.",
+        body: `The app closed while this ${agent} was running. Its completed work is kept; message it with send_to_agent to continue.`,
         statusWord: "interrupted (app closed)",
       };
     default:
       return {
         ...interrupted,
-        body: "The subagent's turn was stopped. Its completed work is kept; it can continue from the break point.",
+        body: `The ${agent}'s turn was stopped. Its completed work is kept; it can continue from the break point.`,
         statusWord: "interrupted",
       };
   }

@@ -17,6 +17,7 @@ const root = mkdtempSync(join(tmpdir(), "alt-theory-pi-history-"));
 const requests: Request[] = [];
 const quotaPrompt = "continue after quota [notool]";
 let quotaFailures = 0;
+let holdReached: (() => void) | undefined;
 
 /** Answers with one `ls`/`bash` call and then text; "[notool]" answers directly. */
 const model = createServer(async (req: IncomingMessage, res: ServerResponse) => {
@@ -32,6 +33,10 @@ const model = createServer(async (req: IncomingMessage, res: ServerResponse) => 
     return;
   }
   const lastUser = JSON.stringify(request.messages.filter((m) => m.role === "user").at(-1) ?? "");
+  if (lastUser.includes("[hold]")) {
+    holdReached?.();
+    return;
+  }
   const tool = (request.tools ?? []).map((t) => t.function?.name).find((name) => name === "bash" || name === "ls");
   const answer = !tool || request.messages.at(-1)?.role === "tool" || lastUser.includes("[notool]") || quotaTurn;
   res.writeHead(200, { "content-type": "text/event-stream" });
@@ -178,6 +183,33 @@ test("Alt projects one prompt and applies permission changes without exposing in
     const quotaUserEntries = history(sessionId).filter((entry) =>
       entry.type === "message" && entry.message?.role === "user" && JSON.stringify(entry.message.content).includes(quotaPrompt));
     assert.equal(quotaUserEntries.length, 1);
+
+    const other = client(serverPort);
+    await other.open;
+    try {
+      const follow = other.wait(["session_opened"]);
+      other.send({ type: "open_session", payload: { sessionId } });
+      await follow;
+
+      const held = new Promise<void>((resolveHold) => { holdReached = resolveHold; });
+      c.send({ type: "prompt", payload: "long answer [hold]" });
+      await held;
+      const queued = other.wait(["queue_updated"], (event) => event.payload.steering.includes("priority [notool]"));
+      c.send({ type: "prompt", payload: "priority [notool]" });
+      await queued;
+
+      const stopping = other.wait(["session_updated"], (event) => event.payload.status === "stopping");
+      const delivered = other.wait(["user_steered"], (event) => event.payload.text === "priority [notool]");
+      const finished = c.wait(["run_completed"]);
+      const receipt = c.wait(["request_done", "error"], (event) => event.payload.requestId === "jump");
+      c.send({ type: "send_queued_now", payload: { text: "priority [notool]" }, requestId: "jump" });
+      assert.equal((await stopping).payload.queue.jumping, "priority [notool]");
+      await delivered;
+      assert.equal((await receipt).type, "request_done");
+      assert.equal((await finished).payload.snapshot.queue.jumping, undefined);
+    } finally {
+      other.close();
+    }
   } finally {
     c.close();
     instance.httpServer.close();

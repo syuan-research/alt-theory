@@ -756,6 +756,7 @@ app.on("activate", () => {
 app.on("before-quit", async () => {
   try {
     if (backendInstance && backendInstance.httpServer) {
+      backendInstance.flushPendingAgentMailOnExit();
       await new Promise((resolve) =>
         backendInstance.httpServer.close(() => resolve())
       );

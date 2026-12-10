@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ServerMessage, SessionSnapshot } from "@/api/types";
-import { initialConversationState, reduce, type ConversationInput } from "./conversation.ts";
-import { runPhaseLabels, runStateView } from "./runState.ts";
+import { initialConversationState, queuedTexts, reduce, type ConversationInput } from "./conversation.ts";
+import { requestLabel, runPhaseLabels, runStateView } from "./runState.ts";
 
 const snapshot = (patch: Partial<SessionSnapshot> = {}): SessionSnapshot => ({
   sessionId: "s1",
@@ -64,5 +64,35 @@ test("Stop reads as stopping over its running turn", () => {
     ]),
   );
   assert.equal(stopping.label, runPhaseLabels().stopping);
+  assert.equal(stopping.stopping, true);
+  const elsewhere = runStateView(run(opened({ status: "stopping" })));
+  assert.equal(elsewhere.label, stopping.label);
+  assert.equal(elsewhere.stopping, true);
   assert.equal(runPhaseLabels().queued, "Queued — the agent sees it at its next step");
+});
+
+test("queue jump is visible before the receipt and on a second window until the handoff clears it", () => {
+  const text = "Send this first";
+  const request = {
+    id: "jump", from: "s1", status: "sent",
+    message: { type: "send_queued_now", payload: { text } },
+  } as const;
+  const firstWindow = runStateView(run([...opened({ status: "queued" }), { type: "request", request }]));
+  assert.equal(requestLabel(request), "Jumping the queue…");
+  assert.equal(firstWindow.label, "Jumping the queue…");
+  assert.equal(firstWindow.jumping, text);
+
+  const secondWindow = run(opened({ status: "stopping", queue: { steering: [], followUp: [], jumping: text } }));
+  assert.equal(runStateView(secondWindow).label, firstWindow.label);
+  assert.deepEqual(queuedTexts(secondWindow), [text]);
+
+  const handedOff = reduce(secondWindow, server({
+    type: "session_updated", payload: snapshot({ status: "running", queue: { steering: [], followUp: [], jumping: text } }),
+  }));
+  const cleared = reduce(handedOff, server({
+    type: "queue_updated", payload: { steering: [], followUp: ["later"], jumping: null },
+  }));
+  assert.deepEqual(queuedTexts(cleared), ["later"]);
+  assert.equal(runStateView(cleared).jumping, null);
+  assert.equal(runStateView(cleared).stopping, false);
 });

@@ -171,7 +171,7 @@ export interface SessionSnapshot {
   pending?: PendingChanges;
   thinking?: ResolvedThinking;
   /** Pi's prompt queue for this session (steer = next API call). */
-  queue?: { steering: string[]; followUp: string[] };
+  queue?: { steering: string[]; followUp: string[]; jumping?: string };
   currentDomain: string;
   rolePresetSlug: string | null;
   soulSlug: string | null;
@@ -796,6 +796,7 @@ export type ServerMessage =
       payload: {
         steering: string[];
         followUp: string[];
+        jumping?: null;
         restored?: string[];
         restoredAttachments?: string[];
         /** One hand-back, however many windows show it: a draft takes it once. */

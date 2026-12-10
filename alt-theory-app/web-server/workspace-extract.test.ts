@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import test from "node:test";
 import JSZip from "jszip";
 import { extractUploadedBinary } from "./workspace-extract.js";
+import { createDocumentTool } from "./document-tool.js";
 
 const slideXml = (texts: string[]) =>
   `<?xml version="1.0"?><p:sld xmlns:p="p" xmlns:a="a"><p:cSld>${texts
@@ -28,6 +29,14 @@ test("pptx extraction returns per-slide markdown in slide order", async () => {
   assert.deepEqual(slideOrder, [1, 2, 10]);
   assert.ok(result.content.includes("Title here"));
   assert.ok(result.content.includes("Second slide"));
+
+  const tool = createDocumentTool(() => ({ cwd: dir, extractedDir: join(dir, "extracted") }));
+  const converted = await tool.execute("convert", { path: filePath }, undefined, undefined, {} as never);
+  assert.equal(readFileSync((converted.details as { path: string }).path, "utf8"), result.content);
+  const stop = new AbortController();
+  const converting = tool.execute("stop", { path: filePath }, stop.signal, undefined, {} as never);
+  stop.abort();
+  await assert.rejects(converting, { name: "AbortError" });
 });
 
 test("pptx with no slides is rejected", async () => {

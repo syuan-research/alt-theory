@@ -3139,6 +3139,7 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
     app,
     httpServer,
     wss,
+    flushPendingAgentMailOnExit: () => sessionService.flushPendingAgentMailOnExit(),
     // Called in-process by the desktop shell. The HTTP API uses session-scoped addresses.
     desktopFiles: {
       locate(paths: string[]) {

@@ -344,13 +344,18 @@ test("replay: Stop with a pending role switch still ends the turn in the window"
     await window.ask({ type: "switch_role_preset", payload: { rolePresetSlug: "alternate" } }, () =>
       service.switchAssetSelectors(sessionId, { rolePresetSlug: "alternate" }),
     );
-    // Pi's order: Stop settles (and replaces the instance) before the run's
-    // own finally reaches finishRun.
+    // Stop announces itself immediately. The run's finally owns the one
+    // settlement and can replace the runtime before emitting its outcome.
     managed.session.abort = async () => {};
-    await window.ask({ type: "abort" }, () => service.abort(sessionId, "user_stop", "user_abort"));
-    assert.notEqual((service as any).sessions.get(sessionId), managed, "replaced at Stop's settle");
-    release();
-    await managed.runSettlement;
+    const stopping = window.ask({ type: "abort" }, () => service.abort(sessionId, "user_stop", "user_abort"));
+    try {
+      assert.equal(window.state.snapshot?.status, "stopping");
+      assert.equal((service as any).sessions.get(sessionId), managed);
+    } finally {
+      release();
+      await stopping;
+    }
+    assert.notEqual((service as any).sessions.get(sessionId), managed, "replaced once the run settled");
     assert.equal(window.state.settledRuns, 1, "run_failed reached the window through the live instance");
     assert.deepEqual(window.state.turn.parts, []);
     assert.equal(window.state.snapshot?.rolePresetSlug, "alternate");
