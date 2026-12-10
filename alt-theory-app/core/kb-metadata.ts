@@ -9,6 +9,8 @@ import { parseFrontmatter } from "@earendil-works/pi-coding-agent";
  */
 export const KB_CARD_FILE = "at-kb.md";
 export const KB_INDEX_FILE = "at-kb-index.tsv";
+export const KB_ENTRY_FIELD = "at-kb-entry";
+export const KB_ENTRY_SUMMARY = "summary";
 /** The selection that reads no knowledge base. */
 export const KB_DISABLED_DOMAIN = "none";
 
@@ -21,61 +23,121 @@ export interface KbLibrary {
   source?: "added";
 }
 
-export function readKbCard(dir: string): { name?: string; description?: string } {
+export interface KbCard {
+  name?: string;
+  description?: string;
+  /** Optional relative subfolder (e.g. "summaries") that holds all summaries. */
+  summariesDir?: string;
+}
+
+function normalizeRelPath(value: string): string {
+  return value.trim().split("\\").join("/").replace(/^\.\//, "").replace(/\/+$/, "");
+}
+
+export function readKbCard(dir: string): KbCard {
   const path = join(dir, KB_CARD_FILE);
   if (!existsSync(path)) return {};
   try {
     const { frontmatter } = parseFrontmatter<Record<string, unknown>>(readFileSync(path, "utf-8"));
     const text = (value: unknown) =>
       typeof value === "string" && value.trim() ? value.trim() : undefined;
-    return { name: text(frontmatter.name), description: text(frontmatter.description) };
+    const rawSummariesDir = text(frontmatter.summaries_dir) ?? text(frontmatter.summariesDir);
+    return {
+      name: text(frontmatter.name),
+      description: text(frontmatter.description),
+      summariesDir: rawSummariesDir ? normalizeRelPath(rawSummariesDir) : undefined,
+    };
   } catch {
     return {};
   }
 }
 
-/** Entry files of a library: its Markdown, minus the card and nested libraries. */
-function entryFiles(dir: string, root = dir): string[] {
+function hasSummaryMarker(filePath: string): boolean {
+  try {
+    const raw = readFileSync(filePath, "utf-8");
+    if (!raw.startsWith("---")) return false;
+    const { frontmatter } = parseFrontmatter<Record<string, unknown>>(raw);
+    const val = frontmatter[KB_ENTRY_FIELD];
+    return typeof val === "string" && val.trim().toLowerCase() === KB_ENTRY_SUMMARY;
+  } catch {
+    return false;
+  }
+}
+
+/** Summary entry files of a library: only Markdown explicitly marked with
+ *  `at-kb-entry: summary`, or inside `summaries_dir` when declared on `at-kb.md`.
+ *  Converted originals, drafts, and notes beside summaries are ignored. */
+function summaryFiles(dir: string, summariesDir?: string, root = dir): string[] {
+  if (!existsSync(dir)) return [];
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     if (entry.name.startsWith(".")) return [];
     const path = join(dir, entry.name);
     if (entry.isDirectory()) {
-      return existsSync(join(path, KB_CARD_FILE)) ? [] : entryFiles(path, root);
+      return existsSync(join(path, KB_CARD_FILE)) ? [] : summaryFiles(path, summariesDir, root);
     }
     if (!entry.isFile() || extname(entry.name).toLowerCase() !== ".md") return [];
     if (dir === root && entry.name === KB_CARD_FILE) return [];
-    return [relative(root, path).split("\\").join("/")];
+    const rel = normalizeRelPath(relative(root, path));
+    if (summariesDir) {
+      return rel.startsWith(`${summariesDir}/`) ? [rel] : [];
+    }
+    return hasSummaryMarker(path) ? [rel] : [];
   });
 }
 
+export interface KbIndexInspection {
+  unlisted: number;
+  missing: number;
+  unlistedFiles: string[];
+  missingFiles: string[];
+}
+
 /**
- * Item-level check only: does the index's first column list exactly the
- * library's entry files? Field contents are the agent's to keep right.
+ * Item-level check: compare `at-kb-index.tsv`'s first column against disk
+ * existence (dead links) and recognized summary files (unlisted summaries).
  */
-export function checkKbIndex(dir: string): { unlisted: number; missing: number } | "no-index" {
-  const path = join(dir, KB_INDEX_FILE);
-  if (!existsSync(path)) return "no-index";
+export function inspectKbIndex(dir: string): KbIndexInspection | "missing-dir" | "no-index" {
+  if (!existsSync(dir)) return "missing-dir";
+  const indexPath = join(dir, KB_INDEX_FILE);
+  if (!existsSync(indexPath)) return "no-index";
   const listed = new Set(
-    readFileSync(path, "utf-8")
+    readFileSync(indexPath, "utf-8")
       .split(/\r?\n/)
       .slice(1)
-      .map((line) => line.split("\t")[0].trim().split("\\").join("/").replace(/^\.\//, ""))
+      .map((line) => normalizeRelPath(line.split("\t")[0] ?? ""))
       .filter(Boolean),
   );
-  const files = entryFiles(dir);
+  const missingFiles = [...listed].filter((rel) => !existsSync(join(dir, rel))).sort();
+  const card = readKbCard(dir);
+  const summaries = summaryFiles(dir, card.summariesDir);
+  const unlistedFiles = summaries.filter((rel) => !listed.has(rel)).sort();
   return {
-    unlisted: files.filter((file) => !listed.delete(file)).length,
-    missing: listed.size,
+    unlisted: unlistedFiles.length,
+    missing: missingFiles.length,
+    unlistedFiles,
+    missingFiles,
   };
+}
+
+export function checkKbIndex(dir: string): { unlisted: number; missing: number } | "missing-dir" | "no-index" {
+  const result = inspectKbIndex(dir);
+  if (typeof result === "string") return result;
+  return { unlisted: result.unlisted, missing: result.missing };
 }
 
 function indexNote(library: KbLibrary): string | null {
   const check = checkKbIndex(library.dir);
+  if (check === "missing-dir") {
+    return `Note: ${library.name}'s folder (${library.dir}) was not found on disk. Mention briefly to the user if relevant; do not audit unless asked.`;
+  }
   if (check === "no-index") {
-    return `${library.name} has no ${KB_INDEX_FILE} yet; when you use it, tell the user and offer to write one.`;
+    return `Note: ${library.name} has no ${KB_INDEX_FILE} yet. Mention briefly to the user if relevant; do not audit unless asked.`;
   }
   if (!check.unlisted && !check.missing) return null;
-  return `${library.name}'s index does not match its summaries (${check.unlisted} not listed, ${check.missing} listed but absent); when you use it, tell the user and offer to update the index.`;
+  const parts: string[] = [];
+  if (check.unlisted) parts.push(`${check.unlisted} unlisted`);
+  if (check.missing) parts.push(`${check.missing} missing`);
+  return `Note: ${library.name}'s ${KB_INDEX_FILE} differs from its summaries (${parts.join(", ")}). Mention briefly to the user if helpful; do not audit or fix unless asked.`;
 }
 
 export function formatKbPrompt(libraries: KbLibrary[], settingsPath: string | null): string {

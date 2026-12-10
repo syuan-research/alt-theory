@@ -1925,7 +1925,7 @@ function RoleKbPanel() {
           const saved = await saveAssetDirs({
             kbDirs: [...dirs.extraKbDirs, path],
           });
-          setDirs({ ...dirs, extraKbDirs: saved.extraKbDirs });
+          setDirs({ ...dirs, extraKbDirs: saved.extraKbDirs, missingKbDirs: saved.missingKbDirs });
           setNotice(
             saved.extraKbDirs.includes(path) ||
               saved.extraKbDirs.some((d) => path.startsWith(d))
@@ -1940,12 +1940,34 @@ function RoleKbPanel() {
     );
   };
 
+  const changeKbDir = (oldDir: string) => {
+    void pickDirectory("Full path of the new knowledge folder location:").then(
+      async (path) => {
+        if (!path || !dirs || path === oldDir) return;
+        try {
+          const next = dirs.extraKbDirs.map((d) => (d === oldDir ? path : d));
+          const saved = await saveAssetDirs({ kbDirs: next });
+          setDirs({ ...dirs, extraKbDirs: saved.extraKbDirs, missingKbDirs: saved.missingKbDirs });
+          const updated = saved.extraKbDirs.some((d) => d === path || path.startsWith(d));
+          setNotice(
+            updated
+              ? t("Knowledge folder path updated.")
+              : t("That folder could not be used (does it exist?)."),
+          );
+          void app.refreshDiscovery();
+        } catch (err) {
+          setNotice(err instanceof Error ? err.message : t("Could not update folder"));
+        }
+      },
+    );
+  };
+
   const removeKbDir = (dir: string) => {
     if (!dirs) return;
     void saveAssetDirs({
       kbDirs: dirs.extraKbDirs.filter((d) => d !== dir),
     }).then((saved) => {
-      setDirs({ ...dirs, extraKbDirs: saved.extraKbDirs });
+      setDirs({ ...dirs, extraKbDirs: saved.extraKbDirs, missingKbDirs: saved.missingKbDirs });
       void app.refreshDiscovery();
     });
   };
@@ -1995,20 +2017,37 @@ function RoleKbPanel() {
             </li>
           ))}
         </ul>
-        {dirs?.extraKbDirs.map((dir) => (
-          <div className="folder-row" key={dir}>
-            <i className="ph ph-folder" aria-hidden="true" />
-            <div className="grow"><div className="nm">{folderLabel(dir)}</div><div className="path">{dir}</div></div>
-            <button
-              className="icon-x"
-              data-tip={t("Stop scanning this folder (the folder itself is not deleted)")}
-              aria-label={t("Stop scanning this folder (the folder itself is not deleted)")}
-              onClick={() => removeKbDir(dir)}
-            >
-              <i className="ph ph-x" aria-hidden="true" />
-            </button>
-          </div>
-        ))}
+        {dirs?.extraKbDirs.map((dir) => {
+          const missing = dirs.missingKbDirs?.includes(dir) ?? false;
+          return (
+            <div className={`folder-row${missing ? " missing" : ""}`} key={dir}>
+              <i className="ph ph-folder" aria-hidden="true" />
+              <div className="grow">
+                <div className="nm">
+                  {folderLabel(dir)}
+                  {missing ? <span className="kb-missing-tag">{t("Folder not found")}</span> : null}
+                </div>
+                <div className="path">{dir}</div>
+              </div>
+              <button
+                type="button"
+                className="flat"
+                data-tip={t("Change path")}
+                onClick={() => changeKbDir(dir)}
+              >
+                {t("Change path")}
+              </button>
+              <button
+                className="icon-x"
+                data-tip={t("Stop scanning this folder (the folder itself is not deleted)")}
+                aria-label={t("Stop scanning this folder (the folder itself is not deleted)")}
+                onClick={() => removeKbDir(dir)}
+              >
+                <i className="ph ph-x" aria-hidden="true" />
+              </button>
+            </div>
+          );
+        })}
       </div>
     </div>
   );

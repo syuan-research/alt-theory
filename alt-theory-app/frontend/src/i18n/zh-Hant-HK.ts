@@ -1182,7 +1182,12 @@ const catalog: Record<string, string> = {
   "Reader options": "閱讀器選項",
   "Word wrap": "自動換行",
   "Empty table.": "空表格。",
-  "{rows} rows · {cols} columns": "{rows} 行 · {cols} 欄"
+  "{rows} rows · {cols} columns": "{rows} 行 · {cols} 欄",
+  "Change path": "更改路徑",
+  "Folder not found": "路徑不存在",
+  "Knowledge folder path updated.": "知識庫路徑已更新。",
+  "That folder could not be used (does it exist?).": "無法使用該資料夾（請確認路徑是否存在）。",
+  "Could not update folder": "無法更新資料夾"
 };
 
 export default catalog;

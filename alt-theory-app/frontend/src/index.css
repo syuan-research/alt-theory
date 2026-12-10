@@ -1753,6 +1753,9 @@
     padding: var(--space-tight);
   }
   .change-preview-body pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: var(--fs-secondary); }
+  .source-chunk { content-visibility: auto; contain-intrinsic-size: auto 1800px; }
+  .preview .change-preview-body .markdown-body > * { content-visibility: auto; contain-intrinsic-size: auto 64px; }
+  .msgs > .msg, .child-msgs > .msg { content-visibility: auto; contain-intrinsic-size: auto 120px; }
   .change-preview-body.no-wrap pre { white-space: pre; overflow-wrap: normal; }
   .change-preview-body.no-wrap .file-edit,
   .change-preview-body.no-wrap .file-edit-mirror { white-space: pre; overflow-wrap: normal; }
@@ -1825,6 +1828,19 @@
   .open-file-reader { display: flex; flex-direction: column; flex: 1; min-height: 0; }
   .open-file-reader[hidden] { display: none; }
   .open-files > .rp-empty { flex: 1; }
+  .open-file-list { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: auto; gap: 2px; padding: var(--space-hair) 0; }
+  .open-file-list-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-tight); padding: 0 var(--space-hair) var(--space-tight); }
+  .open-file-row { display: flex; align-items: flex-start; gap: var(--space-tight); padding: 6px var(--space-tight); border-radius: var(--r-sm); cursor: pointer; min-width: 0; }
+  .open-file-row:hover { background: var(--selected); }
+  .open-file-row-icon { flex: 0 0 auto; margin-top: 2px; color: var(--text-3); font-size: var(--fs-primary); }
+  .open-file-row-text { flex: 1; min-width: 0; }
+  .open-file-row-name { color: var(--ink); font-size: var(--fs-primary); line-height: 1.35; overflow-wrap: anywhere; }
+  .open-file-row-path { color: var(--text-3); font-family: var(--mono); font-size: var(--fs-micro); line-height: 1.3; overflow-wrap: anywhere; margin-top: 1px; }
+  .open-file-row-actions { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 2px; opacity: 0; transition: opacity 0.1s; }
+  .open-file-row:hover .open-file-row-actions, .open-file-row:focus-within .open-file-row-actions { opacity: 1; }
+  .open-file-row-btn { border: 0; background: none; color: var(--text-3); padding: 2px 4px; border-radius: var(--r-sm); cursor: pointer; display: inline-flex; align-items: center; }
+  .open-file-row-btn:hover { background: var(--surface); color: var(--ink); }
+  .kb-missing-tag { margin-left: 8px; font-size: var(--fs-micro); font-weight: 400; color: var(--danger); }
   /* The save row and the footer sit inside the card in the pane's previews
      (owner 2026-11-25): the card keeps its box when they come or go, so
      switching between open files never moves its edges. They lie over the

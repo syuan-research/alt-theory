@@ -534,27 +534,44 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
     res.json({ ok: true, precedence: value });
   });
 
-  // --- User-added role/KB locations (v1.3.0-alpha.5, add-only) ---
+  // --- User-added role/KB locations (v1.3.0-alpha.5, add/retarget/remove) ---
+  const missingDirs = (dirs: string[]): string[] =>
+    dirs.filter((dir) => !(statSync(dir, { throwIfNoEntry: false })?.isDirectory() ?? false));
   app.get("/api/settings/asset-dirs", (_req, res) => {
     const settings = readAppSettings(dataDir);
+    const extraKbDirs = settings.extraKbDirs ?? [];
     res.json({
       userRolePresetsDir,
       extraRolePresetDirs: settings.extraRolePresetDirs ?? [],
-      extraKbDirs: settings.extraKbDirs ?? [],
+      extraKbDirs,
+      missingKbDirs: missingDirs(extraKbDirs),
       extraSkillDirs: SettingsManager.create(process.cwd(), getAgentDir()).getSkillPaths(),
     });
   });
   app.put("/api/settings/asset-dirs", async (req, res) => {
     const body = req.body as { roleDirs?: unknown; kbDirs?: unknown; skillDirs?: unknown };
-    const clean = (value: unknown): string[] | null =>
-      Array.isArray(value)
-        ? value
-            .filter((entry): entry is string => typeof entry === "string")
-            .map((entry) => resolve(entry))
-            .filter((entry) => existsSync(entry))
-        : null;
-    const roleDirs = clean(body.roleDirs);
-    const kbDirs = clean(body.kbDirs);
+    const current = readAppSettings(dataDir);
+    const clean = (value: unknown, previous: string[] = []): string[] | null => {
+      if (!Array.isArray(value)) return null;
+      const prevSet = new Set(previous.map((entry) => resolve(entry)));
+      const seen = new Set<string>();
+      const out: string[] = [];
+      for (const entry of value) {
+        if (typeof entry !== "string" || !entry.trim()) continue;
+        const resolved = resolve(entry);
+        if (seen.has(resolved)) continue;
+        // Keep previously registered paths even if temporarily missing on disk,
+        // so editing or adding another folder never silently drops a moved one.
+        if (!prevSet.has(resolved) && !(statSync(resolved, { throwIfNoEntry: false })?.isDirectory() ?? false)) {
+          continue;
+        }
+        seen.add(resolved);
+        out.push(resolved);
+      }
+      return out;
+    };
+    const roleDirs = clean(body.roleDirs, current.extraRolePresetDirs ?? []);
+    const kbDirs = clean(body.kbDirs, current.extraKbDirs ?? []);
     if (body.skillDirs !== undefined) {
       if (!Array.isArray(body.skillDirs) || body.skillDirs.some((value) => typeof value !== "string")) {
         res.status(400).json({ error: "Invalid skill folders" });
@@ -570,7 +587,6 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
       manager.setSkillPaths(paths);
       await manager.flush();
     }
-    const current = readAppSettings(dataDir);
     writeAppSettings(dataDir, {
       ...current,
       ...(roleDirs ? { extraRolePresetDirs: roleDirs } : {}),
@@ -578,10 +594,12 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
     });
     applyExtraAssetDirs();
     const saved = readAppSettings(dataDir);
+    const savedKbDirs = saved.extraKbDirs ?? [];
     res.json({
       ok: true,
       extraRolePresetDirs: saved.extraRolePresetDirs ?? [],
-      extraKbDirs: saved.extraKbDirs ?? [],
+      extraKbDirs: savedKbDirs,
+      missingKbDirs: missingDirs(savedKbDirs),
       extraSkillDirs: SettingsManager.create(process.cwd(), getAgentDir()).getSkillPaths(),
     });
   });

@@ -192,6 +192,7 @@ export interface AssetDirs {
   userRolePresetsDir: string;
   extraRolePresetDirs: string[];
   extraKbDirs: string[];
+  missingKbDirs?: string[];
 }
 
 /** A project on the Working folders page (v1.5.1). */
@@ -235,7 +236,7 @@ export async function saveAssetDirs(dirs: {
   roleDirs?: string[];
   kbDirs?: string[];
   skillDirs?: string[];
-}): Promise<{ ok: true; extraRolePresetDirs: string[]; extraKbDirs: string[]; extraSkillDirs: string[] }> {
+}): Promise<{ ok: true; extraRolePresetDirs: string[]; extraKbDirs: string[]; missingKbDirs?: string[]; extraSkillDirs: string[] }> {
   return fetchJson("/api/settings/asset-dirs", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },

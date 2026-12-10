@@ -111,23 +111,40 @@ test("a knowledge base is a folder with at-kb.md, found at any depth", () => {
   ]);
 });
 
-test("the index check compares listed files with entry files only", () => {
+test("the index check compares listed files with marked summaries only and ignores ordinary markdown", () => {
   const lib = mkdtempSync(join(tmpdir(), "alt-kb-index-"));
   mkdirSync(join(lib, "sub"));
   writeFileSync(join(lib, "at-kb.md"), "---\nname: Lib\n---\n");
-  writeFileSync(join(lib, "a.md"), "# a");
-  writeFileSync(join(lib, "sub", "b.md"), "# b");
+  writeFileSync(join(lib, "a.md"), "---\nat-kb-entry: summary\ntitle: A\n---\n# a");
+  writeFileSync(join(lib, "sub", "b.md"), "---\nat-kb-entry: summary\ntitle: B\n---\n# b");
+  // Converted originals and notes beside summaries must not trigger false positives.
+  writeFileSync(join(lib, "paper_converted.md"), "# full paper text");
+  writeFileSync(join(lib, "notes.md"), "---\ntitle: Draft note\n---\n# note");
   const library = { slug: "lib", name: "Lib", dir: lib };
   assert.equal(checkKbIndex(lib), "no-index");
-  assert.match(formatKbPrompt([library], null), /has no at-kb-index\.tsv yet/);
+  assert.match(formatKbPrompt([library], null), /has no at-kb-index\.tsv yet[\s\S]*do not audit unless asked/);
 
   // A Windows-written index may use backslashes or a leading ./
   writeFileSync(join(lib, "at-kb-index.tsv"), "file\ttitle\n./a.md\tA\nsub\\b.md\tB\n");
   assert.deepEqual(checkKbIndex(lib), { unlisted: 0, missing: 0 });
-  assert.doesNotMatch(formatKbPrompt([library], null), /index does not match/);
+  assert.doesNotMatch(formatKbPrompt([library], null), /differs from its summaries/);
 
-  writeFileSync(join(lib, "c.md"), "# c");
+  // Unlisted marked summary + missing listed file are both caught accurately.
+  writeFileSync(join(lib, "c.md"), "---\nat-kb-entry: summary\ntitle: C\n---\n# c");
   writeFileSync(join(lib, "at-kb-index.tsv"), "file\ttitle\na.md\tA\ngone.md\tG\n");
   assert.deepEqual(checkKbIndex(lib), { unlisted: 2, missing: 1 });
-  assert.match(formatKbPrompt([library], "/data/app-settings.json"), /2 not listed, 1 listed but absent[\s\S]*extraKbDirs/);
+  assert.match(formatKbPrompt([library], "/data/app-settings.json"), /2 unlisted, 1 missing[\s\S]*do not audit or fix unless asked[\s\S]*extraKbDirs/);
+
+  // Missing folder is reported as missing-dir rather than no-index.
+  assert.equal(checkKbIndex(join(lib, "nonexistent")), "missing-dir");
+
+  // Explicit summaries_dir on at-kb.md scopes unlisted check to that subfolder.
+  const scoped = mkdtempSync(join(tmpdir(), "alt-kb-scoped-"));
+  mkdirSync(join(scoped, "summaries"));
+  mkdirSync(join(scoped, "originals"));
+  writeFileSync(join(scoped, "at-kb.md"), "---\nname: Scoped\nsummaries_dir: summaries\n---\n");
+  writeFileSync(join(scoped, "summaries", "s1.md"), "# s1");
+  writeFileSync(join(scoped, "originals", "raw.md"), "# raw");
+  writeFileSync(join(scoped, "at-kb-index.tsv"), "file\ttitle\n");
+  assert.deepEqual(checkKbIndex(scoped), { unlisted: 1, missing: 0 });
 });

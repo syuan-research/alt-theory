@@ -90,7 +90,9 @@ structure; the list below says what each part carries):
    claims that the original lacks something: what the summary leaves out
    may still be in the original.
 
-Frontmatter (YAML): `title` (must contain the searchable concept or framework
+Frontmatter (YAML): `at-kb-entry: summary` (marks this file as a knowledge-base
+summary so deterministic index checks ignore converted originals and notes
+beside it), `title` (must contain the searchable concept or framework
 name), `author`, `year` (`forthcoming` for an unpublished work), `doi`,
 `content-tags` (a YAML list; every item is one of exactly these values:
 `theory`, `method`, `evidence`, `practice` — the last for normative
@@ -343,10 +345,15 @@ A knowledge base is a folder holding `at-kb.md`. When a summary goes into one:
    a summary updates its row in the same turn.
 3. For a new knowledge base, write `at-kb.md`: frontmatter `name` and
    `description` (one or two sentences on what it holds and which questions
-   it serves — conversations see this to choose it); a body only when its
-   summaries are written differently from this skill, such as the user's
-   guidance for other material.
-4. A knowledge base the app does not list yet: add its folder, or a parent
+   it serves — conversations see this to choose it), and optional
+   `summaries_dir` (e.g. `summaries`) if all summaries live in one subfolder;
+   a body only when its summaries are written differently from this skill,
+   such as the user's guidance for other material.
+4. After creating or batch-updating a knowledge base, run the deterministic
+   check script beside this skill to verify the index has no unlisted
+   summaries or missing links:
+   `node scripts/check-kb.cjs <knowledge-base-folder>`
+5. A knowledge base the app does not list yet: add its folder, or a parent
    holding several, to `extraKbDirs` in the app settings file named in your
    Knowledge Base context.
 
