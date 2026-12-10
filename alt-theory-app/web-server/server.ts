@@ -551,27 +551,39 @@ export function createAltTheoryServer(options: AltTheoryServerOptions = {}) {
   app.put("/api/settings/asset-dirs", async (req, res) => {
     const body = req.body as { roleDirs?: unknown; kbDirs?: unknown; skillDirs?: unknown };
     const current = readAppSettings(dataDir);
-    const clean = (value: unknown, previous: string[] = []): string[] | null => {
-      if (!Array.isArray(value)) return null;
-      const prevSet = new Set(previous.map((entry) => resolve(entry)));
+    const normKey = (p: string) => (process.platform === "win32" ? p.toLowerCase() : p);
+    const clean = (value: unknown, previous: string[] = []): { dirs: string[] | null; missing?: string } => {
+      if (!Array.isArray(value)) return { dirs: null };
+      const prevSet = new Set(previous.map((entry) => normKey(resolve(entry.trim()))));
       const seen = new Set<string>();
       const out: string[] = [];
       for (const entry of value) {
         if (typeof entry !== "string" || !entry.trim()) continue;
-        const resolved = resolve(entry);
-        if (seen.has(resolved)) continue;
+        const resolved = resolve(entry.trim());
+        const key = normKey(resolved);
+        if (seen.has(key)) continue;
         // Keep previously registered paths even if temporarily missing on disk,
         // so editing or adding another folder never silently drops a moved one.
-        if (!prevSet.has(resolved) && !(statSync(resolved, { throwIfNoEntry: false })?.isDirectory() ?? false)) {
-          continue;
+        if (!prevSet.has(key) && !(statSync(resolved, { throwIfNoEntry: false })?.isDirectory() ?? false)) {
+          return { dirs: null, missing: entry.trim() };
         }
-        seen.add(resolved);
+        seen.add(key);
         out.push(resolved);
       }
-      return out;
+      return { dirs: out };
     };
-    const roleDirs = clean(body.roleDirs, current.extraRolePresetDirs ?? []);
-    const kbDirs = clean(body.kbDirs, current.extraKbDirs ?? []);
+    const roleCheck = clean(body.roleDirs, current.extraRolePresetDirs ?? []);
+    if (roleCheck.missing) {
+      res.status(400).json({ error: `Folder does not exist: ${roleCheck.missing}` });
+      return;
+    }
+    const kbCheck = clean(body.kbDirs, current.extraKbDirs ?? []);
+    if (kbCheck.missing) {
+      res.status(400).json({ error: `Knowledge folder does not exist: ${kbCheck.missing}` });
+      return;
+    }
+    const roleDirs = roleCheck.dirs;
+    const kbDirs = kbCheck.dirs;
     if (body.skillDirs !== undefined) {
       if (!Array.isArray(body.skillDirs) || body.skillDirs.some((value) => typeof value !== "string")) {
         res.status(400).json({ error: "Invalid skill folders" });

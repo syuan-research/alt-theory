@@ -1188,7 +1188,8 @@ const catalog: Record<string, string> = {
   "Folder not found": "路径不存在",
   "Knowledge folder path updated.": "知识库路径已更新。",
   "That folder could not be used (does it exist?).": "无法使用该文件夹（请确认路径是否存在）。",
-  "Could not update folder": "无法更新文件夹"
+  "Could not update folder": "无法更新文件夹",
+  "Table view searches visible rows; switch to Source to search all rows": "表格视图仅搜索当前可见行，切到源码可搜索全部"
 };
 
 export default catalog;

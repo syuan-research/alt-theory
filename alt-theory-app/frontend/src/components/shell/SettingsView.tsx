@@ -1926,12 +1926,7 @@ function RoleKbPanel() {
             kbDirs: [...dirs.extraKbDirs, path],
           });
           setDirs({ ...dirs, extraKbDirs: saved.extraKbDirs, missingKbDirs: saved.missingKbDirs });
-          setNotice(
-            saved.extraKbDirs.includes(path) ||
-              saved.extraKbDirs.some((d) => path.startsWith(d))
-              ? t("Knowledge folder added.")
-              : t("That folder could not be added (does it exist?).")
-          );
+          setNotice(t("Knowledge folder added."));
           void app.refreshDiscovery();
         } catch (err) {
           setNotice(err instanceof Error ? err.message : t("Could not add folder"));
@@ -1948,12 +1943,7 @@ function RoleKbPanel() {
           const next = dirs.extraKbDirs.map((d) => (d === oldDir ? path : d));
           const saved = await saveAssetDirs({ kbDirs: next });
           setDirs({ ...dirs, extraKbDirs: saved.extraKbDirs, missingKbDirs: saved.missingKbDirs });
-          const updated = saved.extraKbDirs.some((d) => d === path || path.startsWith(d));
-          setNotice(
-            updated
-              ? t("Knowledge folder path updated.")
-              : t("That folder could not be used (does it exist?)."),
-          );
+          setNotice(t("Knowledge folder path updated."));
           void app.refreshDiscovery();
         } catch (err) {
           setNotice(err instanceof Error ? err.message : t("Could not update folder"));

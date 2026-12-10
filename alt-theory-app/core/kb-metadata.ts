@@ -54,7 +54,7 @@ export function readKbCard(dir: string): KbCard {
 
 function hasSummaryMarker(filePath: string): boolean {
   try {
-    const raw = readFileSync(filePath, "utf-8");
+    const raw = readFileSync(filePath, "utf-8").replace(/^\uFEFF/, "");
     if (!raw.startsWith("---")) return false;
     const { frontmatter } = parseFrontmatter<Record<string, unknown>>(raw);
     const val = frontmatter[KB_ENTRY_FIELD];

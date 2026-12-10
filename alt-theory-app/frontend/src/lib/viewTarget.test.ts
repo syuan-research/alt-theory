@@ -158,4 +158,12 @@ test("clicking an active rail button returns to its initial list before collapsi
   assert.deepEqual([backToList.rail, backToList.activeFile], ["open", null]);
   const openCollapsed = navigate(backToList, { type: "toggle", rail: "open" });
   assert.equal(openCollapsed.rail, null);
+
+  // Opening a new file while on the open-files list returns to the list on Back; forgetting another session stays on list.
+  const file2: ViewTarget = { kind: "file", sessionId: "a", root: "workspace", path: "b.md", absolutePath: "/p/b.md" };
+  const stayedOnList = navigate(openList, { type: "forget", sessionIds: ["other"] });
+  assert.equal(stayedOnList.activeFile, null);
+  const openedFromList = navigate(stayedOnList, { type: "open", target: file2 });
+  const backFromNewFile = navigate(openedFromList, { type: "back" });
+  assert.deepEqual([backFromNewFile.rail, backFromNewFile.activeFile], ["open", null]);
 });

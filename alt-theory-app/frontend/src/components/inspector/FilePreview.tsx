@@ -359,14 +359,26 @@ function TextFilePreview({
     return <SourcePre content={file.content} />;
   };
 
+  // If opening a deleted renderable file from Changes fails to load, fall back to Diff automatically.
+  useEffect(() => {
+    if (active === "rendered" && error && diff) {
+      onModeChange("diff");
+    }
+  }, [active, error, diff, onModeChange]);
+
   // Ctrl+F searches what is shown as text; rendered HTML (a sandboxed
   // iframe) is not searchable, so the bar closes there.
   const searchable = active === "diff" || (file !== null && !(active === "rendered" && media));
   // The mirror's relayout makes typing noticeably slower from about this size.
   const slowMirror = editText !== null && editText.length > 200_000;
+  const findNote = slowMirror
+    ? t("Large file: typing is slower while searching")
+    : active === "rendered" && tabular
+      ? t("Table view searches visible rows; switch to Source to search all rows")
+      : undefined;
   useFindTarget(
     bodyRef,
-    searchable ? (slowMirror ? { note: t("Large file: typing is slower while searching") } : {}) : null
+    searchable ? (findNote ? { note: findNote } : {}) : null
   );
 
   // Edit is searched through a mirror (issue 2026-09-28): a transparent copy

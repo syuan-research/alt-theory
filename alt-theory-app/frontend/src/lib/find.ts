@@ -199,7 +199,9 @@ const boundListeners = new Set<() => void>();
 
 export function bindFindHost(el: HTMLElement | null): void {
   if (bound === el) return;
+  bound?.classList.remove("find-active");
   bound = el;
+  bound?.classList.add("find-active");
   for (const listener of boundListeners) listener();
 }
 

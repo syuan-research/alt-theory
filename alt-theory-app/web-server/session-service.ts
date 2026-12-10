@@ -596,7 +596,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
   private readonly queuedSubagentIds = new Set<string>();
   private readonly pendingSubagentSpawns = new Set<{ parentId: string; controller: AbortController }>();
   private readonly stoppingAgentGroups = new Set<Set<string>>();
-  private readonly queueJumps = new Map<string, { text: string; fragments: string[] }>();
+  private readonly queueJumps = new Map<string, { text: string; fragments: string[]; cancelled?: boolean }>();
   private readonly mailDelivery = new AgentMailDelivery(
     (mail, wake) => this.deliverEnvelope(mail.to, mail, wake),
     (id) => this.sessionAlias(id),
@@ -2753,6 +2753,14 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     const managed = this.requireSession(sessionId);
     const settlement = managed.runSettlement;
     if (managed.runState.state() === "stopping") {
+      if (interruptionCause !== "user_continuation") {
+        const jump = this.queueJumps.get(sessionId);
+        if (jump) {
+          jump.cancelled = true;
+          managed.pendingInterruptionCause = interruptionCause;
+          if (interruptionCause === "user_abort") this.notifyUserSubagentStop(managed);
+        }
+      }
       await settlement;
       return;
     }
@@ -2839,6 +2847,26 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       managed.queuedAttachments.clear();
       managed.runState.queue = { steering: [], followUp: [] };
       await this.abort(sessionId, "interrupt_send_now", "user_continuation");
+      if (this.queueJumps.get(sessionId)?.cancelled) {
+        const live = this.sessions.get(sessionId);
+        if (live) {
+          const restoredAttachments = [
+            ...selectedAttachments,
+            ...rest.flatMap((item) => item.attachments),
+          ];
+          this.emit(live, {
+            type: "queue_updated",
+            payload: {
+              steering: [],
+              followUp: [],
+              restored: [text, ...rest.map((item) => item.text)],
+              ...(restoredAttachments.length > 0 ? { restoredAttachments } : {}),
+              restoredId: randomUUID(),
+            },
+          });
+        }
+        return;
+      }
       // A deferred selector switch may have replaced the managed runtime at
       // settle(); mark the instance that will actually receive message_start.
       this.requireSession(sessionId).pendingInterruptSendText = text;

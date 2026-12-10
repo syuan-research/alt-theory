@@ -28,7 +28,7 @@ function normalizeRel(p) {
 function readFrontmatterField(filePath, keys) {
   let raw;
   try {
-    raw = fs.readFileSync(filePath, 'utf-8');
+    raw = fs.readFileSync(filePath, 'utf-8').replace(/^\uFEFF/, '');
   } catch {
     return undefined;
   }

@@ -198,7 +198,11 @@ function openFile(state: PaneState, target: FileTarget | ChangeTarget, view?: Pr
   };
   const openFiles = previous ? state.openFiles.map((item) => (item.key === key ? open : item)) : [...state.openFiles, open];
   const leaving: PaneState["returnTo"] =
-    state.rail === "open" ? state.returnTo : { rail: state.rail, target: state.target };
+    state.rail === "open"
+      ? state.activeFile === null
+        ? { rail: "open", target: null, openList: true }
+        : state.returnTo
+      : { rail: state.rail, target: state.target };
   return { ...place(state, "open", null, leaving), openFiles, activeFile: key };
 }
 
@@ -264,8 +268,10 @@ export function navigate(state: PaneState, action: PaneAction): PaneState {
         lastByRail,
         returnTo: state.returnTo && gone(state.returnTo.target) ? { ...state.returnTo, target: null } : state.returnTo,
         openFiles,
-        activeFile: openFiles.some((open) => open.key === state.activeFile)
-          ? state.activeFile : (openFiles.at(-1)?.key ?? null),
+        activeFile: state.activeFile === null
+          ? null
+          : openFiles.some((open) => open.key === state.activeFile)
+            ? state.activeFile : (openFiles.at(-1)?.key ?? null),
       };
     }
     case "closeFile": {

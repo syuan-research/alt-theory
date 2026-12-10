@@ -1756,11 +1756,14 @@
   .source-chunk { content-visibility: auto; contain-intrinsic-size: auto 1800px; }
   .preview .change-preview-body .markdown-body > * { content-visibility: auto; contain-intrinsic-size: auto 64px; }
   .msgs > .msg, .child-msgs > .msg { content-visibility: auto; contain-intrinsic-size: auto 120px; }
+  .find-active :is(.source-chunk, .markdown-body > *, .msg) { content-visibility: visible; }
   .change-preview-body.no-wrap pre { white-space: pre; overflow-wrap: normal; }
   .change-preview-body.no-wrap .file-edit,
   .change-preview-body.no-wrap .file-edit-mirror { white-space: pre; overflow-wrap: normal; }
   .change-preview-body.no-wrap .diffline { white-space: pre; word-break: normal; }
-  .change-preview-body.tabular-body-host { padding: 0; overflow: hidden; }
+  .preview .change-preview-body.tabular-body-host,
+  .center-file > .open-file-reader > .preview .change-preview-body.tabular-body-host,
+  :is(.rpanel .body, .rpanel .body .open-file-reader:not([hidden])) > .preview .change-preview-body.tabular-body-host { padding: 0; overflow: hidden; }
   .tabular-view { display: flex; flex-direction: column; flex: 1; min-height: 0; height: 100%; font-family: var(--mono); font-size: var(--fs-secondary); }
   .tabular-meta { flex: 0 0 auto; padding: 4px var(--space-tight); border-bottom: 1px solid var(--border); color: var(--text-3); font-family: var(--font-sans, inherit); font-size: var(--fs-micro); }
   .tabular-scroll { flex: 1; min-height: 0; overflow: auto; position: relative; }
