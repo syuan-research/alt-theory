@@ -77,6 +77,10 @@ async function extractXlsxNode(filePath: string): Promise<ExtractResult> {
   if (sheetNames.length === 0) {
     throw new Error("XLSX: no sheets");
   }
+  const hasValues = sheetNames.some((name) => Object.entries(workbook.Sheets[name]).some(
+    ([address, cell]) => !address.startsWith("!") && cell?.v != null && String(cell.v).trim(),
+  ));
+  if (!hasValues) throw new Error("XLSX: no extractable text");
   if (sheetNames.length === 1) {
     const csv = XLSX.utils.sheet_to_csv(workbook.Sheets[sheetNames[0]]);
     return {
@@ -84,12 +88,10 @@ async function extractXlsxNode(filePath: string): Promise<ExtractResult> {
       outputExt: ".csv",
     };
   }
-  const parts = sheetNames.map((name) => {
-    const csv = XLSX.utils.sheet_to_csv(workbook.Sheets[name]);
-    return `## ${name}\n\n${csv}`;
-  });
+  const sheets = sheetNames.map((name) => ({ name, csv: XLSX.utils.sheet_to_csv(workbook.Sheets[name]) }));
+  const parts = sheets.map(({ name, csv }) => `## ${name}\n\n${csv}`);
   return {
-    content: assertNonEmptyText(parts.join("\n\n"), "XLSX"),
+    content: parts.join("\n\n"),
     outputExt: ".md",
   };
 }
@@ -111,16 +113,19 @@ async function extractPptxNode(filePath: string): Promise<ExtractResult> {
     throw new Error("PPTX: no slides");
   }
   const parts: string[] = [];
+  let hasText = false;
   for (const name of slideNames) {
     const xml = await zip.files[name].async("string");
     const runs = [...xml.matchAll(/<a:t>([^<]*)<\/a:t>/g)]
       .map((m) => m[1])
       .filter((text) => text.trim());
+    hasText ||= runs.length > 0;
     const slideNo = name.match(/slide(\d+)/)?.[1];
     parts.push(`## Slide ${slideNo}\n\n${runs.join("\n")}`);
   }
+  if (!hasText) throw new Error("PPTX: no extractable text");
   return {
-    content: assertNonEmptyText(parts.join("\n\n"), "PPTX"),
+    content: parts.join("\n\n"),
     outputExt: ".md",
   };
 }
@@ -139,10 +144,4 @@ export async function extractUploadedBinary(
   if (ext === ".xlsx") return extractXlsxNode(filePath);
   if (ext === ".pptx") return extractPptxNode(filePath);
   throw new Error(`Unsupported binary type: ${ext}`);
-}
-
-export function convertedFileName(originalBaseName: string): string {
-  const ext = extname(originalBaseName);
-  const stem = originalBaseName.slice(0, -ext.length);
-  return `${stem}_converted_from_binary`;
 }

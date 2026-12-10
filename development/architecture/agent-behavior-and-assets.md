@@ -55,7 +55,10 @@ The layers are intentionally unequal:
   not from the product's default behavior.
 - **Knowledge declaration** tells the model what selected body of material is
   available and how to locate it. Knowledge content is not itself a behavior
-  layer.
+  layer. An Alt Theory session starts with its selected knowledge base. If the
+  selection changes, the next model turn receives a single appended context
+  message with the effective library or the disabled state. The earlier turns
+  keep their original context. Native Pi omits this Alt Theory update.
 - **Generated current facts** describe the actual session: paths, available
   resources, communication relations, and hard constraints. They are generated
   because an asset cannot truthfully know them in advance.

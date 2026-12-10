@@ -45,7 +45,7 @@ export function createLocalAgentFacade(args: {
 
   async function createSession(draft: NewConversationSettings = {}, externalOrigin?: ExternalOrigin) {
     const { selectors, metadata } = args.creationFrom(draft);
-    return sessions.createSession(selectors, { ...metadata, externalOrigin });
+    return sessions.createSession(selectors, { ...metadata, externalOrigin, createdViaExternal: true });
   }
 
   const open = (sessionId: string) => sessions.openSession(sessionId, args.defaults());

@@ -14,7 +14,6 @@ import {
   renameSync,
   rmSync,
   statSync,
-  unlinkSync,
   writeFileSync,
 } from "fs";
 import { homedir } from "node:os";
@@ -170,7 +169,8 @@ export interface SessionTextFile {
 
 export interface SessionTextFileContent extends SessionTextFile {
   content: string;
-  editable?: boolean;
+  editable: boolean;
+  readOnlyReason?: "encoding" | "too_large";
 }
 
 interface ReadState {
@@ -1089,13 +1089,14 @@ export function readSessionTextFile(
 ): SessionTextFileContent {
   const target = resolveSessionReadableFile(dataDir, sessionId, rootName, requestedPath);
   const stats = statSync(target.path);
+  const preview = readTextPreview(target.path, stats);
   return {
     root: target.root,
     path: target.relativePath,
     size: stats.size,
     updatedAt: stats.mtime.toISOString(),
-    content: readTextPreview(target.path, stats),
-    editable: isAllowedTextFile(target.relativePath),
+    ...preview,
+    editable: preview.editable && isAllowedTextFile(target.relativePath),
   };
 }
 
@@ -1129,28 +1130,6 @@ export function writeSessionTextFile(
       ? `${target.relativePath.slice(0, target.relativePath.lastIndexOf("/"))}/${basename(finalPath)}`
       : basename(finalPath)
   );
-}
-
-export function deleteSessionTextFile(
-  dataDir: string,
-  sessionId: string,
-  rootName: string,
-  requestedPath: string
-): SessionTextFile {
-  const target = resolveSessionTextFile(dataDir, sessionId, rootName, requestedPath);
-  const stats = statSync(target.path);
-  if (!stats.isFile()) {
-    throw new Error("Requested path is not a file");
-  }
-  const deleted: SessionTextFile = {
-    root: target.root,
-    path: target.relativePath,
-    size: stats.size,
-    updatedAt: stats.mtime.toISOString(),
-  };
-  unlinkSync(target.path);
-  noteSessionCatalogRecordChange(target.path);
-  return deleted;
 }
 
 /**
@@ -1219,7 +1198,7 @@ function listSessionDirIds(dataDir: string): string[] {
     .map((entry) => entry.name);
 }
 
-const CATALOG_CACHE_VERSION = 1;
+const CATALOG_CACHE_VERSION = 2;
 const CATALOG_CACHE_FILE = "session-catalog-cache.json";
 const CATALOG_PERSIST_DEBOUNCE_MS = 500;
 const FINGERPRINT_RECORD_FILES = [
@@ -1679,7 +1658,9 @@ function buildSummary(sessionId: string, parts: SessionParts): SessionSummary {
   const createdAt = parts.v4Session?.createdAt ?? parts.manifest?.createdAt ?? null;
   const warnings = [...parts.state.warnings];
   if (!parts.manifest) warnings.push("assembly manifest is missing");
-  if (!parts.sessionFile) warnings.push("Pi session JSONL is missing");
+  const runs = readRunRecords(parts.recordsDir);
+  const emptyExternal = !parts.sessionFile && parts.manifest && isUnstartedExternalSession(parts.v4Session, runs);
+  if (!parts.sessionFile && !emptyExternal) warnings.push("Pi session JSONL is missing");
   const { alias, snippet } = readSessionDisplayName(parts);
 
   return {
@@ -1692,10 +1673,10 @@ function buildSummary(sessionId: string, parts: SessionParts): SessionSummary {
     ...(parts.v4Session?.delistedFor
       ? { delistedFor: parts.v4Session.delistedFor }
       : {}),
-    updatedAt: lastSessionActivity(parts.sessionFile, readRunRecords(parts.recordsDir), createdAt),
+    updatedAt: lastSessionActivity(parts.sessionFile, runs, createdAt),
     status: parts.state.hasError
       ? "error"
-      : parts.manifest && parts.sessionFile
+      : parts.manifest && (parts.sessionFile || emptyExternal)
         ? "available"
         : "incomplete",
     rolePresetSlug: parts.manifest?.rolePreset?.slug ?? null,
@@ -1766,6 +1747,17 @@ function readSessionDisplayName(parts: SessionParts): {
   }
 }
 
+export function canRestoreEmptyExternalSession(
+  header: ReturnType<typeof readV4SessionHeader>, recordsDir: string,
+): boolean {
+  return Boolean((header?.externalOrigin || header?.createdViaExternal) &&
+    isUnstartedExternalSession(header, readRunRecords(recordsDir)));
+}
+
+function isUnstartedExternalSession(header: ReturnType<typeof readV4SessionHeader>, runs: RunRecord[]): boolean {
+  return Boolean((header?.externalOrigin || header?.createdViaExternal) && runs.length === 0);
+}
+
 function isDurableCatalogSession(
   summary: SessionSummary,
   parts: SessionParts
@@ -1774,6 +1766,7 @@ function isDurableCatalogSession(
     summary.recordModel === "v0.4" &&
     !summary.hasSessionFile &&
     !parts.metrics &&
+    !((parts.v4Session?.externalOrigin || parts.v4Session?.createdViaExternal) && parts.manifest) &&
     !hasDurableLifecycleEvent(parts)
   );
 }
@@ -2071,9 +2064,8 @@ function familyTranscriptStamp(dataDir: string, memberIds: string[]): string {
 export function readSessionChanges(
   dataDir: string,
   sessionId: string,
-  primaryParts?: SessionParts | null,
 ): SessionChanges | null {
-  const parts = primaryParts ?? readSessionParts(dataDir, sessionId);
+  const parts = readSessionParts(dataDir, sessionId);
   if (!parts) return null;
   const memberIds = [...new Set([sessionId, ...familyMemberIds(dataDir, sessionId)])];
   const roots: ChangeRoot[] = memberIds.flatMap(id => describeWorkingFolders(dataDir, id).map(folder => ({
@@ -2397,17 +2389,6 @@ function prefixLines(text: string, prefix: string): string {
 }
 
 export function latestActiveLeafEntryId(latestRuns: RunRecord[]): string | null {
-  const active = activeRunEntryIds(latestRuns);
-  const inactive = new Set<string>();
-  for (const run of latestRuns) {
-    if (run.status !== "deleted" && run.status !== "superseded") continue;
-    if (run.userEntryId && !active.has(run.userEntryId)) {
-      inactive.add(run.userEntryId);
-    }
-    for (const entryId of run.assistantEntryIds) {
-      if (!active.has(entryId)) inactive.add(entryId);
-    }
-  }
   for (let index = latestRuns.length - 1; index >= 0; index--) {
     const run = latestRuns[index];
     if (run.status === "deleted" || run.status === "superseded") {
@@ -2416,9 +2397,9 @@ export function latestActiveLeafEntryId(latestRuns: RunRecord[]): string | null 
     const assistant = run.assistantEntryIds
       .slice()
       .reverse()
-      .find((entryId) => !inactive.has(entryId));
+      .find(Boolean);
     if (assistant) return assistant;
-    if (run.userEntryId && !inactive.has(run.userEntryId)) return run.userEntryId;
+    if (run.userEntryId) return run.userEntryId;
   }
   return null;
 }

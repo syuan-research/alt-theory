@@ -13,7 +13,7 @@ import { join, resolve } from "path";
 import test from "node:test";
 import { mkdtempSync } from "fs";
 import WebSocket from "ws";
-import { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
 import {
   createAltTheorySession,
   openAltTheorySession,
@@ -168,13 +168,13 @@ test("every projected row has a unique stable id, compaction rows included", () 
   assert.equal(new Set(ids).size, ids.length);
   assert.deepEqual(buildTranscriptFromEntries(entries).map((row) => row.rowId), ids);
 });
-import { writeFoundationRecords } from "./session-records.js";
+import { readV4SessionHeader, writeFoundationRecords } from "./session-records.js";
 import {
   getConfigStatus,
   getVerifiedConfigStatus,
   getRuntimeModelConfig,
   fetchProviderModels,
-  fetchProviderModelsFromDraft,
+  fetchProviderModelsFromDraftResult,
   thinkingLevelsForModel,
   listProviders,
   normalizeModelListPayload,
@@ -281,12 +281,12 @@ test("provider Fetch keeps every model its own endpoint lists", async () => {
       data: [{ id: "known-model" }, { id: "released-last-week" }],
     }), { status: 200 });
   try {
-    const fetched = await fetchProviderModelsFromDraft(agentDir, {
+    const fetched = (await fetchProviderModelsFromDraftResult(agentDir, {
       provider: "opencode-go",
       baseUrl: "https://opencode.ai/zen/go/v1",
       api: "openai-completions",
       apiKey: "test-key",
-    });
+    })).models;
     assert.deepEqual(fetched.map((model) => model.id), [
       "known-model",
       "released-last-week",
@@ -309,12 +309,12 @@ test("provider Fetch retries a 5xx once before giving up", async () => {
         });
   };
   try {
-    const fetched = await fetchProviderModelsFromDraft(agentDir, {
+    const fetched = (await fetchProviderModelsFromDraftResult(agentDir, {
       provider: "opencode-go",
       baseUrl: "https://opencode.ai/zen/go/v1",
       api: "openai-completions",
       apiKey: "test-key",
-    });
+    })).models;
     assert.equal(calls, 2);
     assert.deepEqual(fetched.map((model) => model.id), ["after-retry"]);
   } finally {
@@ -363,18 +363,18 @@ test("OpenCode Go Fetch keeps only models for the selected SDK family", async ()
       { status: 200 },
     );
   try {
-    const openai = await fetchProviderModelsFromDraft(agentDir, {
+    const openai = (await fetchProviderModelsFromDraftResult(agentDir, {
       provider: "opencode-go-openai",
       baseUrl: "https://opencode.ai/zen/go/v1",
       api: "openai-completions",
       apiKey: "test-key",
-    });
-    const anthropic = await fetchProviderModelsFromDraft(agentDir, {
+    })).models;
+    const anthropic = (await fetchProviderModelsFromDraftResult(agentDir, {
       provider: "opencode-go-anthropic",
       baseUrl: "https://opencode.ai/zen/go",
       api: "anthropic-messages",
       apiKey: "test-key",
-    });
+    })).models;
     assert.deepEqual(openai, [
       {
         id: "openai-model",
@@ -408,30 +408,30 @@ test("OpenCode Go Fetch uses current protocols without waiting for models.dev", 
     );
   };
   try {
-    const anthropic = await fetchProviderModelsFromDraft(agentDir, {
+    const anthropic = (await fetchProviderModelsFromDraftResult(agentDir, {
       provider: "opencode-go-anthropic",
       baseUrl: "https://opencode.ai/inference/go/anthropic",
       api: "anthropic-messages",
       apiKey: "test-key",
-    });
-    const openai = await fetchProviderModelsFromDraft(agentDir, {
+    })).models;
+    const openai = (await fetchProviderModelsFromDraftResult(agentDir, {
       provider: "opencode-go-openai",
       baseUrl: "https://opencode.ai/inference/go/openai/v1",
       api: "openai-completions",
       apiKey: "test-key",
-    });
-    const responses = await fetchProviderModelsFromDraft(agentDir, {
+    })).models;
+    const responses = (await fetchProviderModelsFromDraftResult(agentDir, {
       provider: "opencode-go-responses",
       baseUrl: "https://opencode.ai/inference/go/openai/v1",
       api: "openai-responses",
       apiKey: "test-key",
-    });
-    const google = await fetchProviderModelsFromDraft(agentDir, {
+    })).models;
+    const google = (await fetchProviderModelsFromDraftResult(agentDir, {
       provider: "opencode-go-google",
       baseUrl: "https://opencode.ai/inference/go/google/v1beta",
       api: "google-generative-ai",
       apiKey: "test-key",
-    });
+    })).models;
     assert.deepEqual(anthropic.map((model) => model.id), ["minimax-m3", "qwen3.8-max", "future-model"]);
     assert.deepEqual(openai.map((model) => model.id), ["kimi-k3", "future-model"]);
     assert.deepEqual(responses.map((model) => model.id), ["gpt-6-luna", "future-model"]);
@@ -1546,6 +1546,11 @@ test("a local server serves every conversation, whatever an old header or accoun
     const download = await fetch(`${baseUrl}/api/sessions/${created.sessionId}/files/download?root=workspace&path=note.md`);
     assert.equal(download.status, 200);
     assert.equal(await download.text(), "workspace note");
+    const nonUtf8 = Buffer.from([65, 0xe9, 66]);
+    writeFileSync(join(workspacePath, "note.md"), nonUtf8);
+    const legacyDownload = await fetch(`${baseUrl}/api/sessions/${created.sessionId}/files/download?root=workspace&path=note.md`);
+    assert.equal(legacyDownload.status, 200);
+    assert.equal(await legacyDownload.text(), "A\uFFFDB");
     const traversal = await fetch(`${baseUrl}/api/sessions/${created.sessionId}/files/download?root=workspace&path=../session.json`);
     assert.equal(traversal.status, 400);
     const removed = await fetch(`${baseUrl}/api/sessions/${created.sessionId}/files/content?root=workspace&path=note.md`, { method: "DELETE" });
@@ -2647,6 +2652,7 @@ test("a local Agent client starts, approves, and reopens the same Alt Theory con
     assert.equal(listSessionSummaries(dataDir).sessions.find((item) => item.sessionId === sessionId)
       ?.externalOrigin?.listVisibility, "background");
 
+    const empty = await (await request("/sessions", { settings: { mode: "read-only", workspacePrimaryDir: project } })).json();
     await close(instance.httpServer);
     instance = undefined;
     assert.equal(existsSync(path), false);
@@ -2655,6 +2661,17 @@ test("a local Agent client starts, approves, and reopens the same Alt Theory con
     const restarted = JSON.parse(readFileSync(path, "utf8"));
     assert.equal(restarted.mode, "headless");
     assert.notEqual(restarted.token, found.token);
+    const restartApi = "http://127.0.0.1:" + restarted.port + "/api/external/v1/sessions";
+    const restartHeaders = { Authorization: "Bearer " + restarted.token };
+    const afterRestart = await (await fetch(restartApi, { headers: restartHeaders })).json();
+    assert.ok(afterRestart.sessions.some((item: { sessionId: string }) => item.sessionId === empty.sessionId));
+    const reopen = await fetch(restartApi + "/" + empty.sessionId, { headers: restartHeaders });
+    assert.equal(reopen.status, 200, await reopen.clone().text());
+    const reopenedEmpty = await reopen.json();
+    assert.equal(reopenedEmpty.snapshot.sessionId, empty.sessionId);
+    assert.equal(reopenedEmpty.snapshot.mode, "read-only");
+    assert.equal(reopenedEmpty.snapshot.workspacePrimaryDir, project);
+    assert.deepEqual(reopenedEmpty.transcript.messages, []);
   } finally {
     eventsAbort.abort();
     if (instance) {
@@ -2668,4 +2685,98 @@ test("a local Agent client starts, approves, and reopens the same Alt Theory con
     else process.env.ALT_THEORY_FIXTURE_ENV_KEY = previousEnvFixtureKey;
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("draft and session routes save the same large edit, and desktop reads preserve invalid encoding", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "alt-theory-draft-save-"));
+  const project = join(root, "project");
+  mkdirSync(project);
+  const dataDir = join(root, "data");
+  const file = join(project, "notes.md");
+  writeFileSync(file, Buffer.from([65, 0xe9, 66]));
+  writeAppSettings(dataDir, {
+    ...readAppSettings(dataDir),
+    workingFolders: { global: [], projects: [{ id: "project", primaryDir: project, secondaryDirs: [] }] },
+  });
+  const server = createAltTheoryServer({ dataDir, localAgentMode: "desktop" });
+  t.after(async () => {
+    await new Promise<void>((done) => server.httpServer.close(() => done()));
+    rmSync(root, { recursive: true, force: true });
+  });
+  await new Promise<void>((done) => server.httpServer.listen(0, "127.0.0.1", done));
+  const base = "http://127.0.0.1:" + (server.httpServer.address() as { port: number }).port;
+  const draft = "/api/draft/files/content?primaryDir=" + encodeURIComponent(project);
+  const edit = { owner: { primaryDir: project }, root: "working", path: "primary/notes.md" };
+  assert.equal(server.desktopFiles.read(file, edit).readOnlyReason, "encoding");
+  assert.equal(server.desktopFiles.read(file, edit).editable, false);
+  writeFileSync(file, "ready");
+  const content = "x".repeat(800 * 1024);
+  const save = (path: string) => fetch(base + path, {
+    method: "PUT", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ root: "working", path: "primary/notes.md", content }),
+  });
+  const saved = await save(draft);
+  assert.equal(saved.status, 200, await saved.clone().text());
+  const { token } = JSON.parse(readFileSync(join(dataDir, "instance.json"), "utf8"));
+  const created = await fetch(base + "/api/external/v1/sessions", {
+    method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    body: JSON.stringify({ settings: { workspacePrimaryDir: project } }),
+  });
+  const { sessionId } = await created.json();
+  assert.equal(created.status, 201);
+  assert.equal((await save("/api/sessions/" + sessionId + "/files/content")).status, 200);
+  assert.equal(readFileSync(file, "utf8"), content);
+});
+
+test("import permission preserves Smart and downgrades Full, and a project write failure keeps the imported ID", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "alt-theory-import-registration-"));
+  const dataDir = join(root, "data");
+  const sourceDir = join(root, "pi");
+  const cwd = join(root, "project");
+  mkdirSync(cwd);
+  mkdirSync(sourceDir);
+  const history = SessionManager.create(cwd, sourceDir);
+  history.newSession({ id: "import-fixture" });
+  const timestamp = Date.now();
+  history.appendMessage({ role: "user", content: "Question", timestamp });
+  history.appendMessage({
+    role: "assistant", content: [{ type: "text", text: "Answer" }],
+    api: "openai-completions", provider: "test", model: "fixture", stopReason: "stop", timestamp,
+    usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+  });
+  const previousSourceDir = process.env.PI_SESSIONS_DIR;
+  process.env.PI_SESSIONS_DIR = sourceDir;
+  const server = createAltTheoryServer({ dataDir });
+  t.after(async () => {
+    if (previousSourceDir === undefined) delete process.env.PI_SESSIONS_DIR;
+    else process.env.PI_SESSIONS_DIR = previousSourceDir;
+    await new Promise<void>((done) => server.httpServer.close(() => done()));
+    rmSync(root, { recursive: true, force: true });
+  });
+  await new Promise<void>((done) => server.httpServer.listen(0, "127.0.0.1", done));
+  const endpoint = "http://127.0.0.1:" + (server.httpServer.address() as { port: number }).port + "/api/session-import/pi";
+  const submit = async () => {
+    const response = await fetch(endpoint, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ selection: "all", changedSourcePolicy: "copy" }),
+    });
+    assert.equal(response.status, 200, await response.clone().text());
+    return (await response.json()).results[0];
+  };
+  for (const defaultPermission of ["smart", "full"] as const) {
+    writeAppSettings(dataDir, { ...readAppSettings(dataDir), defaultPermission });
+    const result = await submit();
+    assert.equal(result.status, "imported");
+    assert.equal(result.warning, undefined);
+    const header = readV4SessionHeader(join(dataDir, "sessions", result.sessionId, "records"));
+    assert.equal(header?.mode, "work"); // Stored tool mode for Ask and Smart.
+    assert.equal(header?.smartApproval, true);
+    assert.equal(header?.fullAccess, undefined);
+  }
+  writeAppSettings(dataDir, { ...readAppSettings(dataDir), workingFolders: { global: [], projects: [] } });
+  writeFileSync(join(dataDir, "app-settings.json"), "{truncated");
+  const partial = await submit();
+  assert.equal(partial.status, "imported");
+  assert.match(partial.warning, /project registration failed/);
+  assert.ok(readSessionDetail(dataDir, partial.sessionId)?.transcript.length);
 });

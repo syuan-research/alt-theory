@@ -38,10 +38,6 @@ export function setExtraAssetDirs(dirs: {
   if (dirs.kbDirs) extraKbDirs = dirs.kbDirs.map((dir) => resolve(dir));
 }
 
-export function getExtraAssetDirs(): { roleDirs: string[]; kbDirs: string[] } {
-  return { roleDirs: [...extraRoleDirs], kbDirs: [...extraKbDirs] };
-}
-
 function displayName(slug: string): string {
   return slug
     .split(/[-_]+/)

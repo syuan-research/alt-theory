@@ -316,8 +316,8 @@ export function skillPrecedenceGuidance(
 }
 
 export interface AltTheoryOpenExistingConfig extends AltTheoryConfig {
-  /** Existing Pi JSONL file to open */
-  sessionFile: string;
+  /** Null for a confirmed external session that has never run. */
+  sessionFile: string | null;
   /** Original assembly manifest, when available, used for drift warnings */
   originalManifest?: AssemblyManifest | null;
   /** Override the Pi header cwd for a copied comparison workspace. */
@@ -365,13 +365,14 @@ function activeToolsForMode(readOnly: boolean): string[] {
 // Implementation
 // ---------------------------------------------------------------------------
 
+function createSessionManager(config: AltTheoryConfig): SessionManager {
+  const manager = SessionManager.create(resolve(config.sessionCwd), resolve(config.piSessionDir));
+  manager.newSession({ id: config.sessionId });
+  return manager;
+}
+
 export async function createAltTheorySession(config: AltTheoryConfig) {
-  const sessionManager = SessionManager.create(
-    resolve(config.sessionCwd),
-    resolve(config.piSessionDir)
-  );
-  sessionManager.newSession({ id: config.sessionId });
-  return createAltTheorySessionWithManager(config, sessionManager, {
+  return createAltTheorySessionWithManager(config, createSessionManager(config), {
     openedFrom: "new",
     manifestFileName: "assembly-manifest.json",
     originalManifest: null,
@@ -394,11 +395,13 @@ export function setCodexImageToolAvailable(
 export async function openAltTheorySession(
   config: AltTheoryOpenExistingConfig
 ) {
-  const sessionManager = SessionManager.open(
-    resolve(config.sessionFile),
-    resolve(config.piSessionDir),
-    config.overrideSessionCwd ? resolve(config.sessionCwd) : undefined
-  );
+  const sessionManager = config.sessionFile
+    ? SessionManager.open(
+        resolve(config.sessionFile),
+        resolve(config.piSessionDir),
+        config.overrideSessionCwd ? resolve(config.sessionCwd) : undefined,
+      )
+    : createSessionManager(config);
   return createAltTheorySessionWithManager(config, sessionManager, {
     openedFrom: "existing",
     // A released runtime reopening is not a resume: nothing is written.
@@ -498,12 +501,17 @@ async function createAltTheorySessionWithManager(
   }
   const kbDomain = config.kbDomain ?? "all";
   const kbLibraries = kbDomain === KB_DISABLED_DOMAIN ? [] : config.kbLibraries ?? [];
-  altSections.push(
-    `## Knowledge Base\n${formatKbPrompt(
-      kbLibraries,
-      config.dataDir ? resolve(config.dataDir, APP_SETTINGS_FILE) : null,
-    )}`
-  );
+  const kbSettings = config.dataDir ? resolve(config.dataDir, APP_SETTINGS_FILE) : null;
+  const initialKbPrompt = formatKbPrompt(kbLibraries, kbSettings);
+  let currentKbPrompt = initialKbPrompt;
+  altSections.push(`## Knowledge Base\n${initialKbPrompt}`);
+  const describeKb = (domain: string, libraries: KbLibrary[]): AssemblyManifest["kb"] => ({
+    rootDir: resolvedKbDir,
+    domain,
+    domainPath: domain === "all" || domain === KB_DISABLED_DOMAIN ? null : libraries[0]?.dir ?? null,
+    domainExists: domain !== KB_DISABLED_DOMAIN && (domain === "all" || libraries.length > 0),
+    libraries: libraries.map(({ slug, name, dir }) => ({ slug, name, dir })),
+  });
   altSections.push(
     ["## Skill Precedence", skillPrecedenceGuidance(config.skillPrecedence)].join("\n")
   );
@@ -659,6 +667,16 @@ async function createAltTheorySessionWithManager(
           if (/^https:\/\/opencode\.ai\//i.test(context.model?.baseUrl ?? "")) {
             event.headers["x-opencode-session"] = sessionId;
           }
+        });
+      },
+      (pi) => {
+        pi.on("before_agent_start", (_event, context) => {
+          if (runtimeState.runtimeMode !== "alt-theory") return;
+          const previous = [...context.sessionManager.buildContextEntries()].reverse().find((entry) =>
+            entry.type === "custom_message" && entry.customType === "alt-theory-kb");
+          const content = `Current knowledge-base selection (supersedes the previous selection):\n${currentKbPrompt}`;
+          if (previous?.type === "custom_message" ? previous.content === content : currentKbPrompt === initialKbPrompt) return;
+          return { message: { customType: "alt-theory-kb", content, display: false } };
         });
       },
       createModelRemindersExtension(
@@ -905,17 +923,7 @@ async function createAltTheorySessionWithManager(
         : false,
     },
     kbDomain,
-    kb: {
-      rootDir: resolvedKbDir,
-      domain: kbDomain,
-      domainPath:
-        kbDomain === "all" || kbDomain === KB_DISABLED_DOMAIN
-          ? null
-          : kbLibraries[0]?.dir ?? null,
-      domainExists:
-        kbDomain === KB_DISABLED_DOMAIN ? false : kbDomain === "all" || kbLibraries.length > 0,
-      libraries: kbLibraries.map(({ slug, name, dir }) => ({ slug, name, dir })),
-    },
+    kb: describeKb(kbDomain, kbLibraries),
     sessionCwd: cwd,
     workspace: {
       primaryDir: cwd,
@@ -964,6 +972,11 @@ async function createAltTheorySessionWithManager(
     session,
     manifest,
     resumeWarnings,
+    setKbDomain: (domain: string, libraries: KbLibrary[]): void => {
+      currentKbPrompt = formatKbPrompt(libraries, kbSettings);
+      manifest.kbDomain = domain;
+      manifest.kb = describeKb(domain, libraries);
+    },
     getAltMode: () => runtimeState.altMode,
     setAltMode: async (next: AltMode): Promise<void> => {
       runtimeState.readOnlyHeld = false;

@@ -12,7 +12,7 @@ import {
   importProjectCandidates,
 } from "./session-import.js";
 import { ImportRefusalError } from "./session-import-shared.js";
-import { listSessionSummaries, readSessionDetail } from "./session-store.js";
+import { listSessionSummaries, readSessionDetail, softDeleteSession } from "./session-store.js";
 
 const piAdapter = getImportAdapter("pi");
 const codexAdapter = getImportAdapter("codex");
@@ -183,6 +183,18 @@ test("Pi discovery and managed registration preserve history and workspace", asy
   });
   assert.equal(reimportedUnchanged?.repeat, "unchanged");
   assert.equal(reimportedUnchanged?.importedSessionId, reimported.sessionId);
+
+  softDeleteSession(dataDir, reimported.sessionId);
+  const [remaining] = await discoverImportSessions({ harness: "pi", dataDir, piSessionDir: sourceDir });
+  assert.equal(remaining.importedSessionId, registered.sessionId);
+  softDeleteSession(dataDir, registered.sessionId);
+  const [trashed] = await discoverImportSessions({ harness: "pi", dataDir, piSessionDir: sourceDir });
+  assert.equal(trashed.repeat, "new");
+  assert.equal(trashed.importedSessionId, null);
+  assert.equal(trashed.importCount, 2);
+  const importedAgain = piAdapter.register({ dataDir, source: trashed, mode: "work", preflight: piAdapter.preflight(trashed) });
+  const record = JSON.parse(readFileSync(join(dataDir, "sessions", importedAgain.sessionId, "records", "session-import-source.json"), "utf8"));
+  assert.equal(record.importOrdinal, 3);
 });
 
 test("Pi discovery reads ~/.pi sessions, not PI_CODING_AGENT_DIR", async () => {
@@ -1939,7 +1951,7 @@ test("Claude Code discovery falls back from a stale index and imports one integr
     harness: "claude-code",
     dataDir,
     claudeCodeProjectsDir: projectsDir,
-  });
+  }, [source.sourceStore!]);
   assert.equal(changed?.repeat, "changed");
 
   const unknownPath = join(projectDir, "unknown.jsonl");

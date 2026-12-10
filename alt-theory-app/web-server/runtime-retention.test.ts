@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import test from "node:test";
@@ -353,4 +353,32 @@ test("re-pointing a live conversation drops its path grants and keeps its comman
     { asked: false, result: undefined },
   );
   await service.disposeAll();
+});
+
+test("a confirmed external session can reopen after reclaim before any prompt", async () => {
+  const fixture = setupFixture();
+  const service = createTestService(fixture);
+  try {
+    const externalOrigin = { client: "test-host", listVisibility: "background" as const };
+    const created = await service.createSession(SELECTORS, { externalOrigin, mode: "work", smartApproval: true });
+    assert.deepEqual(await service.reclaimIdleRuntimes(LATER()), [created.sessionId]);
+    assert.equal(internals(service).sessions.has(created.sessionId), false);
+    const opened = await service.openSession(created.sessionId, SELECTORS);
+    assert.deepEqual(opened.externalOrigin, externalOrigin);
+    assert.equal(opened.smartApproval, true);
+    assert.deepEqual(service.getTranscript(created.sessionId), []);
+    stubAnswers(service, created.sessionId);
+    await service.runPrompt(created.sessionId, "first turn").completion;
+    const file = internals(service).sessions.get(created.sessionId)!.session.sessionFile!;
+    await service.disposeAll();
+    rmSync(file);
+    const restarted = createTestService(fixture);
+    try {
+      await assert.rejects(restarted.openSession(created.sessionId, SELECTORS), /Pi JSONL is missing/);
+    } finally {
+      await restarted.disposeAll();
+    }
+  } finally {
+    await service.disposeAll();
+  }
 });

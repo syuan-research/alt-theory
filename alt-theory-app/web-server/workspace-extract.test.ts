@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import test from "node:test";
@@ -47,4 +47,22 @@ test("pptx with no slides is rejected", async () => {
   writeFileSync(filePath, await zip.generateAsync({ type: "nodebuffer" }));
 
   await assert.rejects(() => extractUploadedBinary(filePath), /no slides/);
+});
+
+test("PPTX slide headings and XLSX sheet headings do not count as extracted text", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "alt-theory-no-text-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const zip = new JSZip();
+  zip.file("ppt/slides/slide1.xml", slideXml([]));
+  const slides = join(dir, "images.pptx");
+  writeFileSync(slides, await zip.generateAsync({ type: "nodebuffer" }));
+  await assert.rejects(extractUploadedBinary(slides), /PPTX: no extractable text/);
+
+  const XLSX = await import("xlsx");
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([]), "First");
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([[" ", ""]]), "Second");
+  const sheets = join(dir, "empty.xlsx");
+  writeFileSync(sheets, XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }));
+  await assert.rejects(extractUploadedBinary(sheets), /XLSX: no extractable text/);
 });

@@ -45,6 +45,8 @@ to identify the application and `externalOrigin.externalRef` for its own
 reference, such as a Tracecraft project or quotation ID. These values can
 identify the conversation in a later search. `externalOrigin.listVisibility`
 defaults to `visible`. Use `background` to place it under Background conversations.
+A successfully created session can be listed and reopened by ID across a
+restart, including before its first prompt.
 
 To change settings on an existing conversation, send `kind` and the corresponding
 fields to its `config` route.

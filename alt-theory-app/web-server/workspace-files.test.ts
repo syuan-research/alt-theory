@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, symlinkSync, rmSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -13,6 +13,7 @@ import {
   describeWorkingFolders,
   listWorkingFolderChildren,
   readWorkingFolderTextFile,
+  retryWorkspaceExtraction,
   recentWorkingFiles,
   searchWorkingFolder,
   SESSION_WORKSPACE_QUOTA_BYTES,
@@ -320,4 +321,39 @@ test("a restored draft learns which staged attachments are gone", () => {
   );
   // The new-conversation draft has no workspace: only absolute paths hold.
   assert.deepEqual(missingAttachmentPaths(dataDir, null, ["uploads/kept.md", outside]), ["uploads/kept.md"]);
+});
+
+test("same-stem uploads keep distinct extractions and ambiguous legacy output is never adopted", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "alt-theory-extract-names-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { sessionId, writeDir } = createSessionDirs(dir);
+  const uploads = join(writeDir, "uploads");
+  const extracted = join(writeDir, "extracted");
+  mkdirSync(uploads);
+  mkdirSync(extracted);
+  const XLSX = await import("xlsx");
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([["spreadsheet evidence"]]), "Data");
+  const input = XLSX.write(workbook, { type: "buffer", bookType: "xlsx" });
+  writeFileSync(join(uploads, "report.xlsx"), input);
+  const legacy = "extracted/report_converted_from_binary.csv";
+  writeFileSync(join(writeDir, legacy), "legacy");
+  const extractedFor = (path: string) => listWorkspaceFiles(dir, sessionId).files.find((entry) => entry.path === path)?.convertedPath;
+  assert.equal(extractedFor("uploads/report.xlsx"), legacy);
+
+  writeFileSync(join(uploads, "report.pdf"), "original PDF");
+  assert.equal(extractedFor("uploads/report.xlsx"), null);
+  assert.equal(extractedFor("uploads/report.pdf"), null);
+  const result = await retryWorkspaceExtraction(dir, sessionId, "uploads/report.xlsx");
+  assert.equal(result.convertedPath, "extracted/by-upload/report.xlsx_converted_from_binary.csv");
+  const pdfOutput = "extracted/by-upload/report.pdf_converted_from_binary.txt";
+  writeFileSync(join(writeDir, pdfOutput), "PDF evidence");
+  writeFileSync(join(uploads, "report.pdf.docx"), "original Word");
+  const dottedLegacy = "extracted/report.pdf_converted_from_binary.txt";
+  writeFileSync(join(writeDir, dottedLegacy), "old Word extraction");
+  assert.equal(extractedFor("uploads/report.pdf.docx"), dottedLegacy);
+  assert.equal(extractedFor("uploads/report.pdf"), pdfOutput);
+  deleteWorkspaceFile(dir, sessionId, "uploads/report.pdf");
+  assert.equal(extractedFor("uploads/report.xlsx"), result.convertedPath);
+  assert.equal(existsSync(join(writeDir, legacy)), false);
 });

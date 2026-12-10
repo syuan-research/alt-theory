@@ -1,3 +1,4 @@
+import { isUtf8 } from "node:buffer";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
 
@@ -16,7 +17,10 @@ export function readTextPreview(path: string, stats = statSync(path)) {
   if (stats.size > MAX_TEXT_VIEW_BYTES) throw new Error("File is too large to preview");
   const bytes = readFileSync(path);
   if (bytes.includes(0)) throw new Error("Binary files cannot be previewed");
-  return bytes.toString("utf-8");
+  const readOnlyReason: "encoding" | "too_large" | undefined = !isUtf8(bytes)
+    ? "encoding"
+    : bytes.length > MAX_TEXT_EDIT_BYTES ? "too_large" : undefined;
+  return { content: bytes.toString("utf-8"), editable: readOnlyReason === undefined, readOnlyReason };
 }
 
 export interface WriteTextFileOptions {
@@ -66,15 +70,18 @@ export function checkStale(target: string, expectedUpdatedAt?: string): void {
  * back before the overwrite.
  */
 export function readTextFlags(target: string): { crlf: boolean; bom: boolean } {
+  let buf: Buffer;
   try {
-    const buf = readFileSync(target);
-    return {
-      crlf: buf.includes(0x0d),
-      bom: buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf,
-    };
-  } catch {
-    return { crlf: false, bom: false };
+    buf = readFileSync(target);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { crlf: false, bom: false };
+    throw error;
   }
+  if (!isUtf8(buf)) throw new Error("Invalid UTF-8 encoding: the original file is read-only.");
+  return {
+    crlf: buf.includes(0x0d),
+    bom: buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf,
+  };
 }
 
 const BOM_CHAR = String.fromCharCode(0xfeff);

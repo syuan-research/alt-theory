@@ -203,17 +203,6 @@ export function resolveSessionRoot(
   return sessionRoot;
 }
 
-export function resolveRolePresetsDir(
-  dataDir: string,
-  fallbackDir?: string
-): string {
-  const userRolePresetsDir = join(resolve(dataDir), "role-presets");
-  if (existsSync(userRolePresetsDir) || !fallbackDir) {
-    return userRolePresetsDir;
-  }
-  return resolve(fallbackDir);
-}
-
 export function writeJsonAtomic(path: string, value: unknown): void {
   const resolvedPath = resolve(path);
   const tempPath = `${resolvedPath}.${randomUUID()}.tmp`;

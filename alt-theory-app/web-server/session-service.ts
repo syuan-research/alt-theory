@@ -90,6 +90,7 @@ import {
   listSessionSummaries,
   buildTranscriptFromEntries,
   promoteToMainlineRecords,
+  canRestoreEmptyExternalSession,
   readSessionDetail,
   readSubagentDispatchOutcomes,
   readVisibleTranscript,
@@ -251,6 +252,7 @@ export interface SessionCreationMetadata {
     primaryDir?: string;
   } | null;
   externalOrigin?: ExternalOrigin;
+  createdViaExternal?: true;
   modelOverride?: SessionModelOverride | null;
   subagentExecution?: {
     agentType: string;
@@ -410,11 +412,29 @@ export type SessionServiceEvent =
 /** What a run reports after settle(): nothing (interrupted), done, or its failure. */
 type RunOutcomeEvent = null | "completed" | { failure: Failure };
 
+/** Provider error text is never evidence that the user intentionally stopped. */
+function classifyRunEnd(
+  stateError: string | undefined | null,
+  triggerError: unknown,
+  pendingError: unknown,
+  interruptionCause: InterruptionCause | null,
+) {
+  const finalError = stateError ?? (pendingError instanceof Error
+    ? pendingError.message
+    : pendingError ? String(pendingError) : null);
+  const interrupted = interruptionCause !== null || isTypedAbortError(triggerError) || isTypedAbortError(pendingError);
+  const status: "interrupted" | "failed" | "completed" = interrupted
+    ? "interrupted"
+    : finalError || triggerError || pendingError ? "failed" : "completed";
+  return { finalError, status, cause: interrupted ? interruptionCause ?? "unknown" as const : null };
+}
+
 interface ManagedSession {
   session: AgentSession;
   manifest: AssemblyManifest;
   getAltMode: () => AltMode;
   setAltMode: (mode: AltMode) => Promise<void>;
+  setKbDomain: Awaited<ReturnType<typeof createAltTheorySession>>["setKbDomain"];
   holdReadOnly: (held: boolean) => void;
   getRuntimeMode: () => RuntimeMode;
   setRuntimeMode: (mode: RuntimeMode) => Promise<void>;
@@ -1112,10 +1132,11 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
   ): Promise<ManagedSession> {
     const sessionDirs = getSessionDirs(this.config.dataDir, sessionId);
     const detail = readSessionDetail(this.config.dataDir, sessionId);
-    if (!sessionDirs || !detail?.pi.sessionFile) {
+    if (!sessionDirs || !detail) throw new Error(`Session files are missing: ${sessionId}`);
+    const header = readV4SessionHeader(sessionDirs.recordsDir);
+    if (!detail.pi.sessionFile && !(detail.manifest && canRestoreEmptyExternalSession(header, sessionDirs.recordsDir))) {
       throw new Error(`Session files are missing: ${sessionId}`);
     }
-    const header = readV4SessionHeader(sessionDirs.recordsDir);
     const primaryDir = header?.workspace?.primaryDir;
     if (primaryDir && !statSync(primaryDir, { throwIfNoEntry: false })?.isDirectory()) {
       throw new Error(`Main folder no longer exists: ${primaryDir}`);
@@ -1179,7 +1200,8 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         queuedSubagent: this.queuedSubagentIds.has(sessionId),
         activeChildren: leadsOfActiveChildren.has(sessionId) || this.mailDelivery.hasPendingWake(sessionId),
         idleSince: managed.idleSince,
-        onDisk: Boolean(managed.session.sessionFile && existsSync(managed.session.sessionFile)),
+        onDisk: Boolean(managed.session.sessionFile && existsSync(managed.session.sessionFile)) ||
+          canRestoreEmptyExternalSession(readV4SessionHeader(managed.manifest.recordsDir), managed.manifest.recordsDir),
       };
     });
     const picked = pickReclaims(views, now);
@@ -1683,6 +1705,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
 
   private applyKbDomain(managed: ManagedSession, domain: string): void {
     managed.selectors.kbDomain = domain;
+    managed.setKbDomain(domain, selectedKbLibraries(this.config.kbDir, domain));
     appendSessionEvent(managed.manifest.recordsDir, {
       sessionId: managed.manifest.sessionId,
       type: "kb_selected",
@@ -1691,14 +1714,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     appendConfigEvent(managed.manifest.recordsDir, {
       sessionId: managed.manifest.sessionId,
       reason: "user_change",
-      effective: buildEffectiveConfig({
-        ...managed.manifest,
-        kbDomain: domain,
-        kb: {
-          ...managed.manifest.kb,
-          domain,
-        },
-      }),
+      effective: buildEffectiveConfig(managed.manifest),
       changedFields: ["kbDomain"],
       warnings: [],
       branchId: managed.branchId,
@@ -1810,12 +1826,6 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     return latest as RunRecord & { userEntryId: string };
   }
 
-  /** Whether Continue can resume the latest incomplete turn from its breakpoint. */
-  canContinueLatest(sessionId: string): boolean {
-    const managed = this.sessions.get(sessionId);
-    return Boolean(managed && this.latestContinuableRun(managed));
-  }
-
   continueLatestFromBreakpoint(sessionId: string): RunHandle {
     const managed = this.requireSession(sessionId);
     this.assertIdle(managed);
@@ -1923,31 +1933,17 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
           )
           .map((entry) => entry.id),
       ];
-      const finalError =
-        managed.session.state.errorMessage ??
-        (pendingError instanceof Error
-          ? pendingError.message
-          : pendingError
-            ? String(pendingError)
-            : null);
-      // Same classification rule as runPromptWithLineage: only an explicit
-      // Alt stop or a typed abort is an interruption; error text never is.
-      const interrupted =
-        managed.pendingInterruptionCause !== null ||
-        isTypedAbortError(continueError) ||
-        isTypedAbortError(pendingError);
-      const failed =
-        interrupted || Boolean(finalError || continueError || pendingError);
+      const { finalError, status, cause } = classifyRunEnd(
+        managed.session.state.errorMessage, continueError, pendingError, managed.pendingInterruptionCause,
+      );
       appendRunRecord(managed.manifest.recordsDir, {
         sessionId,
         branchId: managed.branchId,
         turnId: run.turnId,
         revisionId,
         runId,
-        status: interrupted ? "interrupted" : failed ? "failed" : "completed",
-        interruptionCause: interrupted
-          ? (managed.pendingInterruptionCause ?? "unknown")
-          : null,
+        status,
+        interruptionCause: cause,
         piSessionFile: managed.session.sessionFile ?? null,
         userEntryId: run.userEntryId,
         assistantEntryIds,
@@ -1955,7 +1951,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         acceptedAt,
         completedAt: new Date().toISOString(),
       });
-      if (failed) {
+      if (status !== "completed") {
         outcome = {
           failure: describeFailure(
             continueError ?? finalError ?? pendingError ?? "Continue failed",
@@ -1968,7 +1964,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
           new Error(finalError ?? "Continue failed")
         );
       }
-      if (!interrupted) outcome = "completed";
+      outcome = "completed";
     })().finally(() => this.finishRun(managed, outcome, run.userEntryId));
     managed.runSettlement = completion.catch(() => {});
 
@@ -2485,33 +2481,20 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
             (entry.message as { role?: string }).role === "assistant",
         )
         .map((entry) => entry.id);
-      const finalError =
-        managed.session.state.errorMessage ??
-        (pendingError instanceof Error
-          ? pendingError.message
-          : pendingError
-            ? String(pendingError)
-            : null);
-      // Interrupted only when Alt explicitly stopped this turn (cause set
-      // before abort) or the rejection is a typed abort. An unmarked
-      // provider/transport error is failed even if its text says "interrupt".
-      const interrupted =
-        managed.pendingInterruptionCause !== null ||
-        isTypedAbortError(promptError) ||
-        isTypedAbortError(pendingError);
-      if (finalError || promptError || pendingError || interrupted) {
-        dispatchOutcome = interrupted ? "stopped" : "failed";
+      const { finalError, status, cause } = classifyRunEnd(
+        managed.session.state.errorMessage, promptError, pendingError, managed.pendingInterruptionCause,
+      );
+      if (status !== "completed") {
+        dispatchOutcome = status === "interrupted" ? "stopped" : "failed";
         appendRunRecord(managed.manifest.recordsDir, {
           sessionId,
           branchId: managed.branchId,
           turnId,
           revisionId,
           runId,
-          status: interrupted ? "interrupted" : "failed",
+          status,
           ...(unattendedRun?.humanInput ? { humanInput: unattendedRun.humanInput } : {}),
-          interruptionCause: interrupted
-            ? (managed.pendingInterruptionCause ?? "unknown")
-            : null,
+          interruptionCause: cause,
           piSessionFile: managed.session.sessionFile ?? null,
           userEntryId,
           assistantEntryIds,
@@ -2529,12 +2512,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         };
         if (assignment) {
           const report = describeChildOutcome(
-            {
-              status: interrupted ? "interrupted" : "failed",
-              interruptionCause: interrupted
-                ? (managed.pendingInterruptionCause ?? "unknown")
-                : null,
-            },
+            { status, interruptionCause: cause },
             { error: finalError ?? String(promptError ?? pendingError ?? "unknown error"), peer: assignment.origin === "peer-message" },
           );
           if (report) this.deliverMailOutcome(managed, assignment, report);
@@ -2826,6 +2804,20 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     });
   }
 
+  private restoreQueuedDraft(managed: ManagedSession, items: { text: string; attachments: string[] }[]): void {
+    if (items.length === 0) return;
+    const restoredAttachments = items.flatMap(({ attachments }) => attachments);
+    this.emit(managed, {
+      type: "queue_updated",
+      payload: {
+        ...managed.runState.queue,
+        restored: items.map(({ text }) => text),
+        ...(restoredAttachments.length ? { restoredAttachments } : {}),
+        restoredId: randomUUID(),
+      },
+    });
+  }
+
   /**
    * Interrupt-and-send (pre-1.5 behavior restored, WP part 2 2026-09-13):
    * stop the current answer, send the selected queued message as the next
@@ -2853,6 +2845,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       attachments: managed.queuedAttachments.get(entry) ?? [],
     }));
     const mail = remaining.filter((entry) => !isUserQueueText(entry));
+    const restoreAll = [{ text, attachments: selectedAttachments }, ...rest];
     const dispatchId = this.activeSubagentDispatches.get(sessionId)?.id;
     this.notifyUserSubagentAction(managed, "user-guidance");
     this.queueJumps.set(sessionId, { text, fragments: mail });
@@ -2866,22 +2859,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       await this.abort(sessionId, "interrupt_send_now", "user_continuation");
       if (this.queueJumps.get(sessionId)?.cancelled) {
         const live = this.sessions.get(sessionId);
-        if (live) {
-          const restoredAttachments = [
-            ...selectedAttachments,
-            ...rest.flatMap((item) => item.attachments),
-          ];
-          this.emit(live, {
-            type: "queue_updated",
-            payload: {
-              steering: [],
-              followUp: [],
-              restored: [text, ...rest.map((item) => item.text)],
-              ...(restoredAttachments.length > 0 ? { restoredAttachments } : {}),
-              restoredId: randomUUID(),
-            },
-          });
-        }
+        if (live) this.restoreQueuedDraft(live, restoreAll);
         return;
       }
       // A deferred selector switch may have replaced the managed runtime at
@@ -2899,20 +2877,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         this.failSubagentDispatch(sessionId, dispatchId, error);
       }
       live.pendingInterruptSendText = null;
-      const restoredAttachments = [
-        ...selectedAttachments,
-        ...rest.flatMap((item) => item.attachments),
-      ];
-      this.emit(live, {
-        type: "queue_updated",
-        payload: {
-          steering: [],
-          followUp: [],
-          restored: [text, ...rest.map((item) => item.text)],
-          ...(restoredAttachments.length > 0 ? { restoredAttachments } : {}),
-          restoredId: randomUUID(),
-        },
-      });
+      this.restoreQueuedDraft(live, restoreAll);
       throw error;
     } finally {
       managed.retractingQueue = false;
@@ -2929,17 +2894,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
           }
         }
         const live = this.sessions.get(sessionId);
-        if (live && restore.length) {
-          this.emit(live, {
-            type: "queue_updated",
-            payload: {
-              ...live.runState.queue,
-              restored: restore.map(({ text }) => text),
-              restoredAttachments: restore.flatMap(({ attachments }) => attachments),
-              restoredId: randomUUID(),
-            },
-          });
-        }
+        if (live) this.restoreQueuedDraft(live, restore);
         // Drain last so mail received during the stop or re-queue is kept.
         // Steering still precedes the restored follow-ups.
         for (const fragment of mail) {
@@ -3536,6 +3491,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       workspace: metadata.workspace ? result.manifest.workspace : null,
       forkedFrom: metadata.forkedFrom ?? null,
       externalOrigin: metadata.externalOrigin,
+      createdViaExternal: metadata.createdViaExternal,
       modelOverride: metadata.modelOverride ?? null,
       fullAccess: metadata.fullAccess,
       smartApproval: metadata.smartApproval,
@@ -4906,16 +4862,15 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     }
 
     const detail = readSessionDetail(this.config.dataDir, sessionId);
-    if (!detail?.pi.sessionFile) {
-      throw new Error(
-        `Session cannot be opened because Pi JSONL is missing: ${sessionId}`,
-      );
-    }
     const sessionDirs = getSessionDirs(this.config.dataDir, sessionId);
     if (!sessionDirs) {
       throw new Error(`Invalid session id: ${sessionId}`);
     }
 
+    const persistedHeader = readV4SessionHeader(sessionDirs.recordsDir);
+    if (!detail || (!detail.pi.sessionFile && !(detail.manifest && canRestoreEmptyExternalSession(persistedHeader, sessionDirs.recordsDir)))) {
+      throw new Error(`Session cannot be opened because Pi JSONL is missing: ${sessionId}`);
+    }
     const effectiveConfig = detail.effectiveConfig;
     const effectiveCustomInstructionRef =
       effectiveConfig?.customInstruction?.ref ?? null;
@@ -4981,7 +4936,6 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       effectiveCustomInstructionRef ?? detail.manifest?.customInstruction?.ref,
       fallbackSelectors.customInstructionRef,
     );
-    const persistedHeader = readV4SessionHeader(sessionDirs.recordsDir);
     const persistedMode = toAltMode(persistedHeader?.mode);
     const subagentConfig = readSubagentConfig(this.config.dataDir).config;
 
@@ -5292,6 +5246,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     manifest: AssemblyManifest;
     getAltMode: () => AltMode;
     setAltMode: (mode: AltMode) => Promise<void>;
+    setKbDomain: ManagedSession["setKbDomain"];
     holdReadOnly: (held: boolean) => void;
     getRuntimeMode: () => RuntimeMode;
     setRuntimeMode: (mode: RuntimeMode) => Promise<void>;
@@ -5898,16 +5853,8 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
 
   private latestRecoveryState(managed: ManagedSession): TurnRecovery | null {
     if (!managed.runState.isIdle()) return null;
-    const latest = latestRunSnapshots(managed.manifest.recordsDir)
-      .filter(
-        (run) =>
-          run.branchId === managed.branchId &&
-          run.userEntryId &&
-          run.status !== "deleted" &&
-          run.status !== "superseded",
-      )
-      .at(-1);
-    if (!latest?.userEntryId) return null;
+    const latest = this.latestContinuableRun(managed);
+    if (!latest) return null;
     const outcome = runOutcome(latest);
     if (outcome !== "interrupted" && outcome !== "failed") return null;
     const interruptionCause = runInterruptionCause(latest);

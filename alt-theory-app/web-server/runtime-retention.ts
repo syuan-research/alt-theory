@@ -26,7 +26,7 @@ export interface RuntimeView {
   activeChildren: boolean;
   /** Last time it became unwatched and idle (open, last detach, settle). */
   idleSince: number;
-  /** Pi has written its history file; before that a reopen has nothing to open. */
+  /** The persisted history or a confirmed empty external session can be reopened. */
   onDisk: boolean;
 }
 

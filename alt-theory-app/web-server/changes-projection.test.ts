@@ -13,7 +13,6 @@ import {
   mergeSessionChanges,
   projectChangesFromEntries,
   readSessionChanges,
-  readSessionDetailWithParts,
   withChangesProjectionCounts,
   type ChangeRoot,
 } from "./session-store.js";
@@ -274,15 +273,13 @@ test("one request locates each file once; a stable remount does not reparse", ()
     timestamp: Date.now(),
   });
   try {
-    const loaded = readSessionDetailWithParts(dataDir, sessionId);
-    assert.ok(loaded, "fixture session is readable");
     const first = withChangesProjectionCounts(() =>
-      readSessionChanges(dataDir, sessionId, loaded.parts),
+      readSessionChanges(dataDir, sessionId),
     );
     assert.equal(first.memberOpens, 1, "primary transcript opened once");
     assert.equal(first.verdicts, 1, "one file is placed with one verdict");
     const second = withChangesProjectionCounts(() =>
-      readSessionChanges(dataDir, sessionId, loaded.parts),
+      readSessionChanges(dataDir, sessionId),
     );
     assert.equal(second.memberOpens, 0, "cache skips the transcript walk");
     assert.equal(second.verdicts, 0, "cache skips locate/group");

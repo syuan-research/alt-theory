@@ -322,3 +322,29 @@ test("working write keeps file identity: mode (and symlink on POSIX)", async () 
   rmSync(dataDir, { recursive: true, force: true });
   rmSync(folder, { recursive: true, force: true });
 });
+
+test("non-UTF-8 text previews remain readable and neither edit route can overwrite them", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "alt-theory-encoding-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const session = createSession(dir, "encoding");
+  const bytes = Buffer.from([65, 0xe9, 66]);
+  const file = join(session.writeDir, "notes.txt");
+  writeFileSync(file, bytes);
+  const previews = [
+    readSessionTextFile(dir, session.sessionId, "workspace", "notes.txt"),
+    readWorkingFolderTextFile(dir, session.sessionId, "primary/notes.txt"),
+  ];
+  for (const preview of previews) {
+    assert.equal(preview.content, "A\uFFFDB");
+    assert.equal(preview.editable, false);
+    assert.equal(preview.readOnlyReason, "encoding");
+  }
+  assert.throws(() => writeSessionTextFile(dir, session.sessionId, "workspace", "notes.txt", "replacement", { force: true }), /UTF-8/);
+  assert.throws(() => writeWorkingFolderTextFile(dir, session.sessionId, "primary/notes.txt", "replacement"), /UTF-8/);
+  assert.deepEqual(readFileSync(file), bytes);
+
+  writeFileSync(file, "x".repeat(MAX_TEXT_EDIT_BYTES + 1));
+  const large = readWorkingFolderTextFile(dir, session.sessionId, "primary/notes.txt");
+  assert.equal(large.editable, false);
+  assert.equal(large.readOnlyReason, "too_large");
+});

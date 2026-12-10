@@ -32,7 +32,6 @@ import {
   type WriteTextFileOptions,
 } from "./text-file-policy.js";
 import {
-  convertedFileName,
   extractUploadedBinary,
   type ExtractResult,
 } from "./workspace-extract.js";
@@ -261,10 +260,29 @@ function clearExtractError(uploadsRelPath: string, workspaceDir: string) {
   if (existsSync(target)) unlinkSync(target);
 }
 
-function convertedRelativePath(uploadsRelPath: string, outputExt: ExtractResult["outputExt"]): string {
-  const uploadBase = basename(uploadsRelPath);
-  const stem = convertedFileName(uploadBase);
-  return `extracted/${stem}${outputExt}`;
+const convertedExtensions = [".md", ".txt", ".csv"] as const;
+
+function convertedRelativePath(sourceName: string, outputExt: ExtractResult["outputExt"]): string {
+  // Keep new files apart from legacy names: a legacy stem can itself end in .docx or .pdf.
+  return `extracted/by-upload/${sourceName}${CONVERTED_SUFFIX}${outputExt}`;
+}
+
+function convertedPaths(workspaceDir: string, uploadsPath: string, deleting = false): string[] {
+  const name = basename(uploadsPath);
+  const stem = basename(name, extname(name));
+  const current = convertedExtensions.map((ext) => convertedRelativePath(name, ext));
+  const legacy = convertedExtensions.map((ext) => `extracted/${stem}${CONVERTED_SUFFIX}${ext}`)
+    .filter((path) => existsSync(join(workspaceDir, path)));
+  if (legacy.length === 0) return current;
+
+  const uploadsDir = join(workspaceDir, "uploads");
+  const names = readdirSync(uploadsDir, { recursive: true, withFileTypes: true })
+    .filter((entry) => !entry.isDirectory() && BINARY_EXTENSIONS.has(extname(entry.name).toLowerCase()))
+    .map((entry) => entry.name);
+  const owners = names.filter((candidate) => samePath(basename(candidate, extname(candidate)), stem));
+  // Remove ambiguous derived data when deleting an original, so it cannot
+  // be mistaken for the survivor's extraction after the deletion.
+  return deleting || owners.length === 1 ? [...current, ...legacy] : current;
 }
 
 function writeConvertedFile(
@@ -323,8 +341,7 @@ export function listWorkspaceFiles(
       const ext = extname(rel).toLowerCase();
       let file: WorkspaceFileEntry;
       if (rel.startsWith("uploads/") && BINARY_EXTENSIONS.has(ext)) {
-        const stem = convertedFileName(entry.name);
-        const convertedPath = [".md", ".txt", ".csv"].map((suffix) => `extracted/${stem}${suffix}`)
+        const convertedPath = convertedPaths(workspaceDir, rel)
           .find((candidate) => existsSync(join(workspaceDir, candidate))) ?? null;
         file = fileEntry(workspaceDir, rel, "binary-original", {
           stageable: false,
@@ -616,11 +633,11 @@ export function resolveWorkingReadableFile(
   return { target, folder, stats };
 }
 
-export function readWorkingFolderTextFile(dataDir: string, owner: WorkingFileOwner, requestedPath: string): { root: "working"; path: string; folderPath: string; size: number; updatedAt: string; content: string } {
+export function readWorkingFolderTextFile(dataDir: string, owner: WorkingFileOwner, requestedPath: string) {
   const { target, folder, stats } = resolveWorkingReadableFile(dataDir, owner, requestedPath);
   const folderId = folder.id;
   return {
-    root: "working",
+    root: "working" as const,
     path: `${folderId}/${relative(folder.path, target).replace(/\\/g, "/")}`,
     // Stable identity of the folder this address resolved to: saves carry it
     // back so a repointed folder refuses instead of silently writing the
@@ -628,7 +645,7 @@ export function readWorkingFolderTextFile(dataDir: string, owner: WorkingFileOwn
     folderPath: folder.path,
     size: stats.size,
     updatedAt: stats.mtime.toISOString(),
-    content: readTextPreview(target, stats),
+    ...readTextPreview(target, stats),
   };
 }
 
@@ -644,7 +661,7 @@ export function writeWorkingFolderTextFile(
   requestedPath: string,
   content: string,
   options: WriteTextFileOptions = {}
-): { root: "working"; path: string; folderPath: string; size: number; updatedAt: string; content: string } {
+): ReturnType<typeof readWorkingFolderTextFile> {
   const [folderId, ...parts] = requestedPath.replace(/\\/g, "/").split("/");
   const relPath = parts.join("/");
   const folder = describeWorkingFolders(dataDir, owner).find(
@@ -815,7 +832,7 @@ async function runExtraction(
   clearExtractError(uploadsRelPath, workspaceDir);
   try {
     const extracted = await extractUploadedBinary(source);
-    const convertedPath = convertedRelativePath(uploadsRelPath, extracted.outputExt);
+    const convertedPath = convertedRelativePath(basename(uploadsRelPath), extracted.outputExt);
     writeConvertedFile(workspaceDir, convertedPath, extracted.content);
     return { convertedPath, extractStatus: "ok" };
   } catch (error) {
@@ -898,11 +915,8 @@ export async function retryWorkspaceExtraction(
   if (!existsSync(source)) {
     throw new Error("Upload file not found");
   }
-  for (const suffix of [".md", ".txt", ".csv"]) {
-    const candidate = join(
-      workspaceDir,
-      `extracted/${convertedFileName(basename(normalized))}${suffix}`
-    );
+  for (const path of convertedPaths(workspaceDir, normalized)) {
+    const candidate = join(workspaceDir, path);
     if (existsSync(candidate)) unlinkSync(candidate);
   }
   const extraction = await runExtraction(workspaceDir, normalized);
@@ -938,11 +952,10 @@ export function deleteWorkspaceFile(
   };
 
   if (rel.startsWith("uploads/") && BINARY_EXTENSIONS.has(extname(rel).toLowerCase())) {
+    const converted = convertedPaths(workspaceDir, rel, true);
     removeIfExists(rel);
     removeIfExists(extractErrorPath(rel));
-    for (const suffix of [".md", ".txt", ".csv"]) {
-      removeIfExists(`extracted/${convertedFileName(basename(rel))}${suffix}`);
-    }
+    converted.forEach(removeIfExists);
     return { deleted };
   }
 

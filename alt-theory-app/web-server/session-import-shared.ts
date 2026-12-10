@@ -40,12 +40,6 @@ export function isImportHarness(value: string): value is ImportHarness {
   return (IMPORT_HARNESSES as readonly string[]).includes(value);
 }
 
-export class ImportHarnessNotImplementedError extends Error {
-  constructor(readonly harness: string) {
-    super(`Import adapter is not implemented for harness: ${harness}`);
-  }
-}
-
 /** Base for per-harness refusal errors; server.ts catches this one type. */
 export class ImportRefusalError extends Error {
   constructor(

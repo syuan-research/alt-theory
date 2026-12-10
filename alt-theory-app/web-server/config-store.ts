@@ -61,9 +61,6 @@ export function resolveAgentConfigDir(): string {
 function modelsJsonPath(agentDir: string): string {
   return join(agentDir, "models.json");
 }
-export function modelsConfigPath(agentDir: string): string {
-  return modelsJsonPath(agentDir);
-}
 function authJsonPath(agentDir: string): string {
   return join(agentDir, "auth.json");
 }
@@ -603,18 +600,6 @@ function providerHasRuntimeAuth(
   return Boolean(process.env[block.apiKey]);
 }
 
-function willHaveEffectiveKey(
-  agentDir: string,
-  providerName: string,
-  input: ConfigProviderInput,
-  options: { keyStorage?: "literal" | "env"; clearKey?: boolean },
-): boolean {
-  if (options.clearKey) return false;
-  if (options.keyStorage === "literal" && input.apiKey) return true;
-  if (options.keyStorage === "env" && input.apiKey) return true;
-  return providerHasCredential(agentDir, providerName);
-}
-
 function fetchApiKeyFromStoredMarker(
   provider: string,
   marker: string | undefined,
@@ -755,21 +740,6 @@ export async function fetchProviderModels(
     api: block.api as ApiType | undefined,
     apiKey: fetchApiKeyFromStoredMarker(provider, block.apiKey),
   });
-}
-
-export async function fetchProviderModelsFromDraft(
-  agentDir: string,
-  input: {
-    provider: string;
-    baseUrl?: string;
-    api?: ApiType;
-    apiKey?: string;
-    keyStorage?: "literal" | "env";
-  },
-): Promise<FetchedModel[]> {
-  return (
-    await fetchProviderModelsFromDraftResult(agentDir, input)
-  ).models;
 }
 
 export async function fetchProviderModelsFromDraftResult(
@@ -1514,13 +1484,6 @@ export async function upsertProvider(
   } else if (!options.clearKey && providerHasCredential(agentDir, input.name)) {
     apiKeyConfig = input.name;
   }
-
-  const hasEffectiveKey = willHaveEffectiveKey(
-    agentDir,
-    input.name,
-    input,
-    options,
-  );
 
   if (
     providerHasModels({ models: input.models }) &&

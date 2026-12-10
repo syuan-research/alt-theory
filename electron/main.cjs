@@ -1,3 +1,4 @@
+const { isLoopbackWebUrl } = require("./loopback-url.cjs");
 /**
  * Alt Theory — Electron desktop bundle entry.
  *
@@ -208,10 +209,7 @@ function createWindow() {
     }
   });
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (
-      url.startsWith("http://127.0.0.1") ||
-      url.startsWith("http://localhost")
-    ) {
+    if (isLoopbackWebUrl(url)) {
       return { action: "allow" };
     }
     // Only web and mail links leave the app; file: URLs would run executables.
@@ -221,8 +219,7 @@ function createWindow() {
   // Links leaving an embedded local page use the user's normal browser.
   mainWindow.webContents.on("will-frame-navigate", (event) => {
     if (event.isMainFrame || !/^https?:\/\//i.test(event.url)) return;
-    const hostname = new URL(event.url).hostname;
-    if (["localhost", "127.0.0.1", "[::1]"].includes(hostname)) return;
+    if (isLoopbackWebUrl(event.url)) return;
     event.preventDefault();
     void shell.openExternal(event.url);
   });

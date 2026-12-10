@@ -1,4 +1,4 @@
-import { createHash } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import {
   existsSync,
   copyFileSync,
@@ -14,7 +14,8 @@ import { homedir } from "os";
 import { basename, dirname, join, resolve } from "path";
 import { samePath } from "../core/path-verdict.js";
 import { sessionActivityTime } from "../shared/session-recency.js";
-import type { ProjectFolderSettings } from "./app-settings.js";
+import { readAppSettings, writeAppSettings, type ProjectFolderSettings } from "./app-settings.js";
+import { readDeletedSessionRecord } from "./session-deletion.js";
 
 import {
   parseSessionEntries,
@@ -54,14 +55,12 @@ import {
 } from "./claude-code-session-import.js";
 import {
   IMPORT_HARNESSES,
-  ImportHarnessNotImplementedError,
   ImportRefusalError,
   isImportHarness,
   type ImportHarness,
 } from "./session-import-shared.js";
 export {
   IMPORT_HARNESSES,
-  ImportHarnessNotImplementedError,
   isImportHarness,
   type ImportHarness,
 };
@@ -144,6 +143,7 @@ interface ImportRegistrationCore {
   dataDir: string;
   source: ImportSourceSession;
   mode: AltMode;
+  smartApproval?: boolean;
   workspacePrimaryDir?: string;
   rolePresetSlug?: string | null;
   soulSlug?: string | null;
@@ -291,144 +291,53 @@ const piImportAdapter: ImportAdapter = {
   },
 };
 
-const codexImportAdapter: ImportAdapter = {
-  harness: "codex",
+function externalImportAdapter(
+  harness: Exclude<ImportHarness, "pi">,
+  adapter: Pick<ImportAdapter, "label" | "discover" | "preflight">,
+  rawSource?: "rawSourceFile" | "rawSourceDir",
+): ImportAdapter {
+  return {
+    ...adapter,
+    harness,
+    matchesPrior: (record, source) => record.sourceSessionId === source.sourceSessionId,
+    fingerprint: (source) => source.sourceVersion,
+    register({ preflight, source, ...core }) {
+      return registerPreparedImport({
+        ...core,
+        ...preflight,
+        source,
+        harness,
+        importedFilename: `${harness}-${source.sourceSessionId}.jsonl`,
+        sourceStore: source.sourceStore ?? "",
+        ...(rawSource ? { [rawSource]: source.sourceStore } : {}),
+      });
+    },
+  };
+}
+
+const codexImportAdapter = externalImportAdapter("codex", {
   label: "Codex (ChatGPT)",
-  discover(args) {
-    return discoverCodexSessions(args.codexSessionsDir);
-  },
-  matchesPrior(record, source) {
-    return record.sourceSessionId === source.sourceSessionId;
-  },
-  fingerprint(source) {
-    return source.sourceVersion;
-  },
-  preflight(source) {
-    return preflightCodexSession({
-      sourceSessionId: source.sourceSessionId,
-      sourceStore: source.sourceStore,
-    });
-  },
-  register({ preflight, source, ...core }) {
-    return registerPreparedImport({
-      ...core,
-      source,
-      harness: "codex",
-      piSessionJsonl: preflight.piSessionJsonl,
-      importedFilename: `codex-${source.sourceSessionId}.jsonl`,
-      sourceFingerprint: preflight.sourceFingerprint,
-      sourceStore: source.sourceStore ?? "",
-      sourceVersion: preflight.sourceVersion,
-      transformations: preflight.transformations,
-      sourceContextFiles: preflight.sourceContextFiles,
-      rawSourceFile: source.sourceStore,
-    });
-  },
-};
+  discover: async (args) => discoverCodexSessions(args.codexSessionsDir),
+  preflight: preflightCodexSession,
+}, "rawSourceFile");
 
-const openCodeImportAdapter: ImportAdapter = {
-  harness: "opencode",
+const openCodeImportAdapter = externalImportAdapter("opencode", {
   label: "OpenCode",
-  discover(args) {
-    return Promise.resolve(discoverOpenCodeSessions(args.openCodeDbPath));
-  },
-  matchesPrior(record, source) {
-    return record.sourceSessionId === source.sourceSessionId;
-  },
-  fingerprint(source) {
-    return source.sourceVersion;
-  },
-  preflight(source) {
-    return preflightOpenCodeSession({
-      sourceSessionId: source.sourceSessionId,
-      sourceStore: source.sourceStore,
-    });
-  },
-  register({ preflight, source, ...core }) {
-    return registerPreparedImport({
-      ...core,
-      source,
-      harness: "opencode",
-      piSessionJsonl: preflight.piSessionJsonl,
-      importedFilename: `opencode-${source.sourceSessionId}.jsonl`,
-      sourceFingerprint: preflight.sourceFingerprint,
-      sourceStore: source.sourceStore ?? "",
-      sourceVersion: preflight.sourceVersion,
-      transformations: preflight.transformations,
-      sourceContextFiles: preflight.sourceContextFiles,
-    });
-  },
-};
+  discover: async (args) => discoverOpenCodeSessions(args.openCodeDbPath),
+  preflight: preflightOpenCodeSession,
+});
 
-const grokImportAdapter: ImportAdapter = {
-  harness: "grok-build",
+const grokImportAdapter = externalImportAdapter("grok-build", {
   label: "Grok Build",
-  discover(args) {
-    return Promise.resolve(discoverGrokSessions(args.grokSessionsDir));
-  },
-  matchesPrior(record, source) {
-    return record.sourceSessionId === source.sourceSessionId;
-  },
-  fingerprint(source) {
-    return source.sourceVersion;
-  },
-  preflight(source) {
-    return preflightGrokSession({
-      sourceSessionId: source.sourceSessionId,
-      sourceStore: source.sourceStore,
-    });
-  },
-  register({ preflight, source, ...core }) {
-    return registerPreparedImport({
-      ...core,
-      source,
-      harness: "grok-build",
-      piSessionJsonl: preflight.piSessionJsonl,
-      importedFilename: `grok-build-${source.sourceSessionId}.jsonl`,
-      sourceFingerprint: preflight.sourceFingerprint,
-      sourceStore: source.sourceStore ?? "",
-      sourceVersion: preflight.sourceVersion,
-      transformations: preflight.transformations,
-      rawSourceDir: source.sourceStore,
-    });
-  },
-};
+  discover: async (args) => discoverGrokSessions(args.grokSessionsDir),
+  preflight: preflightGrokSession,
+}, "rawSourceDir");
 
-const claudeCodeImportAdapter: ImportAdapter = {
-  harness: "claude-code",
+const claudeCodeImportAdapter = externalImportAdapter("claude-code", {
   label: "Claude Code",
-  discover(args) {
-    return Promise.resolve(
-      discoverClaudeCodeSessions(args.claudeCodeProjectsDir),
-    );
-  },
-  matchesPrior(record, source) {
-    return record.sourceSessionId === source.sourceSessionId;
-  },
-  fingerprint(source) {
-    return source.sourceVersion;
-  },
-  preflight(source) {
-    return preflightClaudeCodeSession({
-      sourceSessionId: source.sourceSessionId,
-      sourceStore: source.sourceStore,
-    });
-  },
-  register({ preflight, source, ...core }) {
-    return registerPreparedImport({
-      ...core,
-      source,
-      harness: "claude-code",
-      piSessionJsonl: preflight.piSessionJsonl,
-      importedFilename: `claude-code-${source.sourceSessionId}.jsonl`,
-      sourceFingerprint: preflight.sourceFingerprint,
-      sourceStore: source.sourceStore ?? "",
-      sourceVersion: preflight.sourceVersion,
-      transformations: preflight.transformations,
-      sourceContextFiles: preflight.sourceContextFiles,
-    });
-  },
-};
+  discover: async (args) => discoverClaudeCodeSessions(args.claudeCodeProjectsDir),
+  preflight: preflightClaudeCodeSession,
+});
 
 const importAdapters: Record<ImportHarness, ImportAdapter> = {
   pi: piImportAdapter,
@@ -439,26 +348,25 @@ const importAdapters: Record<ImportHarness, ImportAdapter> = {
 };
 
 export function getImportAdapter(harness: ImportHarness): ImportAdapter {
-  const adapter = importAdapters[harness];
-  if (!adapter) {
-    throw new ImportHarnessNotImplementedError(harness);
-  }
-  return adapter;
+  return importAdapters[harness];
 }
 
 export async function discoverImportSessions(
   args: ImportDiscoveryArgs,
+  selectedClaudePaths?: readonly string[],
 ): Promise<ImportSourceSession[]> {
   const adapter = getImportAdapter(args.harness);
   const previous = readImportSourceRecords(args.dataDir);
-  const discovered = await adapter.discover(args);
+  const discovered = args.harness === "claude-code" && selectedClaudePaths
+    ? discoverClaudeCodeSessions(args.claudeCodeProjectsDir, selectedClaudePaths)
+    : await adapter.discover(args);
   return discovered.map((source) => {
     const priors = previous.filter(
       (candidate) =>
         candidate.record.harness === args.harness &&
         adapter.matchesPrior(candidate.record, source),
     );
-    const prior = latestImport(priors);
+    const prior = latestImport(priors.filter((item) => !item.deleted));
     const priorRevision = prior
       ? (prior.record.sourceVersion ?? prior.record.sourceFingerprint)
       : undefined;
@@ -475,6 +383,117 @@ export async function discoverImportSessions(
       importCount: priors.length,
     };
   });
+}
+
+export function importSelectedSession(
+  adapter: ImportAdapter,
+  source: ImportSourceSession,
+  registration: Omit<ImportRegistrationCore, "source" | "workspacePrimaryDir">,
+  options: {
+    changedSourcePolicy: "skip" | "copy";
+    workspaceOverride: unknown;
+    preflightOnly: boolean;
+    projectId?: string;
+    importSessions: Parameters<typeof importProjectCandidates>[2];
+  },
+) {
+  const { dataDir } = registration;
+  const { changedSourcePolicy, workspaceOverride, preflightOnly, projectId, importSessions } = options;
+  if (source.repeat === "unchanged" && changedSourcePolicy !== "copy") {
+    return {
+      sourceId: source.sourceId,
+      status: "unchanged" as const,
+      sessionId: source.importedSessionId,
+    };
+  }
+  if (source.repeat === "changed" && changedSourcePolicy === "skip") {
+    return {
+      sourceId: source.sourceId,
+      status: "conflict" as const,
+      sessionId: source.importedSessionId,
+    };
+  }
+  const override = workspaceOverride;
+  const workspacePrimaryDir =
+    typeof override === "string" && override.trim() ? override : undefined;
+  if (!source.cwdAvailable && !workspacePrimaryDir) {
+    return {
+      sourceId: source.sourceId,
+      status: "needs_workspace" as const,
+      sessionId: null,
+    };
+  }
+  try {
+    const preflight = adapter.preflight(source);
+    const settings = readAppSettings(dataDir);
+    const projects = settings.workingFolders?.projects ?? [];
+    const folder = resolve(workspacePrimaryDir ?? source.cwd);
+    const candidates = importProjectCandidates(folder, projects, importSessions);
+    const project = projectId ? candidates.find((item) => item.id === projectId) : candidates[0];
+    if (projectId && !project) throw new Error("The selected project no longer matches the source folder. Check the conversation again.");
+    const targetDir = project?.primaryDir ?? folder;
+    if (!statSync(targetDir, { throwIfNoEntry: false })?.isDirectory()) {
+      throw new Error(`Folder does not exist: ${targetDir}`);
+    }
+    const destination = {
+      projectCandidates: candidates.map(({ id, name, primaryDir }) => ({ id, name, primaryDir })),
+      projectId: project?.id ?? null,
+      workspacePrimaryDir: targetDir,
+    };
+    if (preflightOnly) {
+      return {
+        sourceId: source.sourceId,
+        status: "ready" as const,
+        sessionId: null,
+        transformations: preflight.transformations,
+        ...destination,
+      };
+    }
+    const registered = adapter.register({
+      ...registration, source, preflight, workspacePrimaryDir: targetDir,
+    });
+    let warning: string | undefined;
+    if (!project) {
+      try {
+        writeAppSettings(dataDir, {
+          ...settings,
+          workingFolders: {
+            global: settings.workingFolders?.global ?? [],
+            projects: [...projects, { id: randomUUID(), primaryDir: targetDir, secondaryDirs: [] }],
+          },
+        });
+      } catch (error) {
+        warning = `Conversation imported, but project registration failed: ${error instanceof Error ? error.message : String(error)}`;
+      }
+    }
+    return {
+      sourceId: source.sourceId,
+      status: preflight.transformations.length
+        ? ("imported_with_transformations" as const)
+        : ("imported" as const),
+      sessionId: registered.sessionId,
+      ...(warning ? { warning } : {}),
+      transformations: preflight.transformations,
+      ...destination,
+    };
+  } catch (error) {
+    if (error instanceof ImportRefusalError) {
+      return {
+        sourceId: source.sourceId,
+        status: "refused" as const,
+        sessionId: null,
+        recordType: error.recordType,
+        count: error.count,
+        reason: error.reason,
+      };
+    }
+    return {
+      sourceId: source.sourceId,
+      status: "failed" as const,
+      sessionId: null,
+      error: error instanceof Error ? error.message : String(error),
+    };
+  }
 }
 
 function registerPreparedImport(
@@ -589,6 +608,7 @@ function registerPreparedImport(
       manifest,
       lastActivityAt: args.source.updatedAt,
       mode: args.mode,
+      smartApproval: args.smartApproval,
       workspace: manifest.workspace,
     });
 
@@ -661,6 +681,7 @@ function isDirectory(path: string): boolean {
 function readImportSourceRecords(dataDir: string): Array<{
   sessionId: string;
   record: ImportSourceRecord;
+  deleted: boolean;
 }> {
   const sessionsRoot = resolveSessionsRoot(dataDir);
   if (!existsSync(sessionsRoot)) return [];
@@ -676,7 +697,7 @@ function readImportSourceRecords(dataDir: string): Array<{
     try {
       const record = JSON.parse(readFileSync(path, "utf-8")) as ImportSourceRecord;
       return record.recordType === "session-import-source"
-        ? [{ sessionId: entry.name, record }]
+        ? [{ sessionId: entry.name, record, deleted: Boolean(readDeletedSessionRecord(dirname(path))) }]
         : [];
     } catch {
       return [];

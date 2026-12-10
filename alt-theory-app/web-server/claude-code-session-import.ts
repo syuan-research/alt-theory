@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "crypto";
 import {
   existsSync,
+  lstatSync,
   readFileSync,
   readdirSync,
   statSync,
@@ -109,7 +110,8 @@ export function defaultClaudeCodeProjectsDir(): string {
 }
 
 export function discoverClaudeCodeSessions(
-  projectsDir = defaultClaudeCodeProjectsDir()
+  projectsDir = defaultClaudeCodeProjectsDir(),
+  selectedPaths?: readonly string[],
 ): ClaudeCodeDiscoveredSession[] {
   const root = resolve(projectsDir);
   if (!existsSync(root)) return [];
@@ -117,15 +119,19 @@ export function discoverClaudeCodeSessions(
   for (const project of readdirSync(root, { withFileTypes: true })) {
     if (!project.isDirectory()) continue;
     const projectDir = join(root, project.name);
-    const indexed = readVerifiedIndex(projectDir);
-    for (const file of readdirSync(projectDir, { withFileTypes: true })) {
-      if (!file.isFile() || !file.name.toLowerCase().endsWith(".jsonl")) continue;
-      const path = resolve(projectDir, file.name);
+    const selected = selectedPaths?.filter((path) => dirname(path) === projectDir);
+    if (selected && !selected.length) continue;
+    const indexed = readVerifiedIndex(projectDir, selected ? new Set(selected) : undefined);
+    const paths = selected ?? readdirSync(projectDir, { withFileTypes: true })
+      .filter((file) => file.isFile() && file.name.toLowerCase().endsWith(".jsonl"))
+      .map((file) => resolve(projectDir, file.name));
+    for (const path of paths) {
       try {
+        const stat = lstatSync(path);
+        if (!stat.isFile()) continue;
         const source = readFileSync(path, "utf-8");
         const rows = parseJsonl(source);
-        const stat = statSync(path);
-        const sessionId = selectedSessionId(rows, basename(file.name, ".jsonl"));
+        const sessionId = selectedSessionId(rows, basename(path, ".jsonl"));
         const candidateIndex = indexed.get(path);
         const index =
           candidateIndex && String(candidateIndex.sessionId) === sessionId
@@ -243,7 +249,7 @@ export function preflightClaudeCodeSession(args: {
   };
 }
 
-function readVerifiedIndex(projectDir: string): Map<string, Row> {
+function readVerifiedIndex(projectDir: string, paths?: ReadonlySet<string>): Map<string, Row> {
   const path = join(projectDir, "sessions-index.json");
   if (!existsSync(path)) return new Map();
   try {
@@ -254,6 +260,7 @@ function readVerifiedIndex(projectDir: string): Map<string, Row> {
         if (typeof entry?.fullPath !== "string") return [];
         const fullPath = resolve(entry.fullPath);
         if (
+          (paths && !paths.has(fullPath)) ||
           dirname(fullPath) !== resolve(projectDir) ||
           !existsSync(fullPath) ||
           !statSync(fullPath).isFile()

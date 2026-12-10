@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "fs";
-import { join, resolve } from "path";
+import { join } from "path";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import {
   toAltMode,
@@ -71,6 +71,7 @@ export interface V4SessionHeader extends RecordEnvelope {
     listed?: boolean;
   };
   externalOrigin?: ExternalOrigin;
+  createdViaExternal?: true;
   modelOverride?: SessionModelOverride;
   /** Full Access (M2, 2026-09-24): present only while on. Never copied to a
    *  child — branches, BTW and subagents start without it. */
@@ -112,6 +113,7 @@ export function writeFoundationRecords(args: {
     purpose: ForkPurpose;
   } | null;
   externalOrigin?: ExternalOrigin;
+  createdViaExternal?: true;
   modelOverride?: SessionModelOverride | null;
   fullAccess?: boolean;
   smartApproval?: boolean | "strict";
@@ -132,6 +134,7 @@ export function writeFoundationRecords(args: {
     ...(args.workspace ? { workspace: { ...args.workspace } } : {}),
     ...(args.forkedFrom ? { forkedFrom: { ...args.forkedFrom } } : {}),
     ...(args.externalOrigin ? { externalOrigin: { ...args.externalOrigin } } : {}),
+    ...(args.createdViaExternal ? { createdViaExternal: true as const } : {}),
     ...(args.modelOverride ? { modelOverride: { ...args.modelOverride } } : {}),
     ...(args.fullAccess ? { fullAccess: true as const } : {}),
     ...(args.smartApproval ? { smartApproval: args.smartApproval === "strict" ? ("strict" as const) : (true as const) } : {}),
@@ -149,10 +152,6 @@ export function writeFoundationRecords(args: {
 
   writeJsonAtomic(join(args.recordsDir, "session.json"), session);
   return { session };
-}
-
-export function resolveMainWorkspace(sessionRoot: string): string {
-  return resolve(sessionRoot, "workspace");
 }
 
 export function readV4SessionHeader(recordsDir: string): V4SessionHeader | null {

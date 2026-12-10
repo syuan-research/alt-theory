@@ -1575,6 +1575,10 @@ test("SessionService can disable kb-folder retrieval without disabling the sessi
     const detail = readSessionDetail(fixture.dataDir, snapshot.sessionId);
     assert.equal(detail?.effectiveConfig?.kbDomain, "none");
     assert.deepEqual(detail?.configEvents.at(-1)?.changedFields, ["kbDomain"]);
+    await service.switchMode(snapshot.sessionId, "read-only");
+    const afterMode = readSessionDetail(fixture.dataDir, snapshot.sessionId);
+    assert.equal(afterMode?.effectiveConfig?.kbDomain, "none");
+    assert.equal(service.getManifest(snapshot.sessionId).kb.domain, "none");
   } finally {
     await service.disposeAll();
   }

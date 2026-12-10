@@ -66,7 +66,6 @@ import {
   readSessionDetail,
   readVisibleTranscript,
   visibleTranscriptMatches,
-  readSessionDetailWithParts,
   readSessionChanges,
   type SessionSummary,
   sessionsAttachedToDeletion,
@@ -132,8 +131,6 @@ import {
 } from "./provider-auth.js";
 import {
   IMPORT_HARNESSES,
-  ImportHarnessNotImplementedError,
-  ImportRefusalError,
   isImportHarness,
 } from "./session-import-shared.js";
 import {
@@ -398,7 +395,7 @@ function assembleAltTheoryServer(
   // so it parses under its own larger limit before the global 600kb parser
   // would refuse it (body-parser skips already-parsed bodies).
   app.use(
-    "/api/sessions/:sessionId/files/content",
+    ["/api/sessions/:sessionId/files/content", "/api/draft/files/content"],
     express.json({ limit: "2mb" })
   );
   app.use(express.json({ limit: "600kb" }));
@@ -1205,6 +1202,14 @@ function assembleAltTheoryServer(
       })),
     });
   });
+  let claudeSourcePaths = new Map<string, string>();
+  const rememberClaudeSourcePaths = (sources: readonly { sourceId: string; sourceStore?: string }[]) => {
+    const paths = new Map<string, string>();
+    for (const { sourceId, sourceStore } of sources) {
+      if (sourceStore && !paths.has(sourceId)) paths.set(sourceId, sourceStore);
+    }
+    claudeSourcePaths = paths;
+  };
   app.get("/api/session-import/:harness/sessions", async (req, res) => {
     const harness = req.params.harness;
     if (!isImportHarness(harness)) {
@@ -1214,12 +1219,9 @@ function assembleAltTheoryServer(
     try {
       const { discoverImportSessions } = await loadSessionImport();
       const sessions = await discoverImportSessions({ harness, dataDir });
+      if (harness === "claude-code") rememberClaudeSourcePaths(sessions);
       res.json({ harness, sessions });
     } catch (error) {
-      if (error instanceof ImportHarnessNotImplementedError) {
-        res.status(501).json({ error: error.message, harness });
-        return;
-      }
       const message = error instanceof Error ? error.message : String(error);
       res.status(500).json({ error: message });
     }
@@ -1240,7 +1242,9 @@ function assembleAltTheoryServer(
     };
     const selection = body.selection ?? "selected";
     // Imported conversations start from the default permission, never Full.
-    const { mode } = defaultSessionPermission(readAppSettings(dataDir));
+    const permission = defaultSessionPermission(readAppSettings(dataDir));
+    const { mode } = permission;
+    const smartApproval = permission.smartApproval || permission.fullAccess;
     const changedSourcePolicy = body.changedSourcePolicy ?? "skip";
     if (selection !== "all" && selection !== "selected") {
       res.status(400).json({ error: "selection must be 'all' or 'selected'" });
@@ -1263,15 +1267,18 @@ function assembleAltTheoryServer(
       body.workspaceOverrides && typeof body.workspaceOverrides === "object"
         ? (body.workspaceOverrides as Record<string, unknown>)
         : {};
-    // Import is local-only, so this is the local vocabulary: imported
-    // conversations are withheld from a future export unless asked otherwise.
     const preflightOnly = body.preflightOnly === true;
     const projectId = typeof body.projectId === "string" ? body.projectId : undefined;
 
     try {
-      const { discoverImportSessions, getImportAdapter, importProjectCandidates } = await loadSessionImport();
+      const { discoverImportSessions, getImportAdapter, importSelectedSession } = await loadSessionImport();
       const adapter = getImportAdapter(harness);
-      const discovered = await discoverImportSessions({ harness, dataDir });
+      const located = harness === "claude-code" && selection === "selected"
+        ? sourceIds.map((id) => claudeSourcePaths.get(id))
+        : undefined;
+      const selectedClaudePaths = located?.every((path) => path !== undefined) ? [...new Set(located)] : undefined;
+      const discovered = await discoverImportSessions({ harness, dataDir }, selectedClaudePaths);
+      if (harness === "claude-code" && !selectedClaudePaths) rememberClaudeSourcePaths(discovered);
       const selected =
         selection === "all"
           ? discovered
@@ -1291,109 +1298,18 @@ function assembleAltTheoryServer(
       }
       const importSelectors = createDraftSelectors();
       const importSessions = listSessionSummaries(dataDir).sessions;
-      const results = selected.map((source) => {
-        if (source.repeat === "unchanged" && changedSourcePolicy !== "copy") {
-          return {
-            sourceId: source.sourceId,
-            status: "unchanged" as const,
-            sessionId: source.importedSessionId,
-          };
-        }
-        if (source.repeat === "changed" && changedSourcePolicy === "skip") {
-          return {
-            sourceId: source.sourceId,
-            status: "conflict" as const,
-            sessionId: source.importedSessionId,
-          };
-        }
-        const override = workspaceOverrides[source.sourceId];
-        const workspacePrimaryDir =
-          typeof override === "string" && override.trim() ? override : undefined;
-        if (!source.cwdAvailable && !workspacePrimaryDir) {
-          return {
-            sourceId: source.sourceId,
-            status: "needs_workspace" as const,
-            sessionId: null,
-          };
-        }
-        try {
-          const preflight = adapter.preflight(source);
-          const settings = readAppSettings(dataDir);
-          const projects = settings.workingFolders?.projects ?? [];
-          const folder = resolve(workspacePrimaryDir ?? source.cwd);
-          const candidates = importProjectCandidates(folder, projects, importSessions);
-          const project = projectId ? candidates.find((item) => item.id === projectId) : candidates[0];
-          if (projectId && !project) throw new Error("The selected project no longer matches the source folder. Check the conversation again.");
-          const targetDir = project?.primaryDir ?? folder;
-          if (!statSync(targetDir, { throwIfNoEntry: false })?.isDirectory()) {
-            throw new Error(`Folder does not exist: ${targetDir}`);
-          }
-          const destination = {
-            projectCandidates: candidates.map(({ id, name, primaryDir }) => ({ id, name, primaryDir })),
-            projectId: project?.id ?? null,
-            workspacePrimaryDir: targetDir,
-          };
-          if (preflightOnly) {
-            return {
-              sourceId: source.sourceId,
-              status: "ready" as const,
-              sessionId: null,
-              transformations: preflight.transformations,
-              ...destination,
-            };
-          }
-          const registered = adapter.register({
-            dataDir,
-            source,
-            preflight,
-            mode,
-            workspacePrimaryDir: targetDir,
-            rolePresetSlug: importSelectors.rolePresetSlug,
-            soulSlug: importSelectors.soulSlug,
-          });
-          if (!project) {
-            writeAppSettings(dataDir, {
-              ...settings,
-              workingFolders: {
-                global: settings.workingFolders?.global ?? [],
-                projects: [...projects, { id: randomUUID(), primaryDir: targetDir, secondaryDirs: [] }],
-              },
-            });
-          }
-          return {
-            sourceId: source.sourceId,
-            status: preflight.transformations.length
-              ? ("imported_with_transformations" as const)
-              : ("imported" as const),
-            sessionId: registered.sessionId,
-            transformations: preflight.transformations,
-            ...destination,
-          };
-        } catch (error) {
-          if (error instanceof ImportRefusalError) {
-            return {
-              sourceId: source.sourceId,
-              status: "refused" as const,
-              sessionId: null,
-              recordType: error.recordType,
-              count: error.count,
-              reason: error.reason,
-            };
-          }
-          return {
-            sourceId: source.sourceId,
-            status: "failed" as const,
-            sessionId: null,
-            error: error instanceof Error ? error.message : String(error),
-          };
-        }
-      });
+      const results = selected.map((source) => importSelectedSession(
+        adapter, source, {
+          dataDir, mode, smartApproval,
+          rolePresetSlug: importSelectors.rolePresetSlug,
+          soulSlug: importSelectors.soulSlug,
+        }, {
+          changedSourcePolicy, workspaceOverride: workspaceOverrides[source.sourceId],
+          preflightOnly, projectId, importSessions,
+        },
+      ));
       res.json({ harness, results });
     } catch (error) {
-      if (error instanceof ImportHarnessNotImplementedError) {
-        res.status(501).json({ error: error.message, harness });
-        return;
-      }
       const message = error instanceof Error ? error.message : String(error);
       res.status(500).json({ error: message });
     }
@@ -1456,52 +1372,19 @@ function assembleAltTheoryServer(
   });
   app.get("/api/sessions/:sessionId", (req, res) => {
     const sessionId = req.params.sessionId;
-    const root = getSessionRootForRequest(dataDir, sessionId);
-    if (root.status === "invalid") {
-      res.status(400).json({ error: `Invalid session id: ${sessionId}` });
-      return;
-    }
-    if (root.status === "missing") {
-      res.status(404).json({ error: `Unknown session id: ${sessionId}` });
-      return;
-    }
-
+    const sessionRoot = requireSessionRestContentAccess(req, res, sessionId);
+    if (!sessionRoot) return;
     const detail = readSessionDetail(dataDir, sessionId);
     if (!detail) {
       res.status(404).json({ error: `Unknown session id: ${sessionId}` });
       return;
     }
-    if (!access.canList(req, detail.session.sessionId)) {
-      res.status(404).json({ error: `Unknown session id: ${sessionId}` });
-      return;
-    }
-    if (!access.canReadContent(req, detail.session.sessionId)) {
-      res.status(403).json({ error: "Session content is private" });
-      return;
-    }
-    res.json({ ...detail, sessionRoot: root.sessionRoot });
+    res.json({ ...detail, sessionRoot });
   });
   app.get("/api/sessions/:sessionId/changes", (req, res) => {
     const sessionId = req.params.sessionId;
-    const root = getSessionRootForRequest(dataDir, sessionId);
-    if (root.status === "invalid") {
-      res.status(400).json({ error: `Invalid session id: ${sessionId}` });
-      return;
-    }
-    if (root.status === "missing") {
-      res.status(404).json({ error: `Unknown session id: ${sessionId}` });
-      return;
-    }
-    const loaded = readSessionDetailWithParts(dataDir, sessionId);
-    if (!loaded || !access.canList(req, loaded.detail.session.sessionId)) {
-      res.status(404).json({ error: `Unknown session id: ${sessionId}` });
-      return;
-    }
-    if (!access.canReadContent(req, loaded.detail.session.sessionId)) {
-      res.status(403).json({ error: "Session content is private" });
-      return;
-    }
-    const changes = readSessionChanges(dataDir, sessionId, loaded.parts);
+    if (!requireSessionRestContentAccess(req, res, sessionId)) return;
+    const changes = readSessionChanges(dataDir, sessionId);
     if (!changes) {
       res.status(404).json({ error: `Unknown session id: ${sessionId}` });
       return;
@@ -1510,24 +1393,7 @@ function assembleAltTheoryServer(
   });
   app.delete("/api/sessions/:sessionId", async (req, res) => {
     const sessionId = req.params.sessionId;
-    const root = getSessionRootForRequest(dataDir, sessionId);
-    if (root.status === "invalid") {
-      res.status(400).json({ error: `Invalid session id: ${sessionId}` });
-      return;
-    }
-    if (root.status === "missing") {
-      res.status(404).json({ error: `Unknown session id: ${sessionId}` });
-      return;
-    }
-    const detail = readSessionDetail(dataDir, sessionId);
-    if (!detail || !access.canList(req, detail.session.sessionId)) {
-      res.status(404).json({ error: `Unknown session id: ${sessionId}` });
-      return;
-    }
-    if (!access.canReadContent(req, detail.session.sessionId)) {
-      res.status(403).json({ error: "Session content is private" });
-      return;
-    }
+    if (!requireSessionRestContentAccess(req, res, sessionId)) return;
     try {
       // Delete means stop. A deleted conversation leaves the list, and with it
       // the only Stop button the user had, so a run left alive here would keep
@@ -2330,28 +2196,28 @@ function assembleAltTheoryServer(
     req: express.Request,
     res: Response,
     sessionId: string,
-  ): boolean {
+  ): string | null {
     const root = getSessionRootForRequest(dataDir, sessionId);
     if (root.status === "invalid") {
       res.status(400).json({ error: `Invalid session id: ${sessionId}` });
-      return false;
+      return null;
     }
     if (root.status === "missing") {
       res.status(404).json({ error: `Unknown session id: ${sessionId}` });
-      return false;
+      return null;
     }
     // The summary is all the guard reads (same check as the WebSocket
     // guard); routes that need the transcript read the detail themselves.
     const session = readSessionAccessSummary(dataDir, sessionId);
     if (!session || !access.canList(req, sessionId)) {
       res.status(404).json({ error: `Unknown session id: ${sessionId}` });
-      return false;
+      return null;
     }
     if (!access.canReadContent(req, sessionId)) {
       res.status(403).json({ error: "Session content is private" });
-      return false;
+      return null;
     }
-    return true;
+    return root.sessionRoot;
   }
 
 
@@ -3320,7 +3186,7 @@ function assembleAltTheoryServer(
       read(path: string, edit?: { owner: WorkingFileOwner; root: string; path: string }) {
         if (!isAbsolute(path)) throw new Error("Expected an absolute file path.");
         const stats = statSync(path);
-        const content = readTextPreview(path, stats);
+        const preview = readTextPreview(path, stats);
         let editable = false;
         let folderPath: string | null = null;
         // Resolve the existing save address independently of the file read.
@@ -3337,7 +3203,7 @@ function assembleAltTheoryServer(
             // A missing or moved save address leaves the opened file viewable.
           }
         }
-        return { content, size: stats.size, updatedAt: stats.mtime.toISOString(), editable, folderPath };
+        return { ...preview, size: stats.size, updatedAt: stats.mtime.toISOString(), editable: editable && preview.editable, folderPath };
       },
       artifactUrl: artifactPreview.desktopUrl,
       directory(owner: WorkingFileOwner, folderId: string, path: string) {

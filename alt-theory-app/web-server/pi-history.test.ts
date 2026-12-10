@@ -103,7 +103,10 @@ test("Alt projects one prompt and applies permission changes without exposing in
   process.env.PI_CODING_AGENT_DIR = agentDir;
   process.env.ALT_THEORY_AGENT_ASSETS_DIR = resolve(import.meta.dirname, "../../agent-assets");
   const { createAltTheoryServer } = await import("./server.js");
-  const instance = createAltTheoryServer({ dataDir: join(root, "data") });
+  const kbDir = join(root, "kb");
+  mkdirSync(join(kbDir, "fixture"), { recursive: true });
+  writeFileSync(join(kbDir, "fixture", "at-kb.md"), "---\nname: Fixture KB\n---\n");
+  const instance = createAltTheoryServer({ dataDir: join(root, "data"), kbDir });
   await new Promise<void>((r) => instance.httpServer.listen(0, "127.0.0.1", r));
   const serverPort = (instance.httpServer.address() as { port: number }).port;
   const c = client(serverPort);
@@ -118,7 +121,7 @@ test("Alt projects one prompt and applies permission changes without exposing in
     // Two turns: one system message, before the first user message, sent.
     const opened = c.wait(["session_opened", "error"]);
     const first = c.wait(END);
-    c.send({ type: "prompt", payload: "turn one", create: {} });
+    c.send({ type: "prompt", payload: "turn one", create: { kbDomain: "all" } });
     const openedMessage = await opened;
     assert.equal(openedMessage.type, "session_opened", JSON.stringify(openedMessage.payload));
     const sessionId = openedMessage.payload.sessionId as string;
@@ -165,6 +168,22 @@ test("Alt projects one prompt and applies permission changes without exposing in
     assert.ok(rows.length > 0);
     assert.ok(!rows.some((row) => /Alt Theory Application Context|<cwd>/.test(row.text ?? "")));
 
+    const setKb = async (domain: string) => {
+      const updated = c.wait(["session_updated"], (event) => event.payload.currentDomain === domain);
+      c.send({ type: "switch_kb", payload: { domain } });
+      await updated;
+    };
+    await setKb("fixture");
+    await setKb("none");
+    await turn("after knowledge change [notool]");
+    const messages = requests.at(-1)!.messages;
+    const update = messages.findIndex(({ content }) => JSON.stringify(content)?.includes("Current knowledge-base selection"));
+    assert.ok(update > messages.findIndex(({ role }) => role === "assistant"));
+    assert.match(JSON.stringify(messages[update]?.content), /retrieval is disabled/);
+    await turn("same knowledge selection [notool]");
+    assert.equal(requests.at(-1)!.messages.filter(({ content }) =>
+      JSON.stringify(content)?.includes("Current knowledge-base selection")).length, 1);
+
     // The initial run uses up its retry. Continue gets its own retry in Pi.
     quotaFailures = Infinity;
     const failed = c.wait(END);
@@ -173,6 +192,12 @@ test("Alt projects one prompt and applies permission changes without exposing in
     assert.equal(quota.type, "run_failed");
     assert.equal(quota.payload.failure.kind, "rate-limit");
     assert.equal(quota.payload.snapshot.recovery.canContinue, true);
+
+    const failedContinue = c.wait(END);
+    c.send({ type: "continue_latest" });
+    const retryQuota = await failedContinue;
+    assert.equal(retryQuota.type, "run_failed");
+    assert.equal(retryQuota.payload.snapshot.recovery.outcome, "failed");
 
     quotaFailures = 1;
     const retrying = c.wait(["run_phase"], (event) => event.payload.phase === "retrying");
