@@ -132,3 +132,30 @@ test("opening a change defaults to rendered view so renderable files open render
   const opened = play([{ type: "open", target: change }]);
   assert.equal(opened.openFiles[0].view, "rendered");
 });
+
+test("clicking an active rail button returns to its initial list before collapsing", () => {
+  // chats: conversation -> chats list -> collapsed
+  const inChat = play([{ type: "open", target: child }]);
+  const chatList = navigate(inChat, { type: "toggle", rail: "chats" });
+  assert.deepEqual([chatList.rail, chatList.target], ["chats", null]);
+  const chatCollapsed = navigate(chatList, { type: "toggle", rail: "chats" });
+  assert.equal(chatCollapsed.rail, null);
+
+  // workspace: local page -> workspace tree -> collapsed
+  const inPage = play([{ type: "open", target: page }]);
+  const tree = navigate(inPage, { type: "toggle", rail: "workspace" });
+  assert.deepEqual([tree.rail, tree.target], ["workspace", null]);
+  const treeCollapsed = navigate(tree, { type: "toggle", rail: "workspace" });
+  assert.equal(treeCollapsed.rail, null);
+
+  // open: active file -> open-files list -> collapsed; activating from list goes back to list on Back
+  const inFile = play([{ type: "open", target: file }]);
+  const openList = navigate(inFile, { type: "toggle", rail: "open" });
+  assert.deepEqual([openList.rail, openList.activeFile, openList.openFiles.length], ["open", null, 1]);
+  const reopened = navigate(openList, { type: "activateFile", key: FILE_KEY });
+  assert.deepEqual([reopened.rail, reopened.activeFile], ["open", FILE_KEY]);
+  const backToList = navigate(reopened, { type: "back" });
+  assert.deepEqual([backToList.rail, backToList.activeFile], ["open", null]);
+  const openCollapsed = navigate(backToList, { type: "toggle", rail: "open" });
+  assert.equal(openCollapsed.rail, null);
+});

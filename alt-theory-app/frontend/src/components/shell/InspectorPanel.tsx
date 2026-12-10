@@ -120,7 +120,7 @@ export function InspectorPanel() {
       <PaneActionsHost.Provider value={actionsHost}>
       <div className="rpanel">
         {active ? (
-          <div className={`head${shell.target || active === "open" ? " sub" : ""}`}>
+          <div className={`head${shell.target || (active === "open" && shell.activeFile !== null) ? " sub" : ""}`}>
             {/* Collapse sits on the inner edge: on a narrow window the outer
                 edge is the first thing to go off-screen. */}
             <button

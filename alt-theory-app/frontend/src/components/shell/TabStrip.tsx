@@ -68,10 +68,18 @@ export function TabStrip({ activeKey, onFocusKey, onKeyDown, children, ...rest }
       const chip = chipForKey(strip, activeKey);
       if (chip) revealChip(strip, chip);
     };
+    const onResize = () => {
+      if (document.body.classList.contains("resizing-pane")) return;
+      reveal();
+    };
     reveal();
-    const observer = new ResizeObserver(reveal);
+    const observer = new ResizeObserver(onResize);
     observer.observe(strip);
-    return () => observer.disconnect();
+    window.addEventListener("alt-pane-resize-end", reveal);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("alt-pane-resize-end", reveal);
+    };
   }, [activeKey, count]);
 
   const onKey = (event: ReactKeyboardEvent<HTMLDivElement>) => {

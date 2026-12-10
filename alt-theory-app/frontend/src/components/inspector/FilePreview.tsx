@@ -356,7 +356,7 @@ function TextFilePreview({
           draftPrimaryDir={draftPrimaryDir} />
       );
     }
-    return <pre>{file.content}</pre>;
+    return <SourcePre content={file.content} />;
   };
 
   // Ctrl+F searches what is shown as text; rendered HTML (a sandboxed
@@ -491,6 +491,30 @@ function TextFilePreview({
     </div>
   );
 }
+
+const SOURCE_CHUNK_LINES = 100;
+const SOURCE_CHUNK_THRESHOLD = 200;
+
+const SourcePre = memo(function SourcePre({ content }: { content: string }) {
+  const chunks = useMemo(() => {
+    const lines = content.split("\n");
+    if (lines.length <= SOURCE_CHUNK_THRESHOLD) return null;
+    const out: string[] = [];
+    for (let i = 0; i < lines.length; i += SOURCE_CHUNK_LINES) {
+      out.push(lines.slice(i, i + SOURCE_CHUNK_LINES).join("\n"));
+    }
+    return out;
+  }, [content]);
+
+  if (!chunks) return <pre>{content}</pre>;
+  return (
+    <div className="source-chunks">
+      {chunks.map((chunk, i) => (
+        <pre key={i} className="source-chunk">{chunk}</pre>
+      ))}
+    </div>
+  );
+});
 
 const DiffLines = memo(function DiffLines({ diff }: { diff: string }) {
   const lines = useMemo(() => (diff ? diff.split("\n") : []), [diff]);

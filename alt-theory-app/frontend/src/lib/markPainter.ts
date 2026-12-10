@@ -251,6 +251,7 @@ export function registerMarksHost(el: HTMLElement, sessionId: string): () => voi
   };
   resize.observe(el);
   window.addEventListener("alt-pane-resize-end", onResizeEnd);
+  el.addEventListener("contentvisibilityautostatechange", schedulePaint, true);
   el.addEventListener("load", schedulePaint, true);
   schedulePaint();
   return () => {
@@ -258,6 +259,7 @@ export function registerMarksHost(el: HTMLElement, sessionId: string): () => voi
     observer.disconnect();
     resize.disconnect();
     window.removeEventListener("alt-pane-resize-end", onResizeEnd);
+    el.removeEventListener("contentvisibilityautostatechange", schedulePaint, true);
     el.removeEventListener("load", schedulePaint, true);
     el.querySelector(`:scope > .${LAYER}`)?.remove();
     hosts.delete(host);

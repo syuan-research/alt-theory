@@ -118,7 +118,7 @@ export interface PaneState {
   /** What each rail showed last, so a collapse or a rail switch forgets nothing. */
   lastByRail: Partial<Record<RailKey, ViewTarget | null>>;
   /** Where the user was before a target on another rail took over; Back returns there (rail: null = collapsed). */
-  returnTo: { rail: RailKey | null; target: ViewTarget | null } | null;
+  returnTo: { rail: RailKey | null; target: ViewTarget | null; openList?: boolean } | null;
   /** The rail open last: dragging or keying the collapsed pane open reopens it. */
   lastRail: RailKey;
   /** The open files, oldest first; they outlive a collapse and a rail switch. */
@@ -220,7 +220,8 @@ export function navigate(state: PaneState, action: PaneAction): PaneState {
     }
     case "back": {
       if (state.returnTo) {
-        return place(state, state.returnTo.rail, state.returnTo.target, null);
+        const next = place(state, state.returnTo.rail, state.returnTo.target, null);
+        return state.returnTo.openList ? { ...next, activeFile: null } : next;
       }
       if (state.rail === "open") {
         // Fallback when no origin was recorded (e.g. opened via the rail button).
@@ -234,9 +235,16 @@ export function navigate(state: PaneState, action: PaneAction): PaneState {
       return place(state, action.rail, null, leaving);
     }
     case "toggle":
-      return state.rail === action.rail
-        ? place(state, null, null, null)
-        : place(state, action.rail, state.lastByRail[action.rail] ?? null, null);
+      if (state.rail === action.rail) {
+        if (action.rail === "open" && state.activeFile !== null) {
+          return { ...place(state, "open", null, null), activeFile: null };
+        }
+        if (state.target !== null) {
+          return place(state, action.rail, null, null);
+        }
+        return place(state, null, null, null);
+      }
+      return place(state, action.rail, state.lastByRail[action.rail] ?? null, null);
     case "collapse":
       return place(state, null, null, null);
     case "reopen":
@@ -270,18 +278,16 @@ export function navigate(state: PaneState, action: PaneAction): PaneState {
         : state.activeFile;
       return { ...state, openFiles, activeFile };
     }
-    case "activateFile":
-      return state.openFiles.some((open) => open.key === action.key)
-        ? {
-            ...place(
-              state,
-              "open",
-              null,
-              state.rail === "open" ? state.returnTo : { rail: state.rail, target: state.target },
-            ),
-            activeFile: action.key,
-          }
-        : state;
+    case "activateFile": {
+      if (!state.openFiles.some((open) => open.key === action.key)) return state;
+      const leaving: PaneState["returnTo"] =
+        state.rail === "open"
+          ? state.activeFile === null
+            ? { rail: "open", target: null, openList: true }
+            : state.returnTo
+          : { rail: state.rail, target: state.target };
+      return { ...place(state, "open", null, leaving), activeFile: action.key };
+    }
     case "closeFiles": {
       const openFiles = state.openFiles.filter((open) => open.key === action.keep);
       return { ...state, openFiles, activeFile: openFiles[0]?.key ?? null };

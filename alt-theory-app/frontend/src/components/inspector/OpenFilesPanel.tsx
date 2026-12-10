@@ -92,25 +92,29 @@ export function OpenFilesPanel() {
     }
   };
 
+  const showList = files.length > 0 && activeFile === null;
+
   return (
     <div className="open-files">
-      <TabStrip
-        className="child-switch open-file-tabs"
-        role="tablist"
-        aria-label={t("Open files")}
-        activeKey={activeKey}
-        onFocusKey={shell.activateFile}
-      >
-        {files.map((file) => (
-          <OpenFileTab
-            key={file.key}
-            file={file}
-            active={file.key === activeKey}
-            menu={menu}
-            onRename={setRenaming}
-          />
-        ))}
-      </TabStrip>
+      {!showList ? (
+        <TabStrip
+          className="child-switch open-file-tabs"
+          role="tablist"
+          aria-label={t("Open files")}
+          activeKey={activeKey}
+          onFocusKey={shell.activateFile}
+        >
+          {files.map((file) => (
+            <OpenFileTab
+              key={file.key}
+              file={file}
+              active={file.key === activeKey}
+              menu={menu}
+              onRename={setRenaming}
+            />
+          ))}
+        </TabStrip>
+      ) : null}
       {renaming ? (
         <NameForm
           key={`${renaming.root}:${renaming.path}`}
@@ -118,6 +122,67 @@ export function OpenFilesPanel() {
           onSubmit={rename}
           onCancel={() => setRenaming(null)}
         />
+      ) : null}
+      {showList ? (
+        <div className="open-file-list" role="list" aria-label={t("Open files")}>
+          <div className="open-file-list-head">
+            {sessionId || workspacePrimaryDir ? (
+              <button type="button" className="flat" disabled={creatingNote} onClick={() => void newNote()}>
+                <i className="ph ph-plus" aria-hidden="true" /> {t("New note")}
+              </button>
+            ) : <span />}
+            {files.length > 1 ? (
+              <button type="button" className="flat" onClick={() => shell.closeFiles(null)}>
+                {t("Close all files")}
+              </button>
+            ) : null}
+          </div>
+          {files.map((file) => {
+            const name = openFileName(file);
+            const displayPath = openFileDisplayPath(file);
+            const subPath = displayPath !== name ? displayPath : null;
+            return (
+              <div
+                key={file.key}
+                role="listitem"
+                className="open-file-row"
+                onClick={() => shell.activateFile(file.key)}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  menu.openAt(event.clientX, event.clientY, openFileItems(file, shell, requestConfirm, setRenaming, true));
+                }}
+              >
+                <i className="ph ph-file-text open-file-row-icon" aria-hidden="true" />
+                <div className="open-file-row-text">
+                  <div className="open-file-row-name" title={name}>{name}</div>
+                  {subPath ? <div className="open-file-row-path" title={subPath}>{subPath}</div> : null}
+                </div>
+                <span className="open-file-row-actions" onClick={(event) => event.stopPropagation()}>
+                  <button
+                    type="button"
+                    className="open-file-row-btn"
+                    aria-label={t("More actions")}
+                    data-tip={t("More actions")}
+                    onClick={(event) =>
+                      menu.openFor(event.currentTarget, openFileItems(file, shell, requestConfirm, setRenaming, true), "right")
+                    }
+                  >
+                    <i className="ph ph-dots-three" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className="open-file-row-btn"
+                    aria-label={t("Close")}
+                    data-tip={t("Close")}
+                    onClick={() => shell.closeFile(file.key)}
+                  >
+                    <i className="ph ph-x" aria-hidden="true" />
+                  </button>
+                </span>
+              </div>
+            );
+          })}
+        </div>
       ) : null}
       {files.map((file) => (
         <OpenFileReader key={file.key} file={file} active={file.key === activeKey} />
