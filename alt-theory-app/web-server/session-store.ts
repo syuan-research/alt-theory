@@ -90,6 +90,7 @@ export interface SessionSummary {
   sessionId: string;
   alias?: string;
   snippet?: string;
+  externalOrigin?: import("./session-records.js").ExternalOrigin;
   createdAt: string | null;
   /** Actual message/execution activity; opening and config writes do not advance it. */
   updatedAt: string | null;
@@ -117,7 +118,6 @@ export interface SessionSummary {
     /** Added to the conversation list by the user, purpose kept (alpha.6). */
     listed?: boolean;
   } | null;
-  /** Study designation (M7 §3); null = daily use. */
   /** Working folder (M4); null = default managed workspace. The UI groups by
    *  this and shows only the basename, keeping full paths out of the list. */
   workspacePrimaryDir: string | null;
@@ -1686,6 +1686,7 @@ function buildSummary(sessionId: string, parts: SessionParts): SessionSummary {
     sessionId,
     alias,
     snippet,
+    ...(parts.v4Session?.externalOrigin ? { externalOrigin: parts.v4Session.externalOrigin } : {}),
     createdAt,
     ...(parts.v4Session?.delisted ? { delisted: true } : {}),
     ...(parts.v4Session?.delistedFor

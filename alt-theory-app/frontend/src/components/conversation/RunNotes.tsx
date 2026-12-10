@@ -81,9 +81,13 @@ export function RunStatusSlot({ tips = false }: { tips?: boolean }) {
  * line carries the notices).
  */
 export function NoticeLine() {
-  const { notice, draftKey, lastFailure, isRunning, stoppedByUser } = useConversationContext();
+  const { notice, draftKey, lastFailure, isRunning, stoppedByUser, needsHumanInput } = useConversationContext();
   const { saveFailed: draftSaveFailed } = useDraft(draftKey);
-  const stopHint = stoppedByUser && !isRunning ? t("Editing after Stop won't branch. Use /branch if needed.") : "";
+  const stopHint = stoppedByUser && !isRunning
+    ? t("Editing after Stop won't branch. Use /branch if needed.")
+    : needsHumanInput && !isRunning
+      ? t("Paused waiting for your approval. Press Continue to resume.")
+      : "";
   const unsaved = draftSaveFailed ? (
     <span className="run-tip">
       <i className="ph ph-warning" aria-hidden="true" />
@@ -136,6 +140,7 @@ export function hasRunNotes(
       conversation.lastFailure ||
       draftSaveFailed ||
       (conversation.stoppedByUser && !conversation.isRunning) ||
+      (conversation.needsHumanInput && !conversation.isRunning) ||
       (!continueInSend && conversation.recovery?.canContinue),
   );
 }

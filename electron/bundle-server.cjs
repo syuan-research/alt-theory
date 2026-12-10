@@ -50,7 +50,10 @@ async function startBackend(codeRoot, resourceRoot) {
   const importMs = Math.round(performance.now() - importStart);
 
   const initStart = performance.now();
-  const instance = serverMod.createAltTheoryServer();
+  const instance = serverMod.createAltTheoryServer({
+    localAgentMode: "desktop",
+    appVersion: require("electron").app.getVersion(),
+  });
   const initMs = Math.round(performance.now() - initStart);
 
   const listenOn = (p) =>

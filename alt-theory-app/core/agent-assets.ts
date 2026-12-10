@@ -1,6 +1,13 @@
 import { createHash } from "crypto";
 import { existsSync, readFileSync } from "fs";
-import { resolve } from "path";
+import { join, resolve } from "path";
+
+export function workspaceSkillDirectories(primaryDir: string, companionDirs: string[]): string[] {
+  return [primaryDir, ...companionDirs].flatMap((dir) => [
+    join(dir, ".pi", "skills"),
+    join(dir, ".agents", "skills"),
+  ]);
+}
 
 export interface AgentAssetPaths {
   rootDir: string;

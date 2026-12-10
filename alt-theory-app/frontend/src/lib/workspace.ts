@@ -1,4 +1,5 @@
 import type { WorkspaceFileEntry } from "@/api/types";
+export { buildOutgoingPrompt } from "../../../shared/outgoing-prompt";
 
 /** dataTransfer type for drags from the right-hand file tree to the composer. */
 export const WORKSPACE_PATH_MIME = "application/x-alt-workspace-path";
@@ -7,17 +8,6 @@ export function stageablePathForEntry(entry: WorkspaceFileEntry): string | null 
   if (!entry?.stageable) return null;
   if (entry.kind === "converted" || entry.kind === "text") return entry.path;
   return entry.convertedPath || null;
-}
-
-export function buildOutgoingPrompt(
-  text: string,
-  stagedPaths: Iterable<string>
-): string {
-  const staged = [...stagedPaths];
-  if (!staged.length) return text;
-  const attachmentLine = `(Attachments: ${staged.join(", ")})`;
-  if (!text) return attachmentLine;
-  return `${text}\n\n${attachmentLine}`;
 }
 
 export function pathsToUnstageOnDelete(

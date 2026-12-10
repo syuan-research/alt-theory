@@ -61,6 +61,38 @@ The mediated child-session substrate is constrained by
 Prompt-cache behavior for copied session history is constrained by
 [`adr/0004-prompt-cache-safety.md`](adr/0004-prompt-cache-safety.md).
 
+## Calling Alt Theory from another local application
+
+The desktop backend and the headless launcher expose a loopback HTTP/SSE
+interface. A process obtains a SQLite lock for the data directory, which the
+OS releases on exit. Once the process is listening, it publishes the actual
+address and launch token in `instance.json`. Clients use that file to discover
+and authenticate to the running process. Graceful server shutdown persists
+pending agent mail before stopping runs and after they settle.
+
+The desktop and the local API share conversation creation, attachment
+preparation, and subscriptions through `LocalAgentFacade`. `SessionService`
+owns the live runtime, saved conversation, and run state. A conversation
+started through the local API can also be opened on the desktop. A local
+client reconnects by reading a snapshot, including pending requests and the
+in-flight buffer, and then following new events.
+
+In interactive mode, Alt Theory forwards approval and input requests to the
+calling application, where the user can answer and the same run can continue.
+In `policy-bounded` mode, a request that needs a human decision stops the run
+with a recorded `needs_human_input` reason. The saved conversation remains
+available and can be continued when recovery is offered.
+
+The conversation header stores the calling application's origin and its
+list placement in `externalOrigin`. It survives runtime replacement before the
+first message. Background conversations are grouped separately in the
+desktop list and can be shown in the main list again. List visibility
+controls where a conversation is displayed. Access checks still use the
+session access policy.
+
+For discovery, routes, and request fields, see the
+[local Agent API reference](reference/local-agent-api.md).
+
 ## Materialization and managed runtime
 
 ### Activity shown in conversation lists

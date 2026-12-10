@@ -280,6 +280,10 @@ local bundle must work for non-technical social-science users.
     (default: the main folder's). Its tooltip lists the main and companion
     paths; companions are not separate rail rows. The group menu offers Add
     folder and Manage folders actions.
+  - A local application's conversation can appear under **Background
+    conversations**. The section starts collapsed and shows matching rows
+    during list search. The row menu moves the conversation back to the
+    main list with **Show in conversation list**.
   - Desks (工作位; Owner 2026-11-26, `lib/workspaces.ts` — the code keeps the
     name workspace): places the user
     stays in and switches between, always listed at the top of the list in a

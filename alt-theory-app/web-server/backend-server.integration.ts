@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 import {
   existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from "fs";
 import { tmpdir } from "os";
@@ -33,6 +35,7 @@ import {
   persistSessionMetrics,
 } from "./session-metrics.js";
 import { appendSessionEvent } from "./session-events.js";
+
 import {
   buildTranscriptFromEntries,
   getSessionRootForRequest,
@@ -2419,5 +2422,250 @@ test("a new conversation is created from the draft settings its first request ca
         instance.httpServer.close(() => resolveClose());
       });
     });
+  }
+});
+
+test("a local Agent client starts, approves, and reopens the same Alt Theory conversation", { timeout: 25_000 }, async () => {
+  const root = mkdtempSync(join(tmpdir(), "alt-theory-local-agent-"));
+  const dataDir = join(root, "data");
+  const agentDir = join(root, "agent");
+  const project = join(root, "project");
+  mkdirSync(project);
+
+  const provider = createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += String(chunk);
+    const { messages, model, tools } = JSON.parse(body);
+    const latest = messages.findLast((message: { role: string; content: unknown }) =>
+      message.role === "tool" || (message.role === "user" && JSON.stringify(message.content)?.includes("write the evidence")));
+    const input = JSON.stringify(latest?.content);
+    const operation = latest?.role === "user" && tools?.some((tool: { function?: { name: string } }) =>
+      tool.function?.name === "write");
+    const name = input?.includes("unattended") ? "unattended.md" : "evidence.md";
+    const delta = operation ? {
+      role: "assistant",
+      tool_calls: [{
+        index: 0, id: "fixture-write", type: "function",
+        function: { name: "write", arguments: JSON.stringify({ path: join(project, name), content: "Evidence." }) },
+      }],
+    } : { role: "assistant", content: "Evidence reviewed." };
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    for (const choice of [
+      { index: 0, delta, finish_reason: null },
+      { index: 0, delta: {}, finish_reason: operation ? "tool_calls" : "stop" },
+    ]) {
+      res.write("data: " + JSON.stringify({
+        id: "fixture", object: "chat.completion.chunk", created: 1, model, choices: [choice],
+      }) + "\n\n");
+    }
+    res.end("data: [DONE]\n\n");
+  });
+  const listen = (server: ReturnType<typeof createServer>) =>
+    new Promise<number>((resolveListen) => server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      assert.ok(address && typeof address !== "string");
+      resolveListen(address.port);
+    }));
+  const close = (server: ReturnType<typeof createServer>) =>
+    new Promise<void>((resolveClose) => {
+      server.close(() => resolveClose());
+      server.closeAllConnections();
+    });
+
+  const providerPort = await listen(provider);
+  const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+  const previousEnvFixtureKey = process.env.ALT_THEORY_FIXTURE_ENV_KEY;
+  process.env.PI_CODING_AGENT_DIR = agentDir;
+  process.env.ALT_THEORY_FIXTURE_ENV_KEY = "env-fixture-secret";
+  const eventsAbort = new AbortController();
+  let instance: ReturnType<typeof createAltTheoryServer> | undefined;
+  try {
+    await upsertProvider(agentDir, {
+      name: "local-fixture",
+      baseUrl: "http://127.0.0.1:" + providerPort + "/v1",
+      api: "openai-completions",
+      apiKey: "fixture-key",
+      models: [{ id: "fixture-model" }],
+    }, { keyStorage: "literal" });
+    await upsertProvider(agentDir, {
+      name: "env-fixture",
+      baseUrl: "http://127.0.0.1:" + providerPort + "/v1",
+      api: "openai-completions",
+      apiKey: "ALT_THEORY_FIXTURE_ENV_KEY",
+      models: [{ id: "env-fixture-model" }],
+    }, { keyStorage: "env" });
+    await setActive(agentDir, "local-fixture", "fixture-model");
+    instance = createAltTheoryServer({ dataDir, localAgentMode: "desktop" });
+    const desktopServer = instance.httpServer;
+    await assert.rejects(new Promise<void>((resolveListen, rejectListen) => {
+      desktopServer.once("error", rejectListen);
+      desktopServer.listen(providerPort, "127.0.0.1", resolveListen);
+    }), { code: "EADDRINUSE" });
+    const port = await listen(instance.httpServer);
+    const path = join(dataDir, "instance.json");
+    const found = JSON.parse(readFileSync(path, "utf8"));
+    assert.equal(found.port, port);
+    assert.throws(() => createAltTheoryServer({ dataDir, localAgentMode: "headless" }), /already serves/);
+
+    const base = "http://127.0.0.1:" + found.port;
+    const api = base + "/api/external/v1";
+    assert.equal((await fetch(api + "/describe")).status, 401);
+    assert.equal((await fetch(api + "/describe", { headers: { Authorization: "Bearer incorrect" } })).status, 401);
+    const headers = { Authorization: "Bearer " + found.token };
+    assert.equal((await fetch(api + "/describe", { headers: { ...headers, Origin: "https://unrelated.example" } })).status, 403);
+    const request = (path: string, body?: object, method = "POST") => fetch(api + path, {
+      ...(body ? { method, body: JSON.stringify(body) } : {}),
+      headers: { ...headers, "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(5_000),
+    });
+    const description = await (await request("/describe")).json();
+    assert.ok(description.models.some(({ id }: { id: string }) => id === "fixture-model"));
+    assert.ok(description.models.some(({ id }: { id: string }) => id === "env-fixture-model"));
+
+    const externalOrigin = { client: "tracecraft-sidebar", externalRef: "quotation:example", listVisibility: "background" };
+    const creation = await request("/sessions", {
+      settings: { mode: "read-only", smartApproval: false, fullAccess: false, workspacePrimaryDir: project },
+      externalOrigin,
+    });
+    assert.equal(creation.status, 201, await creation.clone().text());
+    const { sessionId } = await creation.json();
+    const sessionPath = "/sessions/" + sessionId;
+    const configured = await request(sessionPath + "/config", {
+      kind: "assets",
+      rolePresetSlug: null,
+      soulSlug: null,
+    }, "PATCH");
+    assert.equal(configured.status, 200, await configured.clone().text());
+    assert.deepEqual((await configured.json()).snapshot.externalOrigin, externalOrigin);
+    const stream = await fetch(api + sessionPath + "/events", {
+      headers,
+      signal: AbortSignal.any([eventsAbort.signal, AbortSignal.timeout(12_000)]),
+    });
+    assert.equal(stream.status, 200);
+    const reader = stream.body!.pipeThrough(new TextDecoderStream()).getReader();
+    let buffered = "";
+    async function waitForEvent(name: string) {
+      for (;;) {
+        const boundary = buffered.indexOf("\n\n");
+        if (boundary < 0) {
+          const chunk = await reader.read();
+          if (chunk.done) throw new Error("The stream ended before " + name);
+          buffered += chunk.value;
+          continue;
+        }
+        const [event, data] = buffered.slice(0, boundary).split("\n");
+        buffered = buffered.slice(boundary + 2);
+        if (event === "event: " + name) return JSON.parse(data.slice("data: ".length));
+        if (event === "event: run_failed" || event === "event: run_completed" || event === "event: run_interrupted") {
+          throw new Error("Expected " + name + ", got " + event + " " + data);
+        }
+      }
+    }
+    assert.equal((await waitForEvent("session")).snapshot.sessionId, sessionId);
+
+    const form = new FormData();
+    form.append("file", new Blob(["Source context."]), "source.txt");
+    const upload = await fetch(api + "/attachments", { method: "POST", headers, body: form });
+    assert.equal(upload.status, 201);
+    const { attachment } = await upload.json();
+    const send = await request(sessionPath + "/prompts", {
+      text: "Please write the evidence.", attachments: [attachment],
+    });
+    assert.equal(send.status, 202, await send.clone().text());
+    const first = await send.json();
+    const approval = await waitForEvent("approval_required");
+    assert.equal(approval.sessionId, sessionId);
+    assert.ok(approval.options.includes("Allow once"));
+    assert.equal(existsSync(join(project, "evidence.md")), false);
+    const recovered = await (await request(sessionPath)).json();
+    assert.equal(recovered.run.runId, first.runId);
+    assert.equal(recovered.pending[0].approvalId, approval.approvalId);
+    const stale = await request(sessionPath + "/prompts", {
+      text: "This was meant for another turn.", expectedTurnId: "turn-stale",
+    });
+    assert.equal(stale.status, 409);
+    const steering = await request(sessionPath + "/prompts", {
+      text: "Keep the evidence concrete.", expectedTurnId: first.turnId,
+    });
+    assert.equal((await steering.json()).delivery, "steering");
+
+    const changed = await request(sessionPath + "/config", { kind: "assets", rolePresetSlug: null }, "PATCH");
+    assert.equal(changed.status, 200);
+    const reply = await request(sessionPath + "/requests/" + approval.approvalId + "/respond", { decision: "accept" });
+    assert.equal(reply.status, 204);
+    const completed = await waitForEvent("run_completed");
+    assert.equal(completed.run.runId, first.runId);
+    assert.equal(readFileSync(join(project, "evidence.md"), "utf8"), "Evidence.");
+    assert.equal(readFileSync(join(dataDir, "sessions", sessionId, "workspace", "uploads", "source.txt"), "utf8"), "Source context.");
+
+    const bounded = await request(sessionPath + "/prompts", {
+      text: "For an unattended task, write the evidence.",
+      interactionMode: "policy-bounded",
+    });
+    assert.equal(bounded.status, 202);
+    const stopped = await waitForEvent("needs_human_input");
+    assert.equal(stopped.runId, (await bounded.json()).runId);
+    assert.equal(stopped.status, "needs_human_input");
+    await waitForEvent("run_interrupted");
+    assert.equal(existsSync(join(project, "unattended.md")), false);
+    const stoppedAgain = await (await request(sessionPath + "/runs/" + stopped.runId)).json();
+    assert.equal(stoppedAgain.status, "needs_human_input");
+    assert.ok(stoppedAgain.completedAt);
+    const afterBounded = await (await request(sessionPath)).json();
+    assert.equal(afterBounded.snapshot.recovery?.interruptionCause, "needs_human_input");
+
+    const next = await request(sessionPath + "/prompts", { text: "Please write the evidence again." });
+    const nextRun = await next.json();
+    await waitForEvent("approval_required");
+    const staleStop = await request(sessionPath + "/interrupt", { runId: first.runId });
+    assert.equal(staleStop.status, 409);
+    const stop = await request(sessionPath + "/interrupt", { runId: nextRun.runId });
+    assert.equal((await stop.json()).stopped, true);
+    assert.equal((await waitForEvent("run_interrupted")).run.runId, nextRun.runId);
+    eventsAbort.abort();
+
+    const reopened = await (await request(sessionPath)).json();
+    assert.equal(reopened.snapshot.sessionId, sessionId);
+    assert.deepEqual(reopened.pending, []);
+    assert.ok(reopened.transcript.messages.some(({ text }: { text: string }) => text.includes("Evidence reviewed.")));
+    const listed = await (await fetch(base + "/api/sessions")).json();
+    assert.equal(listed.sessions.find((item: { sessionId: string }) => item.sessionId === sessionId)
+      .externalOrigin.listVisibility, "background");
+    const extFiltered = await (await request("/sessions?client=tracecraft-sidebar&externalRef=quotation%3Aexample&listVisibility=background&limit=10")).json();
+    assert.equal(extFiltered.sessions.length, 1);
+    assert.equal(extFiltered.sessions[0].sessionId, sessionId);
+    const extPromoted = await request(sessionPath + "/config", { kind: "visibility", listVisibility: "visible" }, "PATCH");
+    assert.equal(extPromoted.status, 200);
+    assert.equal((await extPromoted.json()).snapshot.externalOrigin.listVisibility, "visible");
+    assert.equal(listSessionSummaries(dataDir).sessions.find((item) => item.sessionId === sessionId)
+      ?.externalOrigin?.listVisibility, "visible");
+    const extBackground = await (await request("/sessions?listVisibility=background")).json();
+    assert.equal(extBackground.sessions.length, 0);
+    assert.equal((await fetch(base + "/api/sessions/" + sessionId + "/list-membership", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ listed: false }),
+    })).status, 200);
+    assert.equal(listSessionSummaries(dataDir).sessions.find((item) => item.sessionId === sessionId)
+      ?.externalOrigin?.listVisibility, "background");
+
+    await close(instance.httpServer);
+    instance = undefined;
+    assert.equal(existsSync(path), false);
+    instance = createAltTheoryServer({ dataDir, localAgentMode: "headless" });
+    await listen(instance.httpServer);
+    const restarted = JSON.parse(readFileSync(path, "utf8"));
+    assert.equal(restarted.mode, "headless");
+    assert.notEqual(restarted.token, found.token);
+  } finally {
+    eventsAbort.abort();
+    if (instance) {
+      for (const ws of instance.wss.clients) ws.terminate();
+      await close(instance.httpServer);
+    }
+    await close(provider);
+    if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+    if (previousEnvFixtureKey === undefined) delete process.env.ALT_THEORY_FIXTURE_ENV_KEY;
+    else process.env.ALT_THEORY_FIXTURE_ENV_KEY = previousEnvFixtureKey;
+    rmSync(root, { recursive: true, force: true });
   }
 });

@@ -52,7 +52,7 @@ historical coupling to be removed.
 
 ## What the session substrate connects
 
-The managed session is the shared execution substrate used by ordinary,
+The managed session is the shared execution substrate for desktop, local API,
 reopened, replaced, imported, related, and subagent conversations.
 The important current interfaces are:
 
@@ -61,6 +61,10 @@ flowchart LR
   UI[React shell] <-->|WebSocket| WS[web-server/server.ts]
   UI -->|REST| WS
   WS --> SS[SessionService]
+  WS --> F[LocalAgentFacade]
+  LOCAL[Local applications] <-->|HTTP/SSE| EXT[Local Agent routes]
+  EXT --> F
+  F --> SS
   SS --> CORE[core/alt-theory-core.ts]
   CORE --> PI[Pi AgentSession / ModelRuntime]
   CORE --> ASSETS[agent-assets]
@@ -69,6 +73,10 @@ flowchart LR
   CONFIG[config-store.ts] --> SS
   LINEAGE[session-store.ts / lineage] --> SS
 ```
+
+See [calling Alt Theory from another local application](session-lifecycle-and-turn-continuity.md#calling-alt-theory-from-another-local-application)
+for runtime ownership, approvals, and reconnect. The
+[local Agent API reference](reference/local-agent-api.md) covers client requests.
 
 Since Pi 0.86 the Pi JSONL history also carries the model-visible prompt and
 tool loadout: the first request stores one `system` message with every prompt
@@ -88,7 +96,7 @@ transcript projection, snippets, search, and export skip `system` messages,
 These are integration anchors, not a claim that one file owns every behavior:
 
 - `alt-theory-app/web-server/session-service.ts` — managed runtime registry,
-  materialization, open/reopen/replacement, run operations, WebSocket
+  materialization, open/reopen/replacement, run operations, conversation
   subscription, agent-team delivery, and several cross-module mutations.
 - `alt-theory-app/core/alt-theory-core.ts` — Pi runtime/resource loading,
   prompt/runtime assembly, tools, workspace roots, and interception binding.

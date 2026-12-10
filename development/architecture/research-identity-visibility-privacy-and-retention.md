@@ -35,7 +35,8 @@ an existing conversation's content asks `web-server/access-policy.ts`
 `requireSessionWsContentAccess`, the list and activity filters) only check
 that the conversation exists; the WebSocket guard also refuses a
 conversation in Trash (the REST guard cannot: restore and permanent delete go
-through it). Machine-level actions — creating conversations, projects and
+through it). Local Agent content routes also require restoring a
+conversation from Trash before opening or running it. Machine-level actions — creating conversations, projects and
 their main folders, model keys, app settings — belong to the machine owner
 and do not ask the policy; a multi-user deployment would have to gate them
 as well. The one policy is

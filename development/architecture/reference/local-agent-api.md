@@ -1,0 +1,81 @@
+# Local Agent API reference
+
+Use this interface when a program on the same machine needs to call Alt Theory.
+For runtime ownership and approval behavior, see
+[session lifecycle](../session-lifecycle-and-turn-continuity.md#calling-alt-theory-from-another-local-application).
+
+## Connect
+
+Start the desktop app, or run `npm run start:headless` from a source checkout.
+Both use `~/.alt-theory/data` unless `ALT_THEORY_DATA_DIR` selects another
+directory. If the directory is already in use, connect to the running process.
+With a frontend build installed, the headless launcher also serves the desktop
+web interface at its printed address.
+
+Read `instance.json` in the data directory and use its `host`, `port`, and
+`token`. The listener binds to `127.0.0.1`. Send `Authorization: Bearer <token>`
+on every request under `/api/external/v1`, including the event stream. Read the
+file again after a restart because the port and token can change. A client such
+as Tracecraft can keep the token in its local backend and relay events to its UI.
+
+## Operations
+
+Paths below are relative to `/api/external/v1`.
+
+| Operation | Method and path | Request or result |
+|---|---|---|
+| Discover options | `GET /describe` | Defaults, models and thinking levels, permissions, projects, roles, knowledge bases, Souls, instructions, and Skills. `workspaceDir` adds project Skill candidates. The open conversation reports its loaded Skills. |
+| Find conversations | `GET /sessions` | Returns `sessions`, excluding Trash. Filter by `client`, `externalRef`, or `listVisibility`. `limit` accepts 1–200. |
+| Create | `POST /sessions` | Send `settings` and optionally `externalOrigin`. Save the returned `sessionId`. |
+| Reopen and read | `GET /sessions/:sessionId` | Returns `snapshot`, loaded `skills`, latest `run`, `pending` requests, a `transcript` window, and the `live` buffer. |
+| Read older messages | `GET /sessions/:sessionId/timeline` | Send `before` with a transcript row ID and optionally `limit` (1–200). If the row is unavailable, read the latest window again. |
+| Change configuration | `PATCH /sessions/:sessionId/config` | Send one change described below. The response includes the current session snapshot. |
+| Upload a file | `POST /attachments` | Upload multipart field `file`. Put the returned `attachment` value in the prompt's `attachments` array. |
+| Send | `POST /sessions/:sessionId/prompts` | Send `text` with optional `skill`, `attachments`, `interactionMode`, or `expectedTurnId`. |
+| Observe or reconnect | `GET /sessions/:sessionId/events` | The first `session` event contains the snapshot, history window, in-flight buffer, and pending requests. |
+| Read a run | `GET /sessions/:sessionId/runs/:runId` | Read the run state and any recorded reason human input was needed. |
+| Respond | `POST /sessions/:sessionId/requests/:requestId/respond` | Use the approval ID as the request ID. The reply body depends on the request kind. |
+| Stop | `POST /sessions/:sessionId/interrupt` | Include the displayed `runId` to target that run. |
+
+For a new conversation, `settings` accepts desktop draft fields including
+`workspacePrimaryDir`, `modelOverride` (provider, modelId, and optional
+thinkingLevel), `mode`, `smartApproval`, `fullAccess`, `rolePresetSlug`,
+`kbDomain`, `soulSlug`, and `customInstructionRef`. Use `externalOrigin.client`
+to identify the application and `externalOrigin.externalRef` for its own
+reference, such as a Tracecraft project or quotation ID. These values can
+identify the conversation in a later search. `externalOrigin.listVisibility`
+defaults to `visible`. Use `background` to place it under Background conversations.
+
+To change settings on an existing conversation, send `kind` and the corresponding
+fields to its `config` route.
+
+| Kind | Fields |
+|---|---|
+| `model` | `modelOverride`, or `null` to return to the default |
+| `permission` | `permission`: `read-only`, `ask`, `smart`, `strict`, or `full` |
+| `knowledge` | `kbDomain` |
+| `assets` | `rolePresetSlug`, `soulSlug`, or `customInstructionRef` |
+| `visibility` | `listVisibility`: `visible` or `background` changes where the conversation appears in the desktop list |
+
+Read the applied and pending settings from the snapshot. Changes that require a
+runtime switch can be deferred while a run is active.
+
+## Sending, approving, and reconnecting
+
+1. Open a conversation and subscribe to its event stream. Render the first
+   `session` event before applying live events. Do the same after reconnecting.
+2. Send a prompt. A `started` receipt gives the native `runId` and `turnId`.
+   During a run, an ordinary interactive message can be `queued` for follow-up.
+   Include the active `expectedTurnId` to request `steering`. A stale turn ID
+   returns a conflict. Both queue receipts identify the current run as `afterRunId`.
+3. For an interactive request, render `approval_required` using its `kind` and
+   offered options. Respond with `accept` (boolean) for `confirm`, `choice` (the
+   offered string) for `select`, or `text` for `input`. To cancel, send
+   `{"decision":"cancel"}`. Pending requests are included when reconnecting.
+4. Track terminal events and keep the run ID. If disconnected, read that run and
+   the conversation before deciding whether to resend a prompt. A
+   `needs_human_input` event can arrive while the run finishes stopping. The run
+   record lets the client read the reason again after it settles.
+
+The route implementation is in `alt-theory-app/web-server/external-agent-routes.ts`.
+The end-to-end client flow is in `backend-server.integration.ts`.

@@ -371,6 +371,7 @@ function UserNav({ onImport }: { onImport: () => void }) {
   const [closedGroups, setClosedGroups] = useState<Set<string>>(new Set());
   const [projectsCollapsed, setProjectsCollapsed] = useState(false);
   const [looseCollapsed, setLooseCollapsed] = useState(false);
+  const [backgroundExpanded, setBackgroundExpanded] = useState(false);
   const [projectsFirst, setProjectsFirst] = useState(() => {
     try { return localStorage.getItem(SECTION_ORDER_KEY) === "1"; } catch { return false; }
   });
@@ -433,17 +434,21 @@ function UserNav({ onImport }: { onImport: () => void }) {
     void getSessionListSort().then(setListSort);
   }, []);
 
+  const backgroundSessions = useMemo(() => app.sessions.filter((session) =>
+    !session.deletedAt && session.externalOrigin?.listVisibility === "background"), [app.sessions]);
+  const backgroundIds = useMemo(() => new Set(backgroundSessions.map((session) => session.sessionId)), [backgroundSessions]);
+
   const tree = useMemo(
     () =>
       buildWorkspaceTree(
-        app.sessions,
+        app.sessions.filter((session) => !backgroundIds.has(session.sessionId)),
         app.knownWorkspaces,
         listSort,
         app.sessionDisplayNames,
         searchScope === "names" ? railQuery.trim() : "",
         locate?.id,
       ),
-    [app.sessions, app.knownWorkspaces, app.sessionDisplayNames, listSort, railQuery, searchScope, locate],
+    [app.sessions, app.knownWorkspaces, app.sessionDisplayNames, listSort, railQuery, searchScope, locate, backgroundIds],
   );
 
   // Projects (v1.5.1): the group's label is the project's name (defaults to
@@ -483,6 +488,8 @@ function UserNav({ onImport }: { onImport: () => void }) {
     (count, session) => count + 1 + countConversations(tree.childrenByParent.get(session.sessionId) ?? []),
     0,
   );
+  const backgroundResults = visibleIds ? backgroundSessions.filter((session) => visibleIds.has(session.sessionId)) : backgroundSessions;
+  const showBackground = backgroundExpanded || visibleIds !== null;
   const sectionIsFirst = (section: HistorySection) => section === "projects" ? projectsFirst : !projectsFirst;
   const canDropSection = (section: HistorySection, delta: number) => (sectionIsFirst(section) ? delta : -delta) >= SECTION_DROP_DISTANCE;
   const sectionTitleEvents = (section: HistorySection, toggle: () => void) => ({
@@ -879,7 +886,7 @@ function UserNav({ onImport }: { onImport: () => void }) {
               if (visibleIds !== null) return null;
               const pins = app.pinnedSessions
                 .map((id) => sessionsById.get(id))
-                .filter((item): item is SessionSummary => Boolean(item && !item.deletedAt));
+                .filter((item): item is SessionSummary => Boolean(item && !item.deletedAt && !backgroundIds.has(item.sessionId)));
               if (!pins.length) return null;
               return (
                 <div>
@@ -1184,6 +1191,21 @@ function UserNav({ onImport }: { onImport: () => void }) {
               );
               return projectsFirst ? [projects, standalone] : [standalone, projects];
             })()}
+            {backgroundResults.length ? (
+              <div>
+                <div className="workspace-list-head">
+                  <button type="button" className="workspace-list-title" aria-expanded={showBackground}
+                    onClick={() => setBackgroundExpanded((expanded) => !expanded)}>
+                    <i className={showBackground ? "ph ph-caret-down" : "ph ph-caret-right"} aria-hidden="true" />
+                    <span className="lbl">{t("Background conversations")}</span>
+                  </button>
+                </div>
+                {showBackground ? backgroundResults.map((session) => (
+                  <SessionNode key={session.sessionId} session={session} childrenByParent={NO_CHILDREN}
+                    indent={0} onOpen={openSession} foldedFamilies={foldedFamilies} onToggleFamily={toggleFamily} />
+                )) : null}
+              </div>
+            ) : null}
             {sectionDrag ? (
               <div className="history-reorder-tip" role="status" style={{ top: sectionDrag.top, left: sectionDrag.left }}>
                 {sectionDrag.ready ? t(sectionIsFirst(sectionDrag.source) ? "Place after {section}" : "Place before {section}", {
@@ -1320,6 +1342,9 @@ const SessionNode = memo(function SessionNode({
                 aria-hidden
                 data-tip={t("Former main conversation — demoted when a branch was promoted")}
               />
+            ) : session.externalOrigin ? (
+              <i className="ph ph-plugs-connected s-fork" aria-hidden="true"
+                data-tip={t("Started by {client}", { client: session.externalOrigin.client })} />
             ) : null}
             <span className={`s-title${state === "running" ? " activity-shimmer" : ""}`}
               data-tip={state === "running" ? t("Working right now") : undefined}>{title}</span>

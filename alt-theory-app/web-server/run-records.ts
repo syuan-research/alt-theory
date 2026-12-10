@@ -22,7 +22,15 @@ export type InterruptionCause =
   | "lead_abort"
   /** The app died mid-turn; reconciled on next open. */
   | "process_exit"
+  | "needs_human_input"
   | "unknown";
+
+export interface HumanInputNeeded {
+  kind: "confirm" | "select" | "input";
+  title: string;
+  message?: string;
+  options?: string[];
+}
 
 export interface RunRecord {
   schemaVersion: 1;
@@ -36,6 +44,7 @@ export interface RunRecord {
   interruptionCause?: InterruptionCause | null;
   /** The sender to notify if an accepted mail-triggered run is interrupted on reopen. */
   mailAssignment?: MailAssignment;
+  humanInput?: HumanInputNeeded;
   piSessionFile: string | null;
   userEntryId: string | null;
   assistantEntryIds: string[];

@@ -37,6 +37,12 @@ export interface RecordEnvelope {
   recordType: string;
 }
 
+export interface ExternalOrigin {
+  client: string;
+  listVisibility: "visible" | "background";
+  externalRef?: string;
+}
+
 export interface V4SessionHeader extends RecordEnvelope {
   lastFailure?: Failure | null;
   recordType: "session";
@@ -64,6 +70,7 @@ export interface V4SessionHeader extends RecordEnvelope {
      */
     listed?: boolean;
   };
+  externalOrigin?: ExternalOrigin;
   modelOverride?: SessionModelOverride;
   /** Full Access (M2, 2026-09-24): present only while on. Never copied to a
    *  child — branches, BTW and subagents start without it. */
@@ -104,6 +111,7 @@ export function writeFoundationRecords(args: {
     sessionId: string;
     purpose: ForkPurpose;
   } | null;
+  externalOrigin?: ExternalOrigin;
   modelOverride?: SessionModelOverride | null;
   fullAccess?: boolean;
   smartApproval?: boolean | "strict";
@@ -123,6 +131,7 @@ export function writeFoundationRecords(args: {
     ...(args.mode ? { mode: args.mode } : {}),
     ...(args.workspace ? { workspace: { ...args.workspace } } : {}),
     ...(args.forkedFrom ? { forkedFrom: { ...args.forkedFrom } } : {}),
+    ...(args.externalOrigin ? { externalOrigin: { ...args.externalOrigin } } : {}),
     ...(args.modelOverride ? { modelOverride: { ...args.modelOverride } } : {}),
     ...(args.fullAccess ? { fullAccess: true as const } : {}),
     ...(args.smartApproval ? { smartApproval: args.smartApproval === "strict" ? ("strict" as const) : (true as const) } : {}),
