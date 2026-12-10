@@ -99,3 +99,29 @@ test("a new note opens in Edit; a rename moves the open file in place", () => {
   assert.deepEqual([renamed.openFiles[0].key, renamed.activeFile, renamed.openFiles[0].file?.path, renamed.openFiles[0].view],
     ["path:/p/todo.txt", "path:/p/todo.txt", "todo.txt", "edit"]);
 });
+
+test("opening a file returns to the prior right-pane state on Back (conversation, rail list, or collapsed)", () => {
+  const file2: ViewTarget = { kind: "file", sessionId: "a", root: "workspace", path: "other.md", absolutePath: "/p/other.md" };
+
+  // From a right-pane conversation -> Back returns to that conversation, even after opening a second file or switching tabs.
+  const fromChat = play([
+    { type: "open", target: child },
+    { type: "open", target: file },
+    { type: "open", target: file2 },
+    { type: "activateFile", key: FILE_KEY },
+  ]);
+  assert.deepEqual(fromChat.returnTo, { rail: "chats", target: child });
+  const backToChat = navigate(fromChat, { type: "back" });
+  assert.deepEqual([backToChat.rail, backToChat.target, backToChat.returnTo], ["chats", child, null]);
+
+  // From Marks rail -> Back returns to Marks.
+  const fromMarks = play([{ type: "toggle", rail: "marks" }, { type: "open", target: file }]);
+  const backToMarks = navigate(fromMarks, { type: "back" });
+  assert.deepEqual([backToMarks.rail, backToMarks.target], ["marks", null]);
+
+  // From a collapsed right pane (e.g. link in center conversation) -> Back collapses the right pane again.
+  const fromCollapsed = play([{ type: "open", target: file }]);
+  assert.deepEqual(fromCollapsed.returnTo, { rail: null, target: null });
+  const backToCollapsed = navigate(fromCollapsed, { type: "back" });
+  assert.deepEqual([backToCollapsed.rail, backToCollapsed.target, backToCollapsed.openFiles.length], [null, null, 1]);
+});

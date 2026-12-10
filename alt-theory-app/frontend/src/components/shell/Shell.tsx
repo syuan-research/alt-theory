@@ -74,6 +74,19 @@ export function Shell() {
     let collapsed = side === "left" ? shell.leftCollapsed : !shell.rightPanel;
     let gesture = side === "left" ? geometry.left : geometry.right;
     let changed = false;
+    let pendingWidth: number | null = null;
+    let rafId: number | null = null;
+    const cssVar = side === "left" ? "--left-width" : "--right-width";
+    const applyDomWidth = (width: number) => {
+      const root = rootRef.current;
+      if (!root) return;
+      root.style.setProperty(cssVar, `${width}px`);
+      if (side === "left") root.classList.toggle("leftNarrow", width <= 240);
+    };
+    const flushFrame = () => {
+      rafId = null;
+      if (pendingWidth !== null) applyDomWidth(pendingWidth);
+    };
     document.body.classList.add("resizing-pane");
 
     const move = (moveEvent: PointerEvent) => {
@@ -91,6 +104,7 @@ export function Shell() {
         else current.reopenRight();
         collapsed = nextCollapsed;
         gesture = collapsed ? (side === "left" ? LEFT_PANE.collapsed : 0) : pane.min;
+        if (collapsed) pendingWidth = null;
       }
       if (!collapsed) {
         const actual = current.layout.geometry;
@@ -100,12 +114,17 @@ export function Shell() {
         gesture = Math.min(max, gesture);
         const next = Math.max(pane.min, gesture);
         changed ||= next !== (side === "left" ? actual.left : actual.right);
-        current.layout.setWidth(side, next);
+        pendingWidth = next;
+        if (rafId === null) rafId = window.requestAnimationFrame(flushFrame);
       } else {
         gesture = Math.max(0, gesture);
       }
     };
     const cleanup = () => {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", end);
       window.removeEventListener("pointercancel", cancelPointer);
@@ -113,16 +132,26 @@ export function Shell() {
       handle.removeEventListener("lostpointercapture", cancelPointer);
       if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
       document.body.classList.remove("resizing-pane");
+      window.dispatchEvent(new Event("alt-pane-resize-end"));
       dragCleanup.current = null;
     };
-    const cancel = () => cleanup();
+    const cancel = () => {
+      cleanup();
+      const actual = latest.current.layout.geometry;
+      applyDomWidth(side === "left" ? actual.left : actual.right);
+    };
     const cancelPointer = (pointerEvent: PointerEvent) => {
       if (pointerEvent.pointerId === pointerId) cancel();
     };
     const end = (upEvent: PointerEvent) => {
       if (upEvent.pointerId !== pointerId) return;
       cleanup();
-      if (changed) latest.current.layout.commitWidth(side);
+      if (pendingWidth !== null && !collapsed) {
+        applyDomWidth(pendingWidth);
+        latest.current.layout.setWidth(side, pendingWidth, side === "left");
+      } else if (changed) {
+        latest.current.layout.commitWidth(side);
+      }
     };
 
     dragCleanup.current = cleanup;

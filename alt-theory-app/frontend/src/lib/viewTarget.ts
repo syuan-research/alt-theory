@@ -125,8 +125,8 @@ export interface PaneState {
   target: ViewTarget | null;
   /** What each rail showed last, so a collapse or a rail switch forgets nothing. */
   lastByRail: Partial<Record<RailKey, ViewTarget | null>>;
-  /** Where the user was before a target on another rail took over; Back returns there. */
-  returnTo: { rail: RailKey; target: ViewTarget | null } | null;
+  /** Where the user was before a target on another rail took over; Back returns there (rail: null = collapsed). */
+  returnTo: { rail: RailKey | null; target: ViewTarget | null } | null;
   /** The rail open last: dragging or keying the collapsed pane open reopens it. */
   lastRail: RailKey;
   /** The open files, oldest first; they outlive a collapse and a rail switch. */
@@ -205,7 +205,9 @@ function openFile(state: PaneState, target: FileTarget | ChangeTarget, view?: Pr
     view: view ?? (target.kind === "change" ? "diff" : "rendered"),
   };
   const openFiles = previous ? state.openFiles.map((item) => (item.key === key ? open : item)) : [...state.openFiles, open];
-  return { ...place(state, "open", null, null), openFiles, activeFile: key };
+  const leaving: PaneState["returnTo"] =
+    state.rail === "open" ? state.returnTo : { rail: state.rail, target: state.target };
+  return { ...place(state, "open", null, leaving), openFiles, activeFile: key };
 }
 
 /** The one transition of the side view. */
@@ -225,14 +227,15 @@ export function navigate(state: PaneState, action: PaneAction): PaneState {
       return place(state, rail, action.target, leaving);
     }
     case "back": {
+      if (state.returnTo) {
+        return place(state, state.returnTo.rail, state.returnTo.target, null);
+      }
       if (state.rail === "open") {
-        // Back returns to the entry the file on show was opened from.
+        // Fallback when no origin was recorded (e.g. opened via the rail button).
         const active = state.openFiles.find((open) => open.key === state.activeFile);
         return place(state, active?.change ? "changes" : "workspace", null, null);
       }
-      return state.returnTo
-        ? place(state, state.returnTo.rail, state.returnTo.target, null)
-        : place(state, state.rail, null, null);
+      return place(state, state.rail, null, null);
     }
     case "rail": {
       const leaving = state.rail && state.rail !== action.rail ? { rail: state.rail, target: state.target } : state.returnTo;
@@ -277,7 +280,15 @@ export function navigate(state: PaneState, action: PaneAction): PaneState {
     }
     case "activateFile":
       return state.openFiles.some((open) => open.key === action.key)
-        ? { ...place(state, "open", null, null), activeFile: action.key }
+        ? {
+            ...place(
+              state,
+              "open",
+              null,
+              state.rail === "open" ? state.returnTo : { rail: state.rail, target: state.target },
+            ),
+            activeFile: action.key,
+          }
         : state;
     case "closeFiles": {
       const openFiles = state.openFiles.filter((open) => open.key === action.keep);

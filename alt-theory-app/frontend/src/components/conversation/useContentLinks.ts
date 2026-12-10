@@ -1,6 +1,6 @@
 import { isImagePath, isHtmlPath } from "../../../../shared/artifact-types";
 import { getSessionFileContent, listWorkingFolders } from "@/api/session-files";
-import { useShell } from "@/context/ShellContext";
+import { useShellActions } from "@/context/ShellContext";
 import { useMainView } from "@/context/MainView";
 import { useContextMenu, type ContextMenuItem } from "@/components/shell/ContextMenu";
 import { contentLink, resolveFileLink } from "@/lib/contentLinks";
@@ -12,7 +12,7 @@ import { t } from "@/i18n";
 
 export function useContentLinks(sessionId: string | null, base?: FileRef, baseFolderPath?: string | null, draftPrimaryDir?: string | null) {
   const owner = sessionId ?? (draftPrimaryDir !== undefined ? { primaryDir: draftPrimaryDir } : null);
-  const shell = useShell();
+  const shell = useShellActions();
   const main = useMainView();
   const menu = useContextMenu();
   const report = (error: unknown) => window.alert(error instanceof Error ? error.message : String(error));

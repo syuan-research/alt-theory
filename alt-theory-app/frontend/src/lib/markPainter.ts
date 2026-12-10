@@ -243,15 +243,21 @@ export function registerMarksHost(el: HTMLElement, sessionId: string): () => voi
     attributeFilter: ["open"],
   });
   const resize = new ResizeObserver(() => {
+    if (document.body.classList.contains("resizing-pane")) return;
     if (annotationsOf(sessionId).marks.length > 0) schedulePaint();
   });
+  const onResizeEnd = () => {
+    if (annotationsOf(sessionId).marks.length > 0) schedulePaint();
+  };
   resize.observe(el);
+  window.addEventListener("alt-pane-resize-end", onResizeEnd);
   el.addEventListener("load", schedulePaint, true);
   schedulePaint();
   return () => {
     unsubStore();
     observer.disconnect();
     resize.disconnect();
+    window.removeEventListener("alt-pane-resize-end", onResizeEnd);
     el.removeEventListener("load", schedulePaint, true);
     el.querySelector(`:scope > .${LAYER}`)?.remove();
     hosts.delete(host);

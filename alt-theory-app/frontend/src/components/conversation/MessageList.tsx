@@ -12,7 +12,7 @@ import { useApp, useAppLive } from "@/context/AppProvider";
 import { useConversationContext, useTurnParts } from "@/context/ConversationContext";
 import { PendingMark } from "@/components/ui/PendingMark";
 import { latestMessageIndexes, type DisplayMessage } from "@/lib/conversation";
-import { useShell } from "@/context/ShellContext";
+import { useShell, useShellActions } from "@/context/ShellContext";
 import { MarkdownBody } from "@/components/conversation/MarkdownBody";
 import { fileName, toolLabel, toolResultText } from "@/lib/tools";
 import { ApprovalMark } from "./ApprovalMark";
@@ -267,7 +267,7 @@ export function StreamPartsView({
 }: {
   parts: StreamPart[];
 }) {
-  const shell = useShell();
+  const shell = useShellActions();
   return parts.map((part, index) => {
     if (part.kind === "text") {
       return <AssistantBubble key={`sp-${index}`} text={part.text} streaming />;
@@ -298,7 +298,7 @@ export function StreamPartsView({
  */
 function TurnChangesCard() {
   const conv = useConversationContext();
-  const shell = useShell();
+  const shell = useShellActions();
   const menu = useContextMenu();
 
   const files = useMemo(() => {
@@ -365,7 +365,7 @@ function absoluteOrWorkspacePath(path: string, workspace: string | null): string
   return `${workspace.replace(/[\\/]+$/, "")}${separator}${path.replace(/[\\/]/g, separator)}`;
 }
 
-function fileRowMenu(path: string, shell: ReturnType<typeof useShell>, menu: ReturnType<typeof useContextMenu>) {
+function fileRowMenu(path: string, shell: ReturnType<typeof useShellActions>, menu: ReturnType<typeof useContextMenu>) {
   return menu.bind(() => fileMenuItems(path, () => shell.revealWorkspacePath(path)));
 }
 
@@ -399,7 +399,7 @@ function RunElapsed({ since }: { since: number }) {
 }
 
 function AgentReferenceLink({ agent }: { agent: AgentReference }) {
-  const shell = useShell();
+  const shell = useShellActions();
   const app = useApp();
   const menu = useContextMenu();
   const sessionActions = useSessionActions();
@@ -648,8 +648,7 @@ export function TranscriptEntry({
   isRunning: boolean;
   actions?: TranscriptActions;
 }) {
-  const shell = useShell();
-  const { thinkingExpanded } = shell;
+  const { thinkingExpanded } = useShellActions();
   const { discovery } = useApp();
   // Only rows the server has saved take marks (not a pending or steered one).
   const markRow = message.entryId ? message.rowId : undefined;
@@ -1029,7 +1028,7 @@ function SysLine({
   filePath?: string;
 }) {
   const conv = useConversationContext();
-  const shell = useShell();
+  const shell = useShellActions();
   const menu = useContextMenu();
   const path = filePath && absoluteOrWorkspacePath(filePath, conv.workspacePrimaryDir ?? conv.manifest?.sessionCwd ?? null);
   const fileActions = path ? fileRowMenu(path, shell, menu) : undefined;

@@ -109,7 +109,15 @@ export interface ShellContextValue {
   closeArms: () => void;
 }
 
+export interface ShellActionsValue {
+  openApp: () => void;
+  openTarget: (target: ViewTarget, view?: PreviewMode) => void;
+  revealWorkspacePath: (path: string) => void;
+  thinkingExpanded: boolean;
+}
+
 const ShellContext = createContext<ShellContextValue | null>(null);
+const ShellActionsContext = createContext<ShellActionsValue | null>(null);
 
 const THINKING_EXPANDED_KEY = "alt-theory-thinking-expanded";
 const DARK_MODE_KEY = "alt-theory-dark-mode";
@@ -342,11 +350,27 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     ]
   );
 
-  return <ShellContext.Provider value={value}>{children}</ShellContext.Provider>;
+  const actionsValue = useMemo<ShellActionsValue>(
+    () => ({ openApp, openTarget, revealWorkspacePath, thinkingExpanded }),
+    [openApp, openTarget, revealWorkspacePath, thinkingExpanded],
+  );
+
+  return (
+    <ShellActionsContext.Provider value={actionsValue}>
+      <ShellContext.Provider value={value}>{children}</ShellContext.Provider>
+    </ShellActionsContext.Provider>
+  );
 }
 
 export function useShell(): ShellContextValue {
   const ctx = useContext(ShellContext);
   if (!ctx) throw new Error("useShell must be used within ShellProvider");
+  return ctx;
+}
+
+/** Stable shell navigation callbacks and thinking-fold preference; never changes on pane/window resize. */
+export function useShellActions(): ShellActionsValue {
+  const ctx = useContext(ShellActionsContext);
+  if (!ctx) throw new Error("useShellActions must be used within ShellProvider");
   return ctx;
 }

@@ -1,7 +1,7 @@
 import { isImagePath, isHtmlPath } from "../../../../shared/artifact-types";
 import { ArtifactView, PreviewOpenError } from "./ArtifactView";
 import { useShell } from "@/context/ShellContext";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { t } from "@/i18n";
 import { MarkdownBody } from "@/components/conversation/MarkdownBody";
 import type { FileOwner } from "@/api/session-files";
@@ -459,8 +459,8 @@ function TextFilePreview({
   );
 }
 
-function DiffLines({ diff }: { diff: string }) {
-  const lines = diff ? diff.split("\n") : [];
+const DiffLines = memo(function DiffLines({ diff }: { diff: string }) {
+  const lines = useMemo(() => (diff ? diff.split("\n") : []), [diff]);
   if (lines.length === 0) return <div className="rp-empty">{t("Nothing to compare against.")}</div>;
   return (
     <div>
@@ -471,13 +471,20 @@ function DiffLines({ diff }: { diff: string }) {
       ))}
     </div>
   );
+});
+
+function FilePreviewWithTargetRevision(props: Parameters<typeof TextFilePreview>[0]) {
+  const shell = useShell();
+  const revision = shell.target?.revision ?? 0;
+  return <TextFilePreview key={revision} {...props} />;
 }
 
-export function FilePreview(props: Parameters<typeof TextFilePreview>[0] & {
+export const FilePreview = memo(function FilePreview(props: Parameters<typeof TextFilePreview>[0] & {
   /** Bumped by the caller to reload an image or page; a record preview takes it from the view's target. */
   revision?: number;
 }) {
-  const shell = useShell();
-  const revision = props.revision ?? shell.target?.revision ?? 0;
-  return <TextFilePreview key={revision} {...props} />;
-}
+  if (props.revision !== undefined) {
+    return <TextFilePreview key={props.revision} {...props} />;
+  }
+  return <FilePreviewWithTargetRevision {...props} />;
+});
