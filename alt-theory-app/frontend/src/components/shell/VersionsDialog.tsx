@@ -11,6 +11,8 @@ import hant from "../../../../../CHANGELOG.zh-Hant-HK.md?raw";
 import timelineEn from "../../../../../docs/en/major-updates.md?raw";
 import timelineHans from "../../../../../docs/zh-Hans/major-updates.md?raw";
 
+const RELEASES_URL = "https://github.com/syuan-research/alt-theory/releases";
+
 export function VersionsEntry() {
   const { versions } = useShell();
   return <button className="icon-btn versions-entry"
@@ -41,6 +43,7 @@ export function VersionsDialog() {
     return () => syncTitlebarTheme(theme);
   }, [open]);
   const latest = page === "latest";
+  const releaseUrl = versions.error ? RELEASES_URL : latest ? status?.htmlUrl : null;
   const version = latest && status?.latestVersion ? status.latestVersion : status?.currentVersion || __ALT_THEORY_VERSION__;
   const local = localizedContent({ en, "zh-Hans": hans, "zh-Hant-HK": hant });
   const notes = page === "timeline" ? localizedContent({ en: timelineEn, "zh-Hans": timelineHans })
@@ -63,11 +66,14 @@ export function VersionsDialog() {
         const link = (event.target as HTMLElement).closest("a");
         if (link) { event.preventDefault(); if (/^https?:\/\//i.test(link.href)) void openExternal(link.href); }
       }} /> : <p>{t("Release notes are available on the release page.")}</p>}
-    {versions.error ? <p>{t("Could not check for updates.")}</p> : versions.checked && !status?.newer ? <p>{t("No newer version.")}</p> : null}
+    {versions.error ? <p>{versions.error === "github-response"
+      ? t("GitHub responded, but version information was unavailable.")
+      : t("GitHub did not respond. Please try again later.")}</p>
+      : versions.checked && !status?.newer ? <p>{t("No newer version.")}</p> : null}
     <footer>
       <Button variant="secondary" disabled={versions.checking} onClick={() => void versions.check()}>{t("Check for updates")}</Button>
-      {latest && status?.htmlUrl ? <Button variant="primary" onClick={() => void openExternal(status.htmlUrl!)}>{t("Open download page")}</Button> : null}
-      <Button variant={latest && status?.htmlUrl ? "secondary" : "primary"} onClick={close}>{t("Close")}</Button>
+      {releaseUrl ? <Button variant="primary" onClick={() => void openExternal(releaseUrl)}>{versions.error ? t("Open release page") : t("Open download page")}</Button> : null}
+      <Button variant={releaseUrl ? "secondary" : "primary"} onClick={close}>{t("Close")}</Button>
     </footer>
   </dialog>;
 }

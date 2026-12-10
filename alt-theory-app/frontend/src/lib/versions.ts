@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { acknowledgeReleaseNotes, checkForUpdates, getUpdateStatus, hasNativeBridge,
-  onUpdateStatus, type AppUpdateStatus } from "./native";
+  onUpdateStatus, type AppUpdateError, type AppUpdateStatus } from "./native";
 
 /** Kept once by the shell; every entry opens the same version window. */
 export function useVersions() {
@@ -8,7 +8,7 @@ export function useVersions() {
   const [open, setOpen] = useState(false);
   const [checking, setChecking] = useState(false);
   const [checked, setChecked] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<AppUpdateError | null>(null);
   useEffect(() => {
     if (!hasNativeBridge()) return;
     let alive = true;
@@ -26,10 +26,22 @@ export function useVersions() {
     void acknowledgeReleaseNotes().then(setStatus).catch(() => {});
   }, []);
   const check = useCallback(async () => {
-    setChecking(true); setError(false);
-    try { setStatus(await checkForUpdates()); setChecked(true); }
-    catch { setError(true); }
-    finally { setChecking(false); }
+    setChecking(true);
+    setChecked(false);
+    setError(null);
+    try {
+      const result = await checkForUpdates();
+      if (!result) setError("no-response");
+      else if ("error" in result) setError(result.error);
+      else {
+        setStatus(result);
+        setChecked(true);
+      }
+    } catch {
+      setError("no-response");
+    } finally {
+      setChecking(false);
+    }
   }, []);
   return useMemo(
     () => ({ status, open, setOpen, close, check, checking, checked, error }),

@@ -15,6 +15,9 @@ export interface AppUpdateStatus {
   showReleaseNotes?: boolean;
 }
 
+export type AppUpdateError = "github-response" | "no-response";
+type AppUpdateCheck = AppUpdateStatus | { error: AppUpdateError };
+
 export type TitlebarSurface = "panel" | "canvas" | "modal" | "white";
 
 export interface HardwareAccelerationPreference {
@@ -40,7 +43,7 @@ interface AltElectron {
   /** Electron only — real absolute path for a dropped File. */
   getPathForFile?(file: File): string;
   getUpdateStatus?(): Promise<AppUpdateStatus>;
-  checkForUpdates?(): Promise<AppUpdateStatus>;
+  checkForUpdates?(): Promise<AppUpdateCheck>;
   acknowledgeReleaseNotes?(): Promise<AppUpdateStatus>;
   openExternal?(url: string): Promise<boolean>;
   onUpdateStatus?(callback: (status: AppUpdateStatus) => void): () => void;
@@ -154,7 +157,7 @@ export async function getUpdateStatus(): Promise<AppUpdateStatus | null> {
   return (await bridge()?.getUpdateStatus?.()) ?? null;
 }
 
-export async function checkForUpdates(): Promise<AppUpdateStatus | null> {
+export async function checkForUpdates(): Promise<AppUpdateCheck | null> {
   return (await bridge()?.checkForUpdates?.()) ?? null;
 }
 

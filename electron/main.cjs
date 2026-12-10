@@ -534,7 +534,7 @@ function pushUpdateStatus() {
   }
 }
 
-function fetchGithubJson(url) {
+function fetchGithubJson(url, onResponse) {
   return new Promise((resolve, reject) => {
     const req = https.get(
       url,
@@ -546,6 +546,7 @@ function fetchGithubJson(url) {
         },
       },
       (res) => {
+        onResponse();
         const status = res.statusCode ?? 0;
         if (status !== 200) {
           res.resume();
@@ -554,6 +555,7 @@ function fetchGithubJson(url) {
         }
         let body = "";
         res.setEncoding("utf8");
+        res.on("error", reject);
         res.on("data", (chunk) => {
           body += chunk;
         });
@@ -593,12 +595,13 @@ async function runUpdateCheck({ force }) {
     updateStatus.releaseNotes = stored.releaseNotes ?? null;
     return publicUpdateStatus();
   }
+  let receivedResponse = false;
   try {
     const found = await appUpdate.findUpdate({
       currentVersion: updateStatus.currentVersion,
       owner: repo.owner,
       repo: repo.repo,
-      getJson: fetchGithubJson,
+      getJson: (url) => fetchGithubJson(url, () => { receivedResponse = true; }),
     });
     updateStatus.latestVersion = found?.version ?? null;
     updateStatus.htmlUrl = found?.htmlUrl ?? null;
@@ -609,9 +612,9 @@ async function runUpdateCheck({ force }) {
       htmlUrl: updateStatus.htmlUrl,
       releaseNotes: updateStatus.releaseNotes,
     });
-  } catch (error) {
+  } catch {
     // Background checks stay quiet; a manual check must not claim success.
-    if (force) throw error;
+    if (force) return { error: receivedResponse ? "github-response" : "no-response" };
   }
   return publicUpdateStatus();
 }
@@ -630,7 +633,7 @@ ipcMain.handle("alt:getUpdateStatus", () => {
 });
 ipcMain.handle("alt:checkForUpdates", async () => {
   const status = await runUpdateCheck({ force: true });
-  pushUpdateStatus();
+  if (!("error" in status)) pushUpdateStatus();
   return status;
 });
 ipcMain.handle("alt:acknowledgeReleaseNotes", () => {
