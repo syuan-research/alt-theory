@@ -125,3 +125,9 @@ test("opening a file returns to the prior right-pane state on Back (conversation
   const backToCollapsed = navigate(fromCollapsed, { type: "back" });
   assert.deepEqual([backToCollapsed.rail, backToCollapsed.target, backToCollapsed.openFiles.length], [null, null, 1]);
 });
+
+test("opening a change defaults to rendered view so renderable files open rendered first", () => {
+  const change: ViewTarget = { kind: "change", sessionId: "a", path: "/p/notes.md", title: "notes.md" };
+  const opened = play([{ type: "open", target: change }]);
+  assert.equal(opened.openFiles[0].view, "rendered");
+});

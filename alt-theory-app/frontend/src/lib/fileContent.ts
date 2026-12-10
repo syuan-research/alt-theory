@@ -28,8 +28,12 @@ export interface FileContent {
 
 export type PreviewMode = "diff" | "rendered" | "source" | "edit";
 
+export function isTabularDataPath(path: string): boolean {
+  return /\.(csv|tsv|psv)$/i.test(path);
+}
+
 export function isRenderable(path: string): boolean {
-  return /\.(md|html?)$/i.test(path);
+  return /\.(md|html?)$/i.test(path) || isTabularDataPath(path);
 }
 
 /** Every root is user-editable now, working folders included (owner ruling

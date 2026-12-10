@@ -1,6 +1,8 @@
 import { isImagePath, isHtmlPath } from "../../../../shared/artifact-types";
 import { ArtifactView, PreviewOpenError } from "./ArtifactView";
+import { TabularDataView } from "./TabularDataView";
 import { useShell } from "@/context/ShellContext";
+import { useContextMenu } from "@/components/shell/ContextMenu";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { t } from "@/i18n";
 import { MarkdownBody } from "@/components/conversation/MarkdownBody";
@@ -11,11 +13,13 @@ import {
   saveFileContent,
   previewModes,
   isEditable,
+  isTabularDataPath,
   MAX_TEXT_EDIT_BYTES,
   type FileContent,
   type FileRef,
   type PreviewMode,
 } from "@/lib/fileContent";
+import { useWordWrap } from "@/lib/readerPrefs";
 import { useHotkey } from "@/lib/hotkeys";
 import { textPatch, useFindBound, useFindTarget } from "@/lib/find";
 import {
@@ -115,6 +119,9 @@ function TextFilePreview({
   });
   const active: PreviewMode = modes.includes(mode) ? mode : (modes[0] ?? "source");
   const media = isImagePath(path) || isHtmlPath(path);
+  const tabular = isTabularDataPath(path);
+  const [wordWrap, setWordWrap] = useWordWrap(tabular);
+  const readerMenu = useContextMenu();
 
   // Latest-value refs so stable callbacks (hotkey, timer) never go stale.
   const keyRef = useRef(key);
@@ -321,6 +328,7 @@ function TextFilePreview({
         <textarea
           ref={textareaRef}
           className="file-edit"
+          wrap={wordWrap ? "soft" : "off"}
           spellCheck={false}
           value={draft ?? file.content}
           onChange={(event) => onChangeDraft(event.target.value)}
@@ -341,6 +349,7 @@ function TextFilePreview({
     if (error) return <PreviewOpenError error={error} absolutePath={absolutePath} />;
     if (!file) return <div className="rp-empty">{t("Loading…")}</div>;
     if (active === "rendered") {
+      if (tabular) return <TabularDataView text={file.content} path={path} />;
       return (
         <MarkdownBody text={file.content} sessionId={sessionId} baseFile={absolutePath ? undefined : fileRef ?? undefined}
           baseFolderPath={absolutePath ? absolutePath.replace(/\\/g, "/").replace(/\/[^/]*$/, "") || "/" : file.folderPath}
@@ -438,9 +447,32 @@ function TextFilePreview({
           </span>
         ) : null}
         {active === "rendered" && media ? <div className="web-page-controls-host" ref={setControlsHost} /> : null}
+        <button
+          type="button"
+          className="flat reader-menu-btn"
+          aria-label={t("Reader options")}
+          aria-haspopup="menu"
+          aria-expanded={readerMenu.isOpen}
+          data-tip={t("Reader options")}
+          onClick={(event) =>
+            readerMenu.openFor(
+              event.currentTarget,
+              [
+                {
+                  label: t("Word wrap"),
+                  checked: wordWrap,
+                  onSelect: () => setWordWrap(!wordWrap),
+                },
+              ],
+              "right",
+            )
+          }
+        >
+          <i className="ph ph-dots-three" aria-hidden="true" />
+        </button>
       </div>
       <div
-        className="change-preview-body expanded"
+        className={`change-preview-body expanded${!wordWrap ? " no-wrap" : ""}${active === "rendered" && tabular ? " tabular-body-host" : ""}`}
         ref={bodyRef}
         onScroll={(event) => {
           scrollSeen.current.card = event.currentTarget.scrollTop;
@@ -449,6 +481,7 @@ function TextFilePreview({
         {active === "edit" && showEditor ? null : body()}
         {showEditor ? editor() : null}
       </div>
+      {readerMenu.element}
       {/* The save row and the footer sit inside the card, over its lower part,
           so the card keeps its box when they come or go (owner 2026-11-25). */}
       <div className="preview-foot" ref={footRef}>

@@ -202,7 +202,7 @@ function openFile(state: PaneState, target: FileTarget | ChangeTarget, view?: Pr
     change: target.kind === "change" ? target : null,
     opened: (previous?.opened ?? 0) + 1,
     revision: (previous?.revision ?? 0) + (onShow && media ? 1 : 0),
-    view: view ?? (target.kind === "change" ? "diff" : "rendered"),
+    view: view ?? "rendered",
   };
   const openFiles = previous ? state.openFiles.map((item) => (item.key === key ? open : item)) : [...state.openFiles, open];
   const leaving: PaneState["returnTo"] =

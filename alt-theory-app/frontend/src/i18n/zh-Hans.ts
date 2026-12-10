@@ -1246,6 +1246,10 @@ const catalog: Record<string, string> = {
   "Drag tag group to composer": "拖整组进输入框",
   "Expand to view all tags": "展开查看全部标签",
   "Collapse tags": "收起标签",
+  "Reader options": "阅读器选项",
+  "Word wrap": "自动换行",
+  "Empty table.": "空表格。",
+  "{rows} rows · {cols} columns": "{rows} 行 · {cols} 列",
 };
 
 export default catalog;

@@ -1651,6 +1651,7 @@
   .center-file-name .ph { color: var(--text-3); }
   .center-file > .open-file-reader { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 var(--space-control) var(--space-control); }
   .center-file > .open-file-reader > .preview { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .center-file > .open-file-reader > .preview .change-preview-body { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
   .workspaces-box .desk-file { color: var(--text-3); margin-right: 6px; }
   /* Panel body: only the list scrolls; child conversation owns its own msgs. */
   .rpanel .body {
@@ -1803,6 +1804,8 @@
      for one with them, so the card below never moves (owner 2026-11-25). */
   .change-preview-toolbar { display: flex; align-items: center; gap: var(--space-tight); min-height: var(--control-h); margin-bottom: var(--space-tight); color: var(--text-3); font-size: var(--fs-secondary); }
   .change-preview-toolbar .flat.on { background: var(--selected); color: var(--ink); }
+  .change-preview-toolbar .reader-menu-btn { flex: 0 0 auto; padding: 0 6px; color: var(--text-3); }
+  .change-preview-toolbar .reader-menu-btn:hover { color: var(--ink); }
   .change-preview-time { margin-left: auto; }
   .change-preview-body { max-height: 15rem; overflow: hidden; padding: var(--space-control) var(--space-control); }
   .change-preview-body.expanded { max-height: none; overflow: visible; }
@@ -1812,6 +1815,24 @@
     padding: var(--space-tight);
   }
   .change-preview-body pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: var(--fs-secondary); }
+  .change-preview-body.no-wrap pre { white-space: pre; overflow-wrap: normal; }
+  .change-preview-body.no-wrap .file-edit,
+  .change-preview-body.no-wrap .file-edit-mirror { white-space: pre; overflow-wrap: normal; }
+  .change-preview-body.no-wrap .diffline { white-space: pre; word-break: normal; }
+  .change-preview-body.tabular-body-host { padding: 0; overflow: hidden; }
+  .tabular-view { display: flex; flex-direction: column; flex: 1; min-height: 0; height: 100%; font-family: var(--mono); font-size: var(--fs-secondary); }
+  .tabular-meta { flex: 0 0 auto; padding: 4px var(--space-tight); border-bottom: 1px solid var(--border); color: var(--text-3); font-family: var(--font-sans, inherit); font-size: var(--fs-micro); }
+  .tabular-scroll { flex: 1; min-height: 0; overflow: auto; position: relative; }
+  .tabular-canvas { min-width: 100%; }
+  .tabular-row { display: grid; align-items: center; border-bottom: 1px solid var(--border); box-sizing: border-box; }
+  .tabular-head { position: sticky; top: 0; z-index: 2; height: 30px; background: var(--surface); font-weight: 600; color: var(--ink); }
+  .tabular-body { position: relative; width: 100%; }
+  .tabular-data-row { position: absolute; top: 0; left: 0; width: 100%; background: var(--canvas); }
+  .tabular-data-row:hover { background: var(--selected); }
+  .tabular-cell { padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-right: 1px solid var(--border); height: 100%; line-height: 28px; box-sizing: border-box; }
+  .tabular-head .tabular-cell { line-height: 30px; }
+  .tabular-cell:last-child { border-right: 0; }
+  .tabular-idx { text-align: right; color: var(--text-3); background: var(--surface); user-select: none; }
   .change-preview-more { margin: var(--space-hair) 0 var(--space-tight); }
   /* changes grouped by folder (proto D): folder names normal case, a little
      more present than the rail's labels; the role is quiet grey text */
