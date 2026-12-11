@@ -103,7 +103,7 @@ function EmptyState() {
         ) : null}
         <button
           className="import-link"
-          data-tip={t("Import conversations from OpenCode, Codex (ChatGPT), Claude Code, Grok Build, Antigravity, and Pi. The original conversations are unaffected.")}
+          data-tip={t("Import conversations from OpenCode, Codex (ChatGPT), Claude Code, Grok Build, Antigravity, MiniMax Code, and Pi. The original conversations are unaffected.")}
           onClick={() => shell.setImportOpen(true)}
         >
           <i className="ph ph-arrow-square-in" aria-hidden="true" />

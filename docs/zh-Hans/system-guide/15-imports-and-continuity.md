@@ -4,7 +4,7 @@
 
 ## 导入
 
-支持来源：Claude Code、Codex、OpenCode、Grok Build、Antigravity（Pi 格式会话直接导入，详见[跨工具工作](../advanced/02-cross-harness-work.md)）。导入入口与创建对话入口在同一位置。
+支持来源：Claude Code、Codex、OpenCode、Grok Build、Antigravity、MiniMax Code（Pi 格式会话直接导入，详见[跨工具工作](../advanced/02-cross-harness-work.md)）。导入入口与创建对话入口在同一位置。
 
 流程：
 

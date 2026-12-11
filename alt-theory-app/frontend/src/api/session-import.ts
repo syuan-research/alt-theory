@@ -49,6 +49,7 @@ export const IMPORTABLE_HARNESSES = [
   "grok-build",
   "claude-code",
   "antigravity",
+  "minimax-code",
 ] as const;
 
 export type ImportableHarness = (typeof IMPORTABLE_HARNESSES)[number];
@@ -71,9 +72,10 @@ export async function fetchImportHarnesses(): Promise<ImportHarnessInfo[]> {
 }
 
 export async function fetchImportSessions(
-  harness: ImportableHarness
+  harness: ImportableHarness,
+  signal?: AbortSignal,
 ): Promise<ImportSourceSession[]> {
-  const response = await fetch(`/api/session-import/${harness}/sessions`);
+  const response = await fetch(`/api/session-import/${harness}/sessions`, { cache: "no-store", signal });
   const body = (await response.json().catch(() => ({}))) as {
     sessions?: ImportSourceSession[];
     error?: string;

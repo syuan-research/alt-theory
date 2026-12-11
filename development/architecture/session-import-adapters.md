@@ -37,6 +37,7 @@ mapping. The external harness readers are:
 - `grok-session-import.ts`
 - `claude-code-session-import.ts`
 - `antigravity-session-import.ts`
+- `minimax-session-import.ts`
 
 Adding a harness means one adapter module plus one table row (and the
 `IMPORT_HARNESSES` tuple entry and i18n labels); a backend test asserts the
@@ -272,11 +273,26 @@ conversations, and unsupported content are outside the active context.
 Registration saves the read source steps or transcript under
 `records/source-context/` and uses the shared Pi registration flow.
 
+### MiniMax Code
+
+The desktop and CLI use the same local session catalog in
+`v2/sqlite/runtime-state.sqlite` and current Pi messages in the dated
+`v2/sessions` tree. Discovery reads visible conversation IDs from the catalog,
+using the recorded history directory or matching a dated manifest. It also
+supports earlier local-runtime Pi history stored as SQLite rows or an array.
+The current catalog takes precedence over older catalog rows for the same ID.
+
+Preflight maps current Pi user, assistant, and tool messages. For a saved
+compaction summary, verified parent snapshots recover earlier visible messages
+while Pi continues from the summary and retained messages. Import check reports
+when earlier history is unavailable. Source envelopes and runtime records are
+saved under `records/source-context/`.
+
 ## Current product surface
 
 The shared React dialog lists harnesses served by
 `GET /api/session-import/harnesses` (Pi, OpenCode, Codex, Grok Build,
-Claude Code, and Antigravity) and requires dry preflight for every harness, Pi included.
+Claude Code, Antigravity, and MiniMax Code) and requires dry preflight for every harness, Pi included.
 The dialog matches unordered words across source title, opening preview,
 folder, and source ID, keeps recent activity first within each folder group,
 folds technical details, and opens the resulting normal catalog session.

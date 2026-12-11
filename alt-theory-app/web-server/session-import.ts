@@ -57,6 +57,7 @@ import {
   discoverAntigravitySessions,
   preflightAntigravitySession,
 } from "./antigravity-session-import.js";
+import { discoverMiniMaxSessions, preflightMiniMaxSession } from "./minimax-session-import.js";
 import {
   IMPORT_HARNESSES,
   ImportRefusalError,
@@ -166,6 +167,7 @@ export type ImportDiscoveryArgs = {
   grokSessionsDir?: string;
   claudeCodeProjectsDir?: string;
   antigravityDataDirs?: string[];
+  minimaxDataDirs?: string[];
 };
 
 /**
@@ -350,6 +352,12 @@ const antigravityImportAdapter = externalImportAdapter("antigravity", {
   preflight: preflightAntigravitySession,
 });
 
+const minimaxImportAdapter = externalImportAdapter("minimax-code", {
+  label: "MiniMax Code",
+  discover: async (args) => discoverMiniMaxSessions(args.minimaxDataDirs),
+  preflight: preflightMiniMaxSession,
+});
+
 const importAdapters: Record<ImportHarness, ImportAdapter> = {
   pi: piImportAdapter,
   codex: codexImportAdapter,
@@ -357,6 +365,7 @@ const importAdapters: Record<ImportHarness, ImportAdapter> = {
   "grok-build": grokImportAdapter,
   "claude-code": claudeCodeImportAdapter,
   antigravity: antigravityImportAdapter,
+  "minimax-code": minimaxImportAdapter,
 };
 
 export function getImportAdapter(harness: ImportHarness): ImportAdapter {
