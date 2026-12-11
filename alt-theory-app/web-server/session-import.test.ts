@@ -10,6 +10,7 @@ import {
   discoverImportSessions,
   getImportAdapter,
   importProjectCandidates,
+  importSelectedSession,
 } from "./session-import.js";
 import { ImportRefusalError } from "./session-import-shared.js";
 import { listSessionSummaries, readSessionDetail, softDeleteSession } from "./session-store.js";
@@ -1125,6 +1126,43 @@ test("Codex preflight separates visible history from active context after compac
   assert.match(activeText, /POST_COMPACTION_MARKER/);
   assert.match(activeText, /encrypted and cannot be transferred/);
   assert.ok(!activeText.includes("PRE_COMPACTION_ASSISTANT_MARKER"));
+
+  const importOptions = {
+    changedSourcePolicy: "copy" as const,
+    workspaceOverride: undefined,
+    importSessions: [],
+  };
+  const truncatedDataDir = join(dataDir, "..", "truncated-alt-data");
+  const preview = importSelectedSession(codexAdapter, source, { dataDir: truncatedDataDir, mode: "work" }, {
+    ...importOptions, preflightOnly: true,
+  });
+  assert.deepEqual(preview.compaction, {
+    hasSourceSummary: false, canGenerate: true, revision: preflight.sourceFingerprint,
+  });
+  const shorter = importSelectedSession(codexAdapter, source, { dataDir: truncatedDataDir, mode: "work" }, {
+    ...importOptions, preflightOnly: false, fromCompaction: true,
+    compactionRevision: preview.compaction?.revision, summary: "Reviewed checkpoint for continuing",
+  });
+  assert.ok(shorter.sessionId);
+  const shorterDetail = readSessionDetail(truncatedDataDir, shorter.sessionId);
+  assert.ok(shorterDetail?.manifest);
+  const shorterContext = SessionManager.open(shorterDetail.manifest.piSessionFile).buildSessionContext();
+  assert.match(JSON.stringify(shorterContext.messages), /Reviewed checkpoint for continuing/);
+  assert.match(JSON.stringify(shorterContext.messages), /POST_COMPACTION_MARKER/);
+  assert.doesNotMatch(readFileSync(shorterDetail.manifest.piSessionFile, "utf8"), /PRE_COMPACTION_ASSISTANT_MARKER/);
+  assert.equal(existsSync(join(shorterDetail.manifest.recordsDir, "source-rollout.jsonl")), false);
+
+  const fullWithSummary = importSelectedSession(codexAdapter, source, { dataDir: truncatedDataDir, mode: "work" }, {
+    ...importOptions, preflightOnly: false,
+    compactionRevision: preview.compaction?.revision, summary: "Reviewed checkpoint for complete import",
+  });
+  assert.ok(fullWithSummary.sessionId);
+  const fullDetail = readSessionDetail(truncatedDataDir, fullWithSummary.sessionId);
+  assert.ok(fullDetail?.manifest);
+  assert.match(readFileSync(fullDetail.manifest.piSessionFile, "utf8"), /PRE_COMPACTION_ASSISTANT_MARKER/);
+  assert.equal(existsSync(join(fullDetail.manifest.recordsDir, "source-rollout.jsonl")), true);
+  const fullContext = SessionManager.open(fullDetail.manifest.piSessionFile).buildSessionContext();
+  assert.match(JSON.stringify(fullContext.messages), /Reviewed checkpoint for complete import/);
 
   const malformed = [
     line("session_meta", { ...meta, id: "codex-malformed-compacted", session_id: "codex-malformed-compacted" }),

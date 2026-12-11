@@ -1241,6 +1241,10 @@ function assembleAltTheoryServer(
       workspaceOverrides?: unknown;
       preflightOnly?: unknown;
       projectId?: unknown;
+      fromCompaction?: unknown;
+      compactionRevision?: unknown;
+      generateSummary?: unknown;
+      summary?: unknown;
     };
     const selection = body.selection ?? "selected";
     // Imported conversations start from the default permission, never Full.
@@ -1271,6 +1275,14 @@ function assembleAltTheoryServer(
         : {};
     const preflightOnly = body.preflightOnly === true;
     const projectId = typeof body.projectId === "string" ? body.projectId : undefined;
+    const fromCompaction = body.fromCompaction === true;
+    const compactionRevision = typeof body.compactionRevision === "string" ? body.compactionRevision : undefined;
+    const summary = typeof body.summary === "string" ? body.summary : undefined;
+    if ((fromCompaction || body.generateSummary === true || summary?.trim()) &&
+      (selection !== "selected" || sourceIds.length !== 1 || !compactionRevision)) {
+      res.status(400).json({ error: "Choose one conversation and run Import check before using its compaction." });
+      return;
+    }
 
     try {
       const { discoverImportSessions, getImportAdapter, importSelectedSession } = await loadSessionImport();
@@ -1298,6 +1310,37 @@ function assembleAltTheoryServer(
         });
         return;
       }
+      if (body.generateSummary === true) {
+        const { importCompaction, generateImportSummary } = await import("./session-import-compaction.js");
+        const source = selected[0]!;
+        const preflight = adapter.preflight(source);
+        if (preflight.sourceFingerprint !== compactionRevision) {
+          res.status(409).json({ error: "The source changed. Run Import check again to generate its summary." });
+          return;
+        }
+        const compaction = importCompaction(preflight.piSessionJsonl);
+        if (!compaction || compaction.hasSourceSummary || !compaction.canGenerate) {
+          res.status(400).json({ error: "This import does not need a generated summary or has no readable earlier messages." });
+          return;
+        }
+        const config = resolveLocalRuntimeModelConfig();
+        const controller = new AbortController();
+        const abort = () => controller.abort();
+        res.once("close", abort);
+        try {
+          const generated = await generateImportSummary(compaction, {
+            modelProvider: config.modelProvider ?? modelProvider,
+            modelId: config.modelId ?? modelId,
+            modelsPath: config.modelsPath ?? modelsPath ?? undefined,
+            authPath: config.authPath ?? options.authPath,
+            runtimeApiKey: options.runtimeApiKey ?? process.env.ALT_THEORY_MODEL_API_KEY,
+          }, AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)]));
+          res.json({ harness, results: [{ sourceId: source.sourceId, status: "ready", sessionId: null, ...generated }] });
+        } finally {
+          res.off("close", abort);
+        }
+        return;
+      }
       const importSelectors = createDraftSelectors();
       const importSessions = listSessionSummaries(dataDir).sessions;
       const results = selected.map((source) => importSelectedSession(
@@ -1307,7 +1350,7 @@ function assembleAltTheoryServer(
           soulSlug: importSelectors.soulSlug,
         }, {
           changedSourcePolicy, workspaceOverride: workspaceOverrides[source.sourceId],
-          preflightOnly, projectId, importSessions,
+          preflightOnly, projectId, importSessions, fromCompaction, compactionRevision, summary,
         },
       ));
       res.json({ harness, results });

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { pickDirectory } from "@/lib/native";
 import {
   fetchImportHarnesses,
@@ -31,6 +31,10 @@ function harnessLabel(harness: string): string {
       return t("Grok Build");
     case "claude-code":
       return t("Claude Code");
+    case "antigravity":
+      return t("Antigravity");
+    case "minimax-code":
+      return t("MiniMax Code");
     default:
       return harness;
   }
@@ -52,6 +56,11 @@ const importDetailMessages: Array<[string | RegExp, string]> = [
   ["The exact Grok tool_result image schema", "Some images from tool results appear as placeholders."],
   ["Compacted tool output uses", "Tool output cleared in the original conversation appears as a placeholder."],
   ["Provider-side backend tool calls", "Some tool activity is shown without its original results."],
+  ["Antigravity imports the recoverable conversation.", "Antigravity imports the recoverable messages and tool activity. Native checkpoints and unsupported content stay in the source records."],
+  ["This older Antigravity conversation", "The older Antigravity transcript may contain truncated text or tool output."],
+  ["MiniMax Code restores earlier messages", "Earlier messages are restored from MiniMax Code’s saved snapshots. Continuation uses its saved summary."],
+  ["MiniMax Code could not recover all earlier messages", "Some earlier MiniMax Code messages are unavailable. Continuation uses its saved summary."],
+  ["MiniMax Code runtime and custom records", "MiniMax Code runtime records are saved separately."],
   [/^\d+ Codex turn\(s\) were removed/, "Turns undone in the original conversation are saved separately."],
 ];
 
@@ -95,6 +104,20 @@ export function SessionImportDialog({
   const [result, setResult] = useState<ImportResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [fromCompaction, setFromCompaction] = useState(false);
+  const [summaryDraft, setSummaryDraft] = useState("");
+  const [generating, setGenerating] = useState(false);
+  const [recentShortened, setRecentShortened] = useState(false);
+  const summaryRequest = useRef<AbortController | null>(null);
+  const compaction = result?.compaction;
+
+  useEffect(() => {
+    setFromCompaction(false);
+    setSummaryDraft("");
+    setGenerating(false);
+    setRecentShortened(false);
+    return () => summaryRequest.current?.abort();
+  }, [open, harness, sourceId, compaction?.revision]);
 
   useEffect(() => {
     if (!open) return;
@@ -115,11 +138,13 @@ export function SessionImportDialog({
 
   useEffect(() => {
     if (!open) return;
+    const controller = new AbortController();
     setBusy(true);
     setError("");
     setResult(null);
-    void fetchImportSessions(harness)
+    void fetchImportSessions(harness, controller.signal)
       .then((next) => {
+        if (controller.signal.aborted) return;
         setSessions(next);
         setSourceId((current) =>
           next.some((session) => session.sourceId === current)
@@ -127,8 +152,15 @@ export function SessionImportDialog({
             : next[0]?.sourceId || "",
         );
       })
-      .catch((reason) => setError(reason instanceof Error ? reason.message : String(reason)),)
-      .finally(() => setBusy(false));
+      .catch((reason) => {
+        if (controller.signal.aborted) return;
+        setSessions([]);
+        setError(reason instanceof Error ? reason.message : String(reason));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setBusy(false);
+      });
+    return () => controller.abort();
   }, [open, harness]);
 
   const visibleSessions = useMemo(() => {
@@ -188,6 +220,9 @@ export function SessionImportDialog({
         preflightOnly,
         workspaceOverride: workspaceOverride || undefined,
         projectId: preflightOnly ? undefined : projectOverride || result?.projectId || undefined,
+        fromCompaction: !preflightOnly && fromCompaction,
+        compactionRevision: compaction?.revision,
+        summary: preflightOnly ? undefined : summaryDraft,
       });
       setResult(next);
       if (!preflightOnly && next.sessionId) {
@@ -200,6 +235,32 @@ export function SessionImportDialog({
       setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const generateSummary = async () => {
+    if (!compaction || !sourceId) return;
+    const controller = new AbortController();
+    summaryRequest.current = controller;
+    setBusy(true);
+    setGenerating(true);
+    setError("");
+    try {
+      const next = await submitSessionImport({
+        harness, sourceId, preflightOnly: true, generateSummary: true,
+        compactionRevision: compaction.revision, signal: controller.signal,
+      });
+      if (!controller.signal.aborted) {
+        setSummaryDraft(next.generatedSummary ?? "");
+        setRecentShortened(Boolean(next.recentShortened));
+      }
+    } catch (reason) {
+      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      if (!controller.signal.aborted) {
+        setBusy(false);
+        setGenerating(false);
+      }
     }
   };
 
@@ -350,12 +411,57 @@ export function SessionImportDialog({
         {result?.status === "ready" ? (
           <div className="mt-4 text-sm">
             <p className="font-semibold text-ink">{t("Can be imported")}</p>
-            {result.transformations?.length ? (
+            {!fromCompaction && result.transformations?.length ? (
               <p className="mt-1 text-ink">
                 {t("Some source records cannot be added directly to the context. You can ask the agent to look them up and read them.")}
               </p>
             ) : null}
-            <ImportDetails items={result.transformations ?? []} />
+            {!fromCompaction && <ImportDetails items={result.transformations ?? []} />}
+            {compaction ? (
+              <div className="mt-3 space-y-2">
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={fromCompaction}
+                    disabled={busy}
+                    onChange={(event) => setFromCompaction(event.target.checked)}
+                  />
+                  {t("Import from the latest compaction")}
+                </label>
+                {fromCompaction && (
+                  <p className="text-text-secondary">
+                    {t("Earlier messages will be left out of this import.")}
+                  </p>
+                )}
+                {!compaction.hasSourceSummary && (
+                  <>
+                    <p className="text-text-secondary">
+                      {t("The source summary is unavailable. You can continue without one or add a summary.")}
+                    </p>
+                    {compaction.canGenerate && (
+                      <Button variant="secondary" disabled={busy} onClick={() => void generateSummary()}>
+                        {generating ? t("Generating summary…") : t("Generate summary")}
+                      </Button>
+                    )}
+                    {recentShortened && (
+                      <p className="text-text-secondary">
+                        {t("The model context was too small for all recent turns. The draft uses the newest material that fit.")}
+                      </p>
+                    )}
+                    <label className="block">
+                      {t("Summary for continuing")}
+                      <textarea
+                        className="ui-field mt-1"
+                        rows={5}
+                        value={summaryDraft}
+                        disabled={busy}
+                        onChange={(event) => setSummaryDraft(event.target.value)}
+                      />
+                    </label>
+                  </>
+                )}
+              </div>
+            ) : null}
             {(result.projectCandidates?.length ?? 0) > 1 ? (
               <label className="mt-3 block">
                 {t("Destination project")}
@@ -411,7 +517,7 @@ export function SessionImportDialog({
             </Button>
           ) : canImport ? (
             <Button variant="primary" disabled={busy} onClick={() => void run(false)}>
-              {busy ? t("Importing…") : t("Import and open")}
+              {busy && !generating ? t("Importing…") : t("Import and open")}
             </Button>
           ) : (
             <Button

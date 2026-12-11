@@ -54,6 +54,12 @@ import {
   preflightClaudeCodeSession,
 } from "./claude-code-session-import.js";
 import {
+  discoverAntigravitySessions,
+  preflightAntigravitySession,
+} from "./antigravity-session-import.js";
+import { discoverMiniMaxSessions, preflightMiniMaxSession } from "./minimax-session-import.js";
+import { importCompaction } from "./session-import-compaction.js";
+import {
   IMPORT_HARNESSES,
   ImportRefusalError,
   isImportHarness,
@@ -137,6 +143,7 @@ export interface ImportPreflight {
   sourceVersion?: string;
   transformations: string[];
   sourceContextFiles?: Array<{ filename: string; content: string }>;
+  truncated?: boolean;
 }
 
 interface ImportRegistrationCore {
@@ -161,6 +168,8 @@ export type ImportDiscoveryArgs = {
   codexSessionsDir?: string;
   grokSessionsDir?: string;
   claudeCodeProjectsDir?: string;
+  antigravityDataDirs?: string[];
+  minimaxDataDirs?: string[];
 };
 
 /**
@@ -286,7 +295,7 @@ const piImportAdapter: ImportAdapter = {
       importedFilename: basename(sourcePath),
       sourceFingerprint: preflight.sourceFingerprint,
       sourceStore: dirname(sourcePath),
-      transformations: [],
+      transformations: preflight.transformations,
     });
   },
 };
@@ -309,7 +318,7 @@ function externalImportAdapter(
         harness,
         importedFilename: `${harness}-${source.sourceSessionId}.jsonl`,
         sourceStore: source.sourceStore ?? "",
-        ...(rawSource ? { [rawSource]: source.sourceStore } : {}),
+        ...(rawSource && !preflight.truncated ? { [rawSource]: source.sourceStore } : {}),
       });
     },
   };
@@ -339,12 +348,26 @@ const claudeCodeImportAdapter = externalImportAdapter("claude-code", {
   preflight: preflightClaudeCodeSession,
 });
 
+const antigravityImportAdapter = externalImportAdapter("antigravity", {
+  label: "Antigravity",
+  discover: async (args) => discoverAntigravitySessions(args.antigravityDataDirs),
+  preflight: preflightAntigravitySession,
+});
+
+const minimaxImportAdapter = externalImportAdapter("minimax-code", {
+  label: "MiniMax Code",
+  discover: async (args) => discoverMiniMaxSessions(args.minimaxDataDirs),
+  preflight: preflightMiniMaxSession,
+});
+
 const importAdapters: Record<ImportHarness, ImportAdapter> = {
   pi: piImportAdapter,
   codex: codexImportAdapter,
   opencode: openCodeImportAdapter,
   "grok-build": grokImportAdapter,
   "claude-code": claudeCodeImportAdapter,
+  antigravity: antigravityImportAdapter,
+  "minimax-code": minimaxImportAdapter,
 };
 
 export function getImportAdapter(harness: ImportHarness): ImportAdapter {
@@ -393,6 +416,9 @@ export function importSelectedSession(
     changedSourcePolicy: "skip" | "copy";
     workspaceOverride: unknown;
     preflightOnly: boolean;
+    fromCompaction?: boolean;
+    compactionRevision?: string;
+    summary?: string;
     projectId?: string;
     importSessions: Parameters<typeof importProjectCandidates>[2];
   },
@@ -424,7 +450,7 @@ export function importSelectedSession(
     };
   }
   try {
-    const preflight = adapter.preflight(source);
+    let preflight = adapter.preflight(source);
     const settings = readAppSettings(dataDir);
     const projects = settings.workingFolders?.projects ?? [];
     const folder = resolve(workspacePrimaryDir ?? source.cwd);
@@ -441,13 +467,45 @@ export function importSelectedSession(
       workspacePrimaryDir: targetDir,
     };
     if (preflightOnly) {
+      const compaction = importCompaction(preflight.piSessionJsonl);
       return {
         sourceId: source.sourceId,
         status: "ready" as const,
         sessionId: null,
         transformations: preflight.transformations,
+        ...(compaction ? {
+          compaction: {
+            hasSourceSummary: compaction.hasSourceSummary,
+            canGenerate: compaction.canGenerate,
+            revision: preflight.sourceFingerprint,
+          },
+        } : {}),
         ...destination,
       };
+    }
+    if (options.fromCompaction || options.summary?.trim()) {
+      const compaction = importCompaction(preflight.piSessionJsonl);
+      if (!compaction || preflight.sourceFingerprint !== options.compactionRevision) {
+        throw new Error("The source changed. Run Import check again before importing with its compaction.");
+      }
+      if (options.fromCompaction) {
+        const hasSummary = compaction.hasSourceSummary || Boolean(options.summary?.trim());
+        preflight = {
+          ...preflight,
+          piSessionJsonl: compaction.truncate(options.summary),
+          truncated: true,
+          sourceContextFiles: undefined,
+          transformations: [hasSummary
+            ? "Imported from the latest compaction with a summary and the retained conversation."
+            : "Imported the conversation retained by the latest compaction without a summary."],
+        };
+      } else if (options.summary?.trim() && !compaction.hasSourceSummary) {
+        preflight = {
+          ...preflight,
+          piSessionJsonl: compaction.withSummary(options.summary),
+          transformations: [...preflight.transformations, "Added a replacement summary for the latest source compaction."],
+        };
+      }
     }
     const registered = adapter.register({
       ...registration, source, preflight, workspacePrimaryDir: targetDir,

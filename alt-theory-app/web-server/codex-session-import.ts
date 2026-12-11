@@ -1196,10 +1196,18 @@ function projectToPi(records: Row[], meta: Row): string {
   const lastCompactedIndex = records.findLastIndex(
     (record) => record.type === "compacted"
   );
+  let previousCompactedIndex = lastCompactedIndex - 1;
+  while (previousCompactedIndex >= 0 && records[previousCompactedIndex]?.type !== "compacted") {
+    previousCompactedIndex -= 1;
+  }
+  let firstVisibleAfterPreviousCompaction: string | undefined;
   let lastVisibleBeforeCompaction: string | null = null;
   let firstVisibleAfterCompaction: string | null = null;
   const rememberVisible = (id: string, record: Row) => {
     if (lastCompactedIndex < 0) return;
+    if (previousCompactedIndex >= 0 && Number(record.sourceIndex) > previousCompactedIndex) {
+      firstVisibleAfterPreviousCompaction ??= id;
+    }
     if (Number(record.sourceIndex) < lastCompactedIndex) {
       lastVisibleBeforeCompaction = id;
     } else if (!firstVisibleAfterCompaction) {
@@ -1361,6 +1369,9 @@ function projectToPi(records: Row[], meta: Row): string {
       tokensBefore: 0,
       details: {
         displayAfterEntryId: lastVisibleBeforeCompaction,
+        sourceSummaryUnavailable: true,
+        previousCompactionFirstKeptEntryId: firstVisibleAfterPreviousCompaction,
+        ...(firstVisibleAfterCompaction ? {} : { sourceTailEmpty: true }),
         markerText:
           "Codex compressed the conversation here. Its encrypted summary could not be transferred; earlier turns remain available to search.",
         sourceHarness: "codex",

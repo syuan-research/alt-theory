@@ -23,6 +23,18 @@ The implemented boundary is:
 5. register that JSONL through the normal managed-session path;
 6. open and continue it as an ordinary Alt Theory session.
 
+The import check offers a shorter import when the adapter projects a source
+compaction boundary. This keeps the latest readable summary and retained
+messages, without copying source files that contain the discarded prefix.
+For either import scope, the user can proceed without an unavailable source
+summary, enter a replacement, or use the active model to draft one before
+registering the session.
+The draft uses Pi's summary generator with recent discarded turns and up to
+50 earlier user messages, preserving the first 10 and last 40 across longer
+histories. The active model's context window bounds the request. If the recent
+segment exceeds that budget, the draft prioritizes its newest turns and the
+dialog reports the shortened input.
+
 `session-import.ts` owns the `ImportAdapter` interface
 (`{harness, label, discover(), matchesPrior(), fingerprint(),
 preflight(), register()}`) and one adapter table keyed by harness. Shared
@@ -36,6 +48,8 @@ mapping. The external harness readers are:
 - `codex-session-import.ts`
 - `grok-session-import.ts`
 - `claude-code-session-import.ts`
+- `antigravity-session-import.ts`
+- `minimax-session-import.ts`
 
 Adding a harness means one adapter module plus one table row (and the
 `IMPORT_HARNESSES` tuple entry and i18n labels); a backend test asserts the
@@ -253,11 +267,44 @@ semantics refuse.
 Subagent JSONL is copied into indexed source context, participates in repeat
 detection, and is not replayed as an independent main conversation.
 
+### Antigravity
+
+Discovery scans the Antigravity App, CLI, and ACP data directories under
+`~/.gemini` for saved local conversations. `ANTIGRAVITY_DATA_DIR` overrides the
+search with a specific Antigravity data directory. The summary cache helps with
+names, project folders, and visibility. Each conversation ID is listed once,
+with its SQLite database taking precedence over an older transcript.
+
+Preflight reads the current SQLite steps in index order, including committed
+changes in the write-ahead log. It recovers user and assistant text, thinking,
+supported inline images, and tool results linked to their calls. Earlier
+`.pb` conversations use the accompanying Antigravity transcript when present.
+Preflight identifies that source to the user because the log can truncate
+messages and tool output. Native checkpoints, separately stored subagent
+conversations, and unsupported content are outside the active context.
+Registration saves the read source steps or transcript under
+`records/source-context/` and uses the shared Pi registration flow.
+
+### MiniMax Code
+
+The desktop and CLI use the same local session catalog in
+`v2/sqlite/runtime-state.sqlite` and current Pi messages in the dated
+`v2/sessions` tree. Discovery reads visible conversation IDs from the catalog,
+using the recorded history directory or matching a dated manifest. It also
+supports earlier local-runtime Pi history stored as SQLite rows or an array.
+The current catalog takes precedence over older catalog rows for the same ID.
+
+Preflight maps current Pi user, assistant, and tool messages. For a saved
+compaction summary, verified parent snapshots recover earlier visible messages
+while Pi continues from the summary and retained messages. Import check reports
+when earlier history is unavailable. Source envelopes and runtime records are
+saved under `records/source-context/`.
+
 ## Current product surface
 
 The shared React dialog lists harnesses served by
-`GET /api/session-import/harnesses` (Pi, OpenCode, Codex, Grok Build, and
-Claude Code) and requires dry preflight for every harness, Pi included.
+`GET /api/session-import/harnesses` (Pi, OpenCode, Codex, Grok Build,
+Claude Code, Antigravity, and MiniMax Code) and requires dry preflight for every harness, Pi included.
 The dialog matches unordered words across source title, opening preview,
 folder, and source ID, keeps recent activity first within each folder group,
 folds technical details, and opens the resulting normal catalog session.
