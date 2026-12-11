@@ -30,7 +30,7 @@ export function ApprovalNotice() {
   };
 
   return (
-    <button type="button" className="global-approval-notice" onClick={open}>
+    <button type="button" className="global-notice approval-notice" onClick={open}>
       <i className="ph ph-hand-palm" aria-hidden="true" />
       <span>{t("{name} needs your approval.", { name })}</span>
       {count > 1 ? <b>{count}</b> : null}

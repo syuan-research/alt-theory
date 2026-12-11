@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { pickDirectory } from "@/lib/native";
 import {
   fetchImportHarnesses,
@@ -136,9 +137,11 @@ function ImportDetails({ items, compaction, fromCompaction, supplementSummary }:
 export function SessionImportDialog({
   open,
   onClose,
+  noticeHost,
 }: {
   open: boolean;
   onClose: () => void;
+  noticeHost: HTMLDivElement | null;
 }) {
   const app = useApp();
   const main = useMainView();
@@ -375,10 +378,9 @@ export function SessionImportDialog({
   const canImport = result?.status === "ready";
   const alreadyImported = result?.status === "unchanged" && result.sessionId;
 
-  if (!open) return jobs.length > 0 ? (
-      <div className="global-import-notices" aria-label={t("Conversation imports")}>
-        {jobs.map((job) => (
-          <div key={job.id} className="global-approval-notice import-notice" role={job.status === "failed" ? "alert" : "status"}>
+  if (!open) return noticeHost && jobs.length > 0 ? createPortal(
+      jobs.map((job) => (
+          <div key={job.id} className="global-notice import-notice" role={job.status === "failed" ? "alert" : "status"}>
             <i className={job.status === "failed" ? "ph ph-warning-circle" : job.status === "done" ? "ph ph-check-circle" : "ph ph-download-simple"} aria-hidden="true" />
             <div className="import-notice-message">
               <div className="truncate" title={job.title}>
@@ -401,8 +403,7 @@ export function SessionImportDialog({
               </button>
             )}
           </div>
-        ))}
-      </div>
+      )), noticeHost,
   ) : null;
 
   return (

@@ -4,7 +4,6 @@ import { useShell } from "@/context/ShellContext";
 import { t } from "@/i18n";
 import { Composer } from "@/components/conversation/Composer";
 import { MessageList } from "@/components/conversation/MessageList";
-import { ApprovalNotice } from "@/components/shell/ApprovalNotice";
 import { OpenFileReader } from "@/components/inspector/OpenFilesPanel";
 import { useMainView } from "@/context/MainView";
 import { sessionTitle } from "@/lib/sessionList";
@@ -12,9 +11,9 @@ import { shortId } from "@/lib/format";
 import { CONTEXT_DIM_DELAY_MS } from "@/lib/pane-layout";
 import { openFileName } from "@/lib/fileMenu";
 import type { OpenFile } from "@/lib/viewTarget";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
-export function ConversationPanel() {
+export function ConversationPanel({ notices }: { notices: ReactNode }) {
   const app = useApp();
   const conv = useConversationContext();
   const shell = useShell();
@@ -32,8 +31,8 @@ export function ConversationPanel() {
 
   return (
     <main className="center">
+      {notices}
       <div className="workcard">
-        <ApprovalNotice />
         {main.centerFile ? (
           <CenterFile key={main.centerFile.key} file={main.centerFile} />
         ) : conv.sessionId ? (

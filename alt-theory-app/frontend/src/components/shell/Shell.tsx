@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { useApp } from "@/context/AppProvider";
 import { useShell } from "@/context/ShellContext";
 import { useMainView } from "@/context/MainView";
@@ -23,6 +23,7 @@ export function Shell() {
   const app = useApp();
   const shell = useShell();
   const main = useMainView();
+  const [noticeHost, setNoticeHost] = useState<HTMLDivElement | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const latest = useRef(shell);
   // The left rail fades in only when the user opens it, not when the app starts.
@@ -205,6 +206,12 @@ export function Shell() {
   ]
     .filter(Boolean)
     .join(" ");
+  const centerVisible = shell.surface === "app" && !geometry.rightFull;
+  const notices = (
+    <div className="global-notice-stack" ref={setNoticeHost}>
+      <ApprovalNotice />
+    </div>
+  );
 
   return (
     <div
@@ -225,8 +232,10 @@ export function Shell() {
       <ExternalAiSetupDialog />
       <VersionsDialog />
       <FindBar />
-      {shell.surface === "app" ? null : <ApprovalNotice />}
-      <SessionImportDialog open={shell.importOpen} onClose={() => shell.setImportOpen(false)} />
+      {!centerVisible && (
+        <div className="global-notice-fallback" style={{ insetInlineStart: geometry.left }}>{notices}</div>
+      )}
+      <SessionImportDialog open={shell.importOpen} onClose={() => shell.setImportOpen(false)} noticeHost={noticeHost} />
       <LeftNav />
       <div
         className="pane-resizer"
@@ -254,7 +263,7 @@ export function Shell() {
         className="cols a2cols"
         hidden={shell.surface !== "app"}
       >
-        <ConversationPanel />
+        <ConversationPanel notices={centerVisible ? notices : null} />
         <div
           className="pane-resizer"
           hidden={geometry.rightFull}
