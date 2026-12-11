@@ -1280,7 +1280,10 @@ function CompactionModelCard() {
   return (
     <div className="set-card" id="compaction-model" tabIndex={-1}>
       <div className="row2">
-        <h4>{t("Compaction model")}</h4>
+        <div>
+          <h4>{t("Compaction model")}</h4>
+          <p>{t("Choose a fast model with low thinking effort.")}</p>
+        </div>
         <MenuSelect
           ariaLabel={t("Compaction model")}
           value={value}
@@ -1349,9 +1352,7 @@ function AutoTitleCard() {
       <div className="row2">
         <div>
           <h4>{t("Auto-name conversations")}</h4>
-          <p>
-            {t("Auto-name after the first message.")}
-          </p>
+          <p>{t("Choose a fast model with low thinking effort. Names are generated after the first message.")}</p>
         </div>
         <button
           className={`toggle${settings.enabled ? " on" : ""}`}
@@ -1362,7 +1363,6 @@ function AutoTitleCard() {
       </div>
       {settings.enabled && loaded ? (
         <div style={{ marginTop: "var(--space-control)" }}>
-          <p>{t("For naming, choose a fast model with thinking off. The conversation's model is the automatic fallback.")}</p>
           <ModelChainFields chain={chain} models={models} onChange={(next) => persist(fromChain(next))} />
         </div>
       ) : null}
