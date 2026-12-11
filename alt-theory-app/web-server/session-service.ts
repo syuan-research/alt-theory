@@ -10,7 +10,10 @@ import type {
   ModelRuntime,
   ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
-import { resolveCliModel } from "@earendil-works/pi-coding-agent";
+import { compact as compactWithPi, resolveCliModel } from "@earendil-works/pi-coding-agent";
+import {
+  buildAuxiliaryChain, runAuxiliaryChain, type AuxiliaryModel, type AuxiliaryStep,
+} from "./auxiliary-model-chain.js";
 import {
   parseReviewReply,
   REVIEWER_SYSTEM_PROMPT,
@@ -272,13 +275,6 @@ export interface SessionCreationMetadata {
 }
 
 export type { ForkPurpose, SessionModelOverride };
-
-/** One model an auxiliary task (smart approval, auto-title) can try. */
-interface AuxiliaryStep {
-  model: Model<any>;
-  thinkingLevel?: ThinkingLevel;
-  label: string;
-}
 
 export interface RunHandle {
   ids: {
@@ -3396,8 +3392,35 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       testBatch: this.config.testBatch,
       externalSkillPaths: this.config.resolveExternalSkillPaths?.(),
       skillPrecedence: appSettings.skillPrecedence,
-      extensionFactories: this.config.extensionFactories,
+      extensionFactories: [
+        ...(this.config.extensionFactories ?? []),
+        this.compactionModelExtension(input.sessionId),
+      ],
       ...this.agentTeamArgsFor(input.sessionId, input.forkPurpose, subagentConfig),
+    };
+  }
+
+  private compactionModelExtension(sessionId: string): ExtensionFactory {
+    return (pi) => {
+      pi.on("session_before_compact", async (event, ctx) => {
+        const selected = readAppSettings(this.config.dataDir).compactionModel;
+        const managed = this.sessions.get(sessionId);
+        if (!selected || !managed || !ctx.model) return;
+        const runtime = managed.session.modelRuntime;
+        // Pi owns the current model's routing and retry behavior. Only override
+        // its summary call when the dedicated model successfully completes it.
+        const [step] = buildAuxiliaryChain(runtime, [selected]);
+        if (!step || (step.model.provider === ctx.model.provider && step.model.id === ctx.model.id)) return;
+        const result = await runAuxiliaryChain([step], ({ model }) => compactWithPi(
+          event.preparation, model, undefined, undefined, event.customInstructions,
+          AbortSignal.any([event.signal, AbortSignal.timeout(60_000)]),
+          undefined, (selectedModel, context, options) => runtime.streamSimple(selectedModel, context, options),
+        ), { signal: event.signal });
+        if ("value" in result) return { compaction: result.value };
+        if (!event.signal.aborted) this.announceAuxiliaryFallback(
+          managed, t("Compaction"), step.label, `${ctx.model.provider}/${ctx.model.id}`, result.failure,
+        );
+      });
     };
   }
 
@@ -3603,33 +3626,25 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     references: string[],
     finalThinking: ThinkingLevel | null,
   ): AuxiliaryStep[] {
-    const steps: AuxiliaryStep[] = [];
-    const add = (override: SessionModelOverride | null) => {
-      if (!override) return;
-      const model = managed.session.modelRuntime.getModel(override.provider, override.modelId);
-      if (!model || isNoModelPlaceholder(model)) return;
-      if (steps.some((step) => step.model === model && step.thinkingLevel === override.thinkingLevel)) return;
-      steps.push({
-        model,
-        thinkingLevel: override.thinkingLevel,
-        label: `${model.provider}/${model.id}${override.thinkingLevel ? ` · ${override.thinkingLevel}` : ""}`,
-      });
-    };
-    for (const reference of references) {
+    const candidates: Array<AuxiliaryModel | null> = [];
+    for (const reference of finalThinking ? [...references, `inherit:${finalThinking}`] : references) {
       try {
-        add(this.resolveSubagentModelReference(managed, reference));
+        candidates.push(this.resolveSubagentModelReference(managed, reference));
       } catch {
-        // Unresolvable (model removed from config): the chain moves on.
+        // The chain moves on when a reference no longer resolves.
       }
     }
-    if (finalThinking) {
-      try {
-        add(this.resolveSubagentModelReference(managed, `inherit:${finalThinking}`));
-      } catch {
-        // No conversation model: nothing to add.
-      }
-    }
-    return steps;
+    return buildAuxiliaryChain(managed.session.modelRuntime, candidates);
+  }
+
+  private announceAuxiliaryFallback(managed: ManagedSession, task: string, failed: string, next: string, reason: string): void {
+    this.emit(managed, {
+      type: "extension_notice",
+      payload: {
+        message: t("{task}: {failed} did not answer ({reason}); trying {next}.", { task, failed, reason, next }),
+        level: "warning",
+      },
+    });
   }
 
   /**
@@ -3642,23 +3657,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     request: { systemPrompt?: string; message: string; timeoutMs: number; signal?: AbortSignal; task: string },
     accept: (text: string) => T | null,
   ): Promise<{ value: T; step: AuxiliaryStep } | { failure: string }> {
-    let failure = "no model is available";
-    for (const [index, step] of steps.entries()) {
-      if (index > 0) {
-        this.emit(managed, {
-          type: "extension_notice",
-          payload: {
-            message: t("{task}: {failed} did not answer ({reason}); trying {next}.", {
-              task: request.task,
-              failed: steps[index - 1].label,
-              reason: failure,
-              next: step.label,
-            }),
-            level: "warning",
-          },
-        });
-      }
-      try {
+    return runAuxiliaryChain(steps, async (step) => {
         const reply = await managed.session.modelRuntime.completeSimple(
           step.model,
           {
@@ -3687,13 +3686,11 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
           .join("\n");
         const value = accept(text);
         if (value === null) throw new Error("the answer could not be read");
-        return { value, step };
-      } catch (error) {
-        if (request.signal?.aborted) return { failure: "the run was stopped" };
-        failure = error instanceof Error ? error.message.split("\n")[0].slice(0, 160) : String(error);
-      }
-    }
-    return { failure };
+        return value;
+    }, {
+      signal: request.signal,
+      onFallback: (failed, next, reason) => this.announceAuxiliaryFallback(managed, request.task, failed, next, reason),
+    });
   }
 
   /** Smart approval's reviewer for one action (the security extension calls this). */

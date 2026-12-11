@@ -134,6 +134,20 @@ export interface AutoTitleSettings {
   fallbackModels?: string[];
 }
 
+export type CompactionModel = { provider: string; modelId: string } | null;
+
+export function getCompactionModel(): Promise<{ model: CompactionModel }> {
+  return fetchJson("/api/settings/compaction-model");
+}
+
+export function saveCompactionModel(model: CompactionModel): Promise<{ model: CompactionModel }> {
+  return fetchJson("/api/settings/compaction-model", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model }),
+  });
+}
+
 /** Smart approval's reviewer: a model and ordered fallbacks; null = auto. */
 export interface ModelChain {
   model: string;

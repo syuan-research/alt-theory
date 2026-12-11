@@ -74,6 +74,8 @@ export interface AppSettings {
     /** Tried in order after the pinned model (subagent reference syntax). */
     fallbackModels?: string[];
   };
+  /** Absent means use the conversation's model, or the app default for imports. */
+  compactionModel?: { provider: string; modelId: string };
   /**
    * Which permission a new conversation starts with. Absent = smart approval. The per-conversation control is
    * unaffected — this only seeds new drafts.
@@ -242,6 +244,7 @@ export function readAppSettingsWithWarning(dataDir: string): {
     parsed.workingFolders || Array.isArray(parsed.knownWorkspaces)
       ? normalizeProjects(parsed)
       : null;
+  const compactionModel = readCompactionModel(parsed.compactionModel);
   const settings: AppSettings = {
       schemaVersion: 1,
       skills: {
@@ -289,6 +292,7 @@ export function readAppSettingsWithWarning(dataDir: string): {
       ...(PERMISSIONS.includes(parsed.defaultPermission as Permission)
         ? { defaultPermission: parsed.defaultPermission }
         : {}),
+      ...(compactionModel ? { compactionModel } : {}),
       ...(normalizeModelChain(parsed.approvalReviewer)
         ? { approvalReviewer: normalizeModelChain(parsed.approvalReviewer)! }
         : {}),
@@ -447,6 +451,13 @@ function modelReferences(value: unknown): string[] | null {
 }
 
 /** A model and its ordered fallbacks, or null when malformed. */
+export function readCompactionModel(value: unknown): AppSettings["compactionModel"] {
+  if (value === null || typeof value !== "object") return undefined;
+  const { provider, modelId } = value as { provider?: unknown; modelId?: unknown };
+  if (typeof provider !== "string" || typeof modelId !== "string" || !provider.trim() || !modelId.trim()) return undefined;
+  return { provider: provider.trim(), modelId: modelId.trim() };
+}
+
 export function normalizeModelChain(
   value: unknown,
 ): { model: string; fallbackModels: string[] } | null {

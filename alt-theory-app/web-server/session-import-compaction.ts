@@ -8,6 +8,7 @@ import {
   type SessionEntry,
 } from "@earendil-works/pi-coding-agent";
 import type { Message } from "@earendil-works/pi-ai";
+import { buildAuxiliaryChain, runAuxiliaryChain, type AuxiliaryModel } from "./auxiliary-model-chain.js";
 
 const EARLY_USER_LIMIT = 50;
 const EARLY_FIRST_COUNT = 10;
@@ -155,22 +156,51 @@ function fitRecentTurns(messages: Message[], budget: number) {
 export async function generateImportSummary(
   compaction: NonNullable<ReturnType<typeof importCompaction>>,
   config: {
+    compactionModel?: AuxiliaryModel;
     modelProvider?: string;
     modelId?: string;
     modelsPath?: string;
     authPath?: string;
+    runtimeApiKeyProvider?: string;
     runtimeApiKey?: string;
   },
   signal?: AbortSignal,
 ) {
-  const runtime = await ModelRuntime.create({ modelsPath: config.modelsPath, authPath: config.authPath });
-  if (config.runtimeApiKey && config.modelProvider) {
-    await runtime.setRuntimeApiKey(config.modelProvider, config.runtimeApiKey);
+  const defaultModel = config.modelProvider && config.modelId
+    ? { provider: config.modelProvider, modelId: config.modelId } : undefined;
+  if (!config.compactionModel && !defaultModel) throw new NoCompactionModelError();
+  const runtime = await ModelRuntime.create({ modelsPath: config.modelsPath, authPath: config.authPath, signal });
+  const keyProvider = config.runtimeApiKeyProvider ?? config.modelProvider;
+  if (config.runtimeApiKey && keyProvider) {
+    await runtime.setRuntimeApiKey(keyProvider, config.runtimeApiKey);
   }
-  const model = config.modelProvider && config.modelId
-    ? runtime.getModel(config.modelProvider, config.modelId)
-    : undefined;
-  if (!model) throw new Error("Choose a model in Settings to generate an import summary.");
+  const steps = buildAuxiliaryChain(runtime, [config.compactionModel, defaultModel]);
+  if (!steps.length) throw new NoCompactionModelError();
+  const result = await runAuxiliaryChain(steps, ({ model }) => summarizeImport(
+    compaction, model, runtime,
+    signal ? AbortSignal.any([signal, AbortSignal.timeout(60_000)]) : AbortSignal.timeout(60_000),
+  ), { signal });
+  if ("failure" in result) throw new Error(result.failure);
+  return {
+    ...result.value,
+    ...(config.compactionModel &&
+      (result.step.model.provider !== config.compactionModel.provider || result.step.model.id !== config.compactionModel.modelId)
+      ? { summaryFallbackModel: result.step.label } : {}),
+  };
+}
+
+export class NoCompactionModelError extends Error {
+  constructor() {
+    super("Choose a compaction model or set a default model.");
+  }
+}
+
+async function summarizeImport(
+  compaction: NonNullable<ReturnType<typeof importCompaction>>,
+  model: NonNullable<ReturnType<ModelRuntime["getModel"]>>,
+  runtime: ModelRuntime,
+  signal: AbortSignal,
+) {
   const maxTokens = Math.min(model.maxTokens, SUMMARY_OUTPUT_TOKENS, Math.floor(model.contextWindow / 4));
   const budget = Math.min(MAX_INPUT_BYTES, model.contextWindow - maxTokens - SUMMARY_PROMPT_RESERVE);
   if (budget <= 0) throw new Error("This model's context window is too small to generate an import summary.");

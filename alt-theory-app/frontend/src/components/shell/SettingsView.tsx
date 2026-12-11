@@ -2,6 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { fetchPermanentDeletionFiles } from "@/api/conversation-files";
 import {
   getAutoTitleSettings,
+  getCompactionModel,
+  saveCompactionModel,
+  type CompactionModel,
   getReviewerRecommendations,
   getCommandAllowlist,
   getDefaultPermission,
@@ -947,6 +950,7 @@ function GeneralPanel() {
       <ApprovalReviewerCard />
       <CommandAllowlistCard />
       <AutoTitleCard />
+      <CompactionModelCard />
       <RuntimeCards />
     </div>
   );
@@ -1255,6 +1259,50 @@ function useChainModelOptions(inheritLabel: () => string) {
 }
 
 const sameAsConversation = () => t("Same as conversation");
+const followMainModel = () => t("Follow main model");
+
+function CompactionModelCard() {
+  const models = useChainModelOptions(followMainModel);
+  const [model, setModel] = useState<CompactionModel | undefined>(undefined);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void getCompactionModel().then(({ model }) => {
+      if (active) setModel(model);
+    }).catch(() => {
+      if (active) setError(t("Could not load the compaction model."));
+    });
+    return () => { active = false; };
+  }, []);
+  const value = model ? `${model.provider}/${model.modelId}` : "inherit";
+  const options = models.some((option) => option.value === value) ? models : [...models, { value, label: value }];
+  return (
+    <div className="set-card" id="compaction-model" tabIndex={-1}>
+      <div className="row2">
+        <h4>{t("Compaction model")}</h4>
+        <MenuSelect
+          ariaLabel={t("Compaction model")}
+          value={value}
+          options={options}
+          disabled={model === undefined || saving}
+          onChange={(next) => {
+            const separator = next.indexOf("/");
+            const selection = separator < 0 ? null
+              : { provider: next.slice(0, separator), modelId: next.slice(separator + 1) };
+            setSaving(true);
+            setError("");
+            void saveCompactionModel(selection)
+              .then(({ model }) => setModel(model))
+              .catch(() => setError(t("Could not save the compaction model.")))
+              .finally(() => setSaving(false));
+          }}
+        />
+      </div>
+      {error && <p role="alert">{error}</p>}
+    </div>
+  );
+}
 
 function AutoTitleCard() {
   const [settings, setSettings] = useState<AutoTitleSettings>({ enabled: true, model: null });

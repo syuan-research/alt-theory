@@ -33,9 +33,12 @@ which shows the result and refreshes the project and conversation lists.
 Successful background imports highlight the new row once when the sidebar is
 open and its search is closed. The notification opens the conversation on
 demand. A failed import can reopen the checked selection with its options.
-The active model uses Pi's summary generator with recent discarded turns and up to
+The Settings > General compaction model is tried first, with the application
+default as the fallback. If neither can be resolved, the import notice links to
+the model setting and offers to return to the selected import.
+Pi's summary generator uses recent discarded turns and up to
 50 earlier user messages, preserving the first 10 and last 40 across longer
-histories. The active model's context window bounds the request. If the recent
+histories. The selected model's context window bounds each request. If the recent
 segment exceeds that budget, it prioritizes its newest turns and the
 completion notification reports the shortened input.
 

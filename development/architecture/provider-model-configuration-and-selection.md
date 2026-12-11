@@ -298,6 +298,13 @@ claim that the manifest is authoritative for future opens.
 
 ## 7. Runtime model fallback
 
+Settings > General offers a dedicated compaction model. With a dedicated
+model selected, both manual and automatic compaction try it first and let Pi
+fall back to the conversation's model when the request fails. The selection
+does not change the model used for subsequent conversation turns. The default
+setting uses Pi's normal compaction. Import summary generation uses the same
+dedicated selection with the application default as its final candidate.
+
 The one runtime fallback is the **subagent preset chain**: a child-session
 initial-spawn chain, resolved against the parent's live `ModelRuntime` and
 governed by the agent-team mechanism (`session-service.ts`

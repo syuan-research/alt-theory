@@ -92,8 +92,8 @@ type ImportJob = {
   form: ImportForm;
 } & (
   | { status: "running" }
-  | { status: "done"; sessionId: string; recentShortened?: boolean }
-  | { status: "failed"; error: string; needsCheck?: boolean }
+  | { status: "done"; sessionId: string; recentShortened?: boolean; summaryFallbackModel?: string }
+  | { status: "failed"; error: string; needsCheck?: boolean; needsModel?: boolean }
 );
 
 function ImportDetails({ items, compaction, fromCompaction, supplementSummary }: {
@@ -322,6 +322,15 @@ export function SessionImportDialog({
     removeJob(job.id);
   };
 
+  const openCompactionSettings = () => {
+    shell.openSettings("general");
+    requestAnimationFrame(() => {
+      const row = document.getElementById("compaction-model");
+      row?.scrollIntoView({ block: "center" });
+      row?.focus({ preventScroll: true });
+    });
+  };
+
   const importConversation = async () => {
     if (!selected || result?.status !== "ready") return;
     const form: ImportForm = {
@@ -362,15 +371,23 @@ export function SessionImportDialog({
       }
       await Promise.all([app.refreshSessions(), app.refreshWorkingFolders()]);
       if (form.supplementSummary) {
-        updateJob({ ...job, status: "done", sessionId: next.sessionId, recentShortened: generated?.recentShortened });
+        updateJob({
+          ...job, status: "done", sessionId: next.sessionId,
+          recentShortened: generated?.recentShortened, summaryFallbackModel: generated?.summaryFallbackModel,
+        });
         notifyBackground(t("Import completed"), title);
         return;
       }
       currentView.current.shell.openApp();
       currentView.current.main.openCatalogSession(next.sessionId);
     } catch (reason) {
-      const needsCheck = reason instanceof Error && "status" in reason && reason.status === 409;
-      updateJob({ ...job, status: "failed", error: reason instanceof Error ? reason.message : String(reason), needsCheck });
+      const needsModel = reason instanceof Error && "code" in reason && reason.code === "compaction_model_required";
+      const needsCheck = !needsModel && reason instanceof Error && "status" in reason && reason.status === 409;
+      updateJob({
+        ...job, status: "failed", needsCheck, needsModel,
+        error: needsModel ? t("Choose a compaction model or set a default model.")
+          : reason instanceof Error ? reason.message : String(reason),
+      });
       notifyBackground(t("Import failed"), title);
     }
   };
@@ -391,11 +408,19 @@ export function SessionImportDialog({
               {job.status === "done" && job.recentShortened && (
                 <div className="import-notice-detail">{t("The summary uses the newest material that fit the model context.")}</div>
               )}
+              {job.status === "done" && job.summaryFallbackModel && (
+                <div className="import-notice-detail">{t("Summary generated with the default model ({model}).", { model: job.summaryFallbackModel })}</div>
+              )}
             </div>
             {job.status === "done" ? (
               <button type="button" className="import-notice-action" onClick={() => openImported(job)}>{t("Open")}</button>
             ) : job.status === "failed" ? (
-              <button type="button" className="import-notice-action" onClick={() => returnToImport(job)}>{t("Return to import")}</button>
+              <div className="flex shrink-0 flex-wrap justify-end">
+                {job.needsModel && (
+                  <button type="button" className="import-notice-action" onClick={openCompactionSettings}>{t("Open Settings")}</button>
+                )}
+                <button type="button" className="import-notice-action" onClick={() => returnToImport(job)}>{t("Return to import")}</button>
+              </div>
             ) : null}
             {job.status !== "running" && (
               <button type="button" className="import-notice-dismiss" aria-label={t("Close notification")} onClick={() => removeJob(job.id)}>

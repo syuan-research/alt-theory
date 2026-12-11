@@ -946,6 +946,10 @@ async function fetchModelsFromEndpoint(
   );
 }
 
+export function getModelRuntimePaths(agentDir: string): { modelsPath: string; authPath: string } {
+  return { modelsPath: modelsJsonPath(agentDir), authPath: authJsonPath(agentDir) };
+}
+
 export function getRuntimeModelConfig(agentDir: string): RuntimeModelConfig {
   const models = readModelsFile(agentDir);
   if (sanitizeCustomProviderAuth(agentDir, models)) {
@@ -968,8 +972,7 @@ export function getRuntimeModelConfig(agentDir: string): RuntimeModelConfig {
   return {
     modelProvider: active.provider,
     modelId: active.model,
-    modelsPath: modelsJsonPath(agentDir),
-    authPath: authJsonPath(agentDir),
+    ...getModelRuntimePaths(agentDir),
     ...(SettingsManager.create(process.cwd(), agentDir).getDefaultThinkingLevel() !== undefined
       ? { thinkingLevel: SettingsManager.create(process.cwd(), agentDir).getDefaultThinkingLevel() }
       : {}),

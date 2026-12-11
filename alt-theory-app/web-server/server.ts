@@ -108,6 +108,7 @@ import {
   fetchProviderModels,
   fetchProviderModelsFromDraftResult,
   getRuntimeModelConfig,
+  getModelRuntimePaths,
   getVerifiedConfigStatus,
   thinkingLevelsForModel,
   listProviders,
@@ -141,6 +142,7 @@ import {
   folderPolicyFor,
   normalizeCommandAllowlist,
   normalizeModelChain,
+  readCompactionModel,
   PERMISSIONS,
   type Permission,
   writeAppSettings,
@@ -501,6 +503,19 @@ function assembleAltTheoryServer(
   });
   app.get("/api/settings/reviewer-recommendations", async (_req, res) => {
     res.json(await reviewerRecommendations(join(assetPaths.rootDir, "model-presets")));
+  });
+  app.get("/api/settings/compaction-model", (_req, res) => {
+    res.json({ model: readAppSettings(dataDir).compactionModel ?? null });
+  });
+  app.put("/api/settings/compaction-model", (req, res) => {
+    const raw = (req.body as { model?: unknown } | undefined)?.model;
+    const model = readCompactionModel(raw);
+    if (raw !== null && !model) {
+      res.status(400).json({ error: "Invalid compaction model" });
+      return;
+    }
+    writeAppSettings(dataDir, { ...readAppSettings(dataDir), compactionModel: model });
+    res.json({ model: model ?? null });
   });
   // Smart approval's reviewer (2026-09-26): null = auto.
   app.get("/api/settings/approval-reviewer", (_req, res) => {
@@ -1311,7 +1326,7 @@ function assembleAltTheoryServer(
         return;
       }
       if (body.generateSummary === true) {
-        const { importCompaction, generateImportSummary } = await import("./session-import-compaction.js");
+        const { importCompaction, generateImportSummary, NoCompactionModelError } = await import("./session-import-compaction.js");
         const source = selected[0]!;
         const preflight = adapter.preflight(source);
         if (preflight.sourceFingerprint !== compactionRevision) {
@@ -1324,18 +1339,24 @@ function assembleAltTheoryServer(
           return;
         }
         const config = resolveLocalRuntimeModelConfig();
+        const localPaths = getModelRuntimePaths(agentConfigDir());
         const controller = new AbortController();
         const abort = () => controller.abort();
         res.once("close", abort);
         try {
           const generated = await generateImportSummary(compaction, {
+            compactionModel: readAppSettings(dataDir).compactionModel,
             modelProvider: config.modelProvider ?? modelProvider,
             modelId: config.modelId ?? modelId,
-            modelsPath: config.modelsPath ?? modelsPath ?? undefined,
-            authPath: config.authPath ?? options.authPath,
+            modelsPath: config.modelsPath ?? modelsPath ?? localPaths.modelsPath,
+            authPath: config.authPath ?? options.authPath ?? localPaths.authPath,
+            runtimeApiKeyProvider: modelProvider,
             runtimeApiKey: options.runtimeApiKey ?? process.env.ALT_THEORY_MODEL_API_KEY,
-          }, AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)]));
+          }, controller.signal);
           res.json({ harness, results: [{ sourceId: source.sourceId, status: "ready", sessionId: null, ...generated }] });
+        } catch (error) {
+          if (!(error instanceof NoCompactionModelError)) throw error;
+          res.status(409).json({ code: "compaction_model_required", error: error.message });
         } finally {
           res.off("close", abort);
         }

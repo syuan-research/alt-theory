@@ -38,6 +38,7 @@ export interface ImportResult {
   compaction?: { hasSourceSummary: boolean; canGenerate: boolean; revision: string };
   generatedSummary?: string;
   recentShortened?: boolean;
+  summaryFallbackModel?: string;
 }
 
 /**
@@ -122,9 +123,12 @@ export async function submitSessionImport(args: {
   const body = (await response.json().catch(() => ({}))) as {
     results?: ImportResult[];
     error?: string;
+    code?: string;
   };
   if (!response.ok) {
-    throw Object.assign(new Error(body.error || `Import failed (${response.status})`), { status: response.status });
+    throw Object.assign(new Error(body.error || `Import failed (${response.status})`), {
+      status: response.status, code: body.code,
+    });
   }
   const result = body.results?.[0];
   if (!result) throw new Error("Import returned no result");
