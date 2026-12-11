@@ -117,9 +117,11 @@ agents mistake them for in-progress work.
 ### Current branch status
 
 - `main` — active product line.
+- `archive/external-agent-projects` — merged in `bf6696f` and archived on `origin`.
+- `archive/antigravity-import` — merged in `9ff369b` and archived on `origin`.
 - `archive/local-agent-interface` — merged in `45b640b` and archived on `origin`.
-- `kb-libraries-and-skill` — merged into main for Owner testing on Windows
-  (2026-11-08): `at-kb.md` knowledge bases and the bundled `at-knowledge-base` skill.
+- `archive/kb-libraries-and-skill` — merged into main for Owner testing on Windows
+  (2026-11-08): `at-kb.md` knowledge bases and the bundled `at-knowledge-base` skill; archived on `origin`.
 - `archive/wp-session-view` — merged into main (Pi 1.5.2; the session view
   `frontend/src/lib/sessionView.ts` as the one cut of the transcript for every
   reader: Markdown download, check_agent, history tools, smart approval's
@@ -127,8 +129,12 @@ agents mistake them for in-progress work.
   user-named access; Copy reference; compaction pointer; `/advisor` related
   conversations; the reviewer reads relayed tasks as the user's intent;
   owner 2026-11-15); archived after the reviewed merge.
-- `work/artifact-preview` — active isolated image/HTML preview work; not merged
-  or approved for a release. Rebase onto main before Owner trial bundles.
+- `archive/artifact-preview` — merged into main and archived on `origin`.
+- `archive/open-files-tab` — merged into main and archived on `origin`.
+- `archive/perf-ui-repaint` — changes landed on main and archived on `origin`.
+- `archive/pane-width-constraints` — changes landed on main and archived on `origin`.
+- `archive/slash-command-substring-match` — merged into main and archived on `origin`.
+- `archive/docs-v1.4-english-update` — merged into main and archived on `origin`.
 - `archive/wp-right-pane-sort` — merged into main (Changes, Files and
   Related get sort/filter cards: Changes by folder / recently changed /
   agent / name with an agent filter and writer tags, refreshed on family
