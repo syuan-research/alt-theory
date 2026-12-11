@@ -48,6 +48,7 @@ export const IMPORTABLE_HARNESSES = [
   "opencode",
   "grok-build",
   "claude-code",
+  "antigravity",
 ] as const;
 
 export type ImportableHarness = (typeof IMPORTABLE_HARNESSES)[number];

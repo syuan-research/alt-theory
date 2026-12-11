@@ -54,6 +54,10 @@ import {
   preflightClaudeCodeSession,
 } from "./claude-code-session-import.js";
 import {
+  discoverAntigravitySessions,
+  preflightAntigravitySession,
+} from "./antigravity-session-import.js";
+import {
   IMPORT_HARNESSES,
   ImportRefusalError,
   isImportHarness,
@@ -161,6 +165,7 @@ export type ImportDiscoveryArgs = {
   codexSessionsDir?: string;
   grokSessionsDir?: string;
   claudeCodeProjectsDir?: string;
+  antigravityDataDirs?: string[];
 };
 
 /**
@@ -339,12 +344,19 @@ const claudeCodeImportAdapter = externalImportAdapter("claude-code", {
   preflight: preflightClaudeCodeSession,
 });
 
+const antigravityImportAdapter = externalImportAdapter("antigravity", {
+  label: "Antigravity",
+  discover: async (args) => discoverAntigravitySessions(args.antigravityDataDirs),
+  preflight: preflightAntigravitySession,
+});
+
 const importAdapters: Record<ImportHarness, ImportAdapter> = {
   pi: piImportAdapter,
   codex: codexImportAdapter,
   opencode: openCodeImportAdapter,
   "grok-build": grokImportAdapter,
   "claude-code": claudeCodeImportAdapter,
+  antigravity: antigravityImportAdapter,
 };
 
 export function getImportAdapter(harness: ImportHarness): ImportAdapter {

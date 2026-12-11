@@ -36,6 +36,7 @@ mapping. The external harness readers are:
 - `codex-session-import.ts`
 - `grok-session-import.ts`
 - `claude-code-session-import.ts`
+- `antigravity-session-import.ts`
 
 Adding a harness means one adapter module plus one table row (and the
 `IMPORT_HARNESSES` tuple entry and i18n labels); a backend test asserts the
@@ -253,11 +254,29 @@ semantics refuse.
 Subagent JSONL is copied into indexed source context, participates in repeat
 detection, and is not replayed as an independent main conversation.
 
+### Antigravity
+
+Discovery scans the Antigravity App, CLI, and ACP data directories under
+`~/.gemini` for saved local conversations. `ANTIGRAVITY_DATA_DIR` overrides the
+search with a specific Antigravity data directory. The summary cache helps with
+names, project folders, and visibility. Each conversation ID is listed once,
+with its SQLite database taking precedence over an older transcript.
+
+Preflight reads the current SQLite steps in index order, including committed
+changes in the write-ahead log. It recovers user and assistant text, thinking,
+supported inline images, and tool results linked to their calls. Earlier
+`.pb` conversations use the accompanying Antigravity transcript when present.
+Preflight identifies that source to the user because the log can truncate
+messages and tool output. Native checkpoints, separately stored subagent
+conversations, and unsupported content are outside the active context.
+Registration saves the read source steps or transcript under
+`records/source-context/` and uses the shared Pi registration flow.
+
 ## Current product surface
 
 The shared React dialog lists harnesses served by
-`GET /api/session-import/harnesses` (Pi, OpenCode, Codex, Grok Build, and
-Claude Code) and requires dry preflight for every harness, Pi included.
+`GET /api/session-import/harnesses` (Pi, OpenCode, Codex, Grok Build,
+Claude Code, and Antigravity) and requires dry preflight for every harness, Pi included.
 The dialog matches unordered words across source title, opening preview,
 folder, and source ID, keeps recent activity first within each folder group,
 folds technical details, and opens the resulting normal catalog session.

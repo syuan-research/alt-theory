@@ -5,7 +5,7 @@ outward when you leave.
 
 ## Importing
 
-Sources: Claude Code, Codex, OpenCode, Grok Build (and Pi-format sessions
+Sources: Claude Code, Codex, OpenCode, Grok Build, Antigravity (and Pi-format sessions
 come in directly, see
 [Cross-Harness Work](../advanced/cross-harness-work.md)). The import entry
 lives where conversation creation lives.

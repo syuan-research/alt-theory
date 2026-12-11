@@ -31,6 +31,8 @@ function harnessLabel(harness: string): string {
       return t("Grok Build");
     case "claude-code":
       return t("Claude Code");
+    case "antigravity":
+      return t("Antigravity");
     default:
       return harness;
   }
@@ -52,6 +54,8 @@ const importDetailMessages: Array<[string | RegExp, string]> = [
   ["The exact Grok tool_result image schema", "Some images from tool results appear as placeholders."],
   ["Compacted tool output uses", "Tool output cleared in the original conversation appears as a placeholder."],
   ["Provider-side backend tool calls", "Some tool activity is shown without its original results."],
+  ["Antigravity imports the recoverable conversation.", "Antigravity imports the recoverable messages and tool activity. Native checkpoints and unsupported content stay in the source records."],
+  ["This older Antigravity conversation", "The older Antigravity transcript may contain truncated text or tool output."],
   [/^\d+ Codex turn\(s\) were removed/, "Turns undone in the original conversation are saved separately."],
 ];
 
