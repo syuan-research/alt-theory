@@ -1,3 +1,9 @@
+**v2.2.0 Beta · 2026-12**
+- [Imports] Added Antigravity (including native compaction checkpoints) and MiniMax Code conversation import, retained history with optional summary restore, and background summary imports
+- [Coordination] Added a local external-agent interface with named project binding, refined subagent/peer wake-up batching and failure notices, and made long-running tools cancellable
+- [Files] Delimited data files (CSV/TSV) open in a rendered table view, Changes opens renderable files rendered-first, and right-pane Back returns to where a file was opened from
+- [Models] Added a dedicated compaction model setting and streamlined OAuth sign-in; reorganized user documentation and the bundled Help skill
+
 **v2.1.0 Beta · 2026-12**
 - [Conversation] Bookmarks and text annotations support multi-select tags and an Important flag; filter, group, or drag a tag group into the composer, and browse all bookmarks even with no conversation open
 - [Smoothness] Reworked UI state management and session catalog caching cut cached startup with ~500 conversations from roughly 5 seconds to 1.5–2 seconds and reduced lag when typing or running parallel subagents

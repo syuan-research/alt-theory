@@ -57,7 +57,7 @@ A selected knowledge base can preserve the scope, provenance, and internal tradi
 | `imported-session-context` | An imported conversation needs contextual recovery | Automatic |
 | `alt-theory-help` | Setup or product use needs assistance | In an ordinary conversation |
 
-Explicit Skill invocation is available through commands and the switchable [Steer card](docs/en/system-guide/steer-bar.md) above the composer.
+Explicit Skill invocation is available through commands and the switchable [Steer card](docs/en/features/skills-and-domain-knowledge.md) above the composer.
 
 ## Get Alt Theory
 
@@ -87,7 +87,7 @@ No agent-tool experience is required. If you mainly want discussion and document
 
 For research that needs live sources, files, analysis, or document production, the same conversation can act directly: Alt can run exploratory R or Python analysis, work with literature and documents, and produce tables, slides, or collaborator materials before returning to interpretation. The permission next to the message box — Read-only, Ask for approval, Smart approval, or Full access — sets how much it may do without asking you.
 
-Professional agent users can bring an existing workspace and continue conversations imported from Codex, Claude Code, Grok Build, Pi Coding Agent, and OpenCode. See [Imports and cross-harness continuity](docs/en/system-guide/imports-and-continuity.md).
+Professional agent users can bring an existing workspace and continue conversations imported from Codex, Claude Code, Grok Build, Pi Coding Agent, and OpenCode. See [Imports and cross-harness continuity](docs/en/features/import.md).
 
 ## Other features and capabilities
 
@@ -104,7 +104,7 @@ For models that tend to stop or wait passively, Alt Theory's behavior keeps them
 
 ![Import and continue an existing agent conversation](docs/assets/readme/alt-theory-import.png)
 
-See [Known limitations](docs/en/help/compatibility-formats-limitations.md) for current format and integration boundaries.
+See [Known limitations](docs/en/references/troubleshooting.md) for current format and integration boundaries.
 
 ## Download and launch
 
@@ -139,9 +139,9 @@ Alt Theory opens directly into a conversation. Before the first conversation can
 
 Alt Theory supplies the workspace, behavior, and tools; the model comes from the provider you configure. The software is free, while model use is billed under that provider's terms.
 
-- [Install and first launch](docs/en/start-here/install-and-launch.md)
-- [Models, providers, and access](docs/en/system-guide/models-providers-access.md)
-- [Start your first conversation](docs/en/start-here/first-conversation.md)
+- [Install and first launch](docs/en/README.md)
+- [Models, providers, and access](docs/en/references/models-and-providers.md)
+- [Start your first conversation](docs/en/features/conversations.md)
 
 ## Local data, permissions, and updates
 
@@ -151,17 +151,17 @@ File and command actions remain visible and use approval boundaries. Start with 
 
 To update the folder app: close Alt Theory, extract the new release into a new folder, and run the new `AltTheory.exe`. If extraction fails, extract into a folder with a shorter path (Windows enforces a maximum path length). Replacing the app folder does not delete the separate conversation/configuration data directory.
 
-- [Working folders, files, and paths](docs/en/system-guide/working-folders-files-paths.md)
-- [Permissions and agent activity](docs/en/system-guide/permissions-approvals-agent-activity.md)
-- [Compatibility and updates](docs/en/advanced/compatibility-updates-debugging.md)
+- [Working folders, files, and paths](docs/en/features/projects-folders-and-files.md)
+- [Permissions and agent activity](docs/en/features/permissions-and-safety.md)
+- [Compatibility and updates](docs/en/references/troubleshooting.md)
 
 ## Help and troubleshooting
 
 Use **alt-theory-help** in an ordinary conversation for provider, key, model, and missing-tool setup. Help → Ask Alt opens a new-conversation draft with the skill prefilled; add your question and send it. The skill answers from current documentation. The same Help menu also opens the non-conversational Help center.
 
-- [Common questions](docs/en/help/common-questions.md)
-- [Provider and model troubleshooting](docs/en/system-guide/models-providers-access.md)
-- [Imports and cross-harness continuity](docs/en/system-guide/imports-and-continuity.md)
+- [Common questions](docs/en/references/troubleshooting.md)
+- [Provider and model troubleshooting](docs/en/references/models-and-providers.md)
+- [Imports and cross-harness continuity](docs/en/features/import.md)
 - [Full English documentation](docs/en/README.md)
 - [简体中文文档](docs/zh-Hans/README.md)
 

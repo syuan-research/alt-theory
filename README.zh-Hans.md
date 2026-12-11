@@ -57,7 +57,7 @@ Knowledge base（知识库）可以保留一个领域的范围、provenance（�
 | `imported-session-context` | 导入的对话需要恢复上下文 | 自动 |
 | `alt-theory-help` | 设置或产品使用需要帮助 | 在普通对话中调用 |
 
-当前可以通过 commands（命令）或输入区上方可切换的 [Steer card](docs/en/system-guide/steer-bar.md) 明确调用 Skill（技能）。
+当前可以通过 commands（命令）或输入区上方可切换的 [Steer card](docs/zh-Hans/features/skills-and-domain-knowledge.md) 明确调用 Skill（技能）。
 
 ## 探索不止一条路线
 
@@ -83,7 +83,7 @@ Alt Theory 首先面向社会科学领域的学生与研究者：从正在形成
 
 当研究需要实时来源、文件、分析或文档制作时，同一个对话可以直接动手：Alt 可以进行探索性的 R 或 Python 分析，处理文献和文档，制作表格、幻灯片或协作材料，然后回到解释与判断。输入框旁的权限——只读、用户批准、智能审批或完全访问——决定它能自行做多少。
 
-熟悉 Agent 的用户可以带入既有 workspace（工作区），并继续从 Codex、Claude Code、Grok Build、Pi Coding Agent 与 OpenCode 导入的对话。参见 [Imports and cross-harness continuity（导入与跨工具连续性）](docs/en/system-guide/imports-and-continuity.md)。
+熟悉 Agent 的用户可以带入既有 workspace（工作区），并继续从 Codex、Claude Code、Grok Build、Pi Coding Agent 与 OpenCode 导入的对话。参见 [Imports and cross-harness continuity（导入与跨工具连续性）](docs/zh-Hans/features/import.md)。
 
 ## 其他功能
 
@@ -126,8 +126,8 @@ Beta（测试版）尚未进行 code signing（代码签名）。Windows SmartSc
 
 Alt Theory 会直接进入对话。在第一次运行对话前，请在 **Settings → Models（设置 → 模型）**中配置至少一个 Model（模型）：使用 API key（API 密钥）或受支持的 subscription sign-in（订阅登录）。Alt Theory 提供 workspace（工作区）、行为和工具；Model 由你配置的 Provider 提供。软件免费，模型使用费按 Provider 条款结算。
 
-- [Install and first launch（安装与首次启动）](docs/en/start-here/install-and-launch.md)
-- [Models, providers, and access（模型、提供商与访问）](docs/en/system-guide/models-providers-access.md)
+- [Install and first launch（安装与首次启动）](docs/zh-Hans/README.md)
+- [Models, providers, and access（模型、提供商与访问）](docs/zh-Hans/references/models-and-providers.md)
 - [简体中文完整文档](docs/zh-Hans/README.md)
 
 ## 本地数据、权限与更新
@@ -140,8 +140,8 @@ Alt Theory 会直接进入对话。在第一次运行对话前，请在 **Settin
 
 在普通对话中调用 **alt-theory-help** Skill，可依据当前文档排查 Provider、API key、Model 与缺失工具。Help → 询问 Alt 打开预填帮助 Skill 的普通新对话草稿，补充问题后发送。相同的 Help 菜单也能打开不创建对话的 Help center。
 
-- [Common questions（常见问题）](docs/en/help/common-questions.md)
-- [Imports and cross-harness continuity（导入与跨工具连续性）](docs/en/system-guide/imports-and-continuity.md)
+- [Common questions（常见问题）](docs/zh-Hans/references/troubleshooting.md)
+- [Imports and cross-harness continuity（导入与跨工具连续性）](docs/zh-Hans/features/import.md)
 - [完整 English 文档](docs/en/README.md)
 - [简体中文文档](docs/zh-Hans/README.md)
 

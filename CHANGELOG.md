@@ -5,6 +5,52 @@
 
 ---
 
+## v2.2.0 — 2026-12-12
+
+This update adds Antigravity and MiniMax Code conversation import, a local host interface for external agents, and reorganized user documentation, alongside improvements to multi-agent coordination, file reading, OAuth sign-in, update prompts, knowledge bases, and UI responsiveness.
+
+### Imports
+
+- Added local conversation import for Antigravity (including native compaction checkpoints) and MiniMax Code.
+- Imports can now retain earlier history and optionally restore or generate compaction summaries; summary-generating imports run in the background.
+
+### Coordination
+
+- Refined how subagent and cross-conversation messages wake and batch so agents interrupt each other less often, and added automatic failure notices when a messaged peer fails.
+- Fixed direct chats, queue jumps, or retries in a subagent window triggering unwanted lead turns, fixed missing status feedback for Stop and Jump the queue, and made long-running tools such as document conversion cancellable.
+- Added a local external-agent interface with named project binding and background session visibility so other local tools can run conversations through Alt Theory.
+
+### Files
+
+- Delimited data files (CSV, TSV) now open in a rendered table view (including extra columns appearing in later rows, with word wrap off by default in source view and toggleable); opening a renderable file from Changes also starts in Rendered view.
+- Fixed simultaneous center/right-pane editing overwriting saved changes, switching tabs missing external edits, saving non-UTF-8 files corrupting original text, draft saves hitting a lower size cap, and same-stem Word/PDF extractions overwriting each other.
+
+### Models
+
+- Added a dedicated compaction model setting (with fallback order) for conversation compaction and import summaries.
+- Streamlined OAuth sign-in, and updated Test connection to report accurately what was verified.
+
+### Interface
+
+- Improved right-pane navigation: Back from an open file returns to where it was opened from, and Open files adds a list view for reading long filenames.
+- The Versions window now clearly distinguishes "Updated to" from "New version available" and prompts automatically when a newer release is found.
+
+### Domain knowledge
+
+- Fixed switching knowledge bases continuing to use the previous knowledge-base instructions.
+- Knowledge-base folders in Settings can now be retargeted in place, with missing folders marked; fixed false positives in knowledge-base index checks.
+
+### Smoothness
+
+- Made dragging the left and right sidebar dividers more responsive and reduced layout reflow overhead for long conversations, long Markdown documents, and large plain-text files.
+- Hidden file tabs no longer re-read full files on every background run completion, and in-pane Find is no longer disrupted by streaming updates in another pane.
+
+### Other new and fixed
+
+- Reorganized and updated the English and Simplified Chinese user documentation (Features and References) and the bundled Help skill, removing outdated legacy pages.
+- Removed roughly 3,000 lines of redundant and retired code.
+- Fixed turn resumption reliability, imported sessions dropping default Smart Approval, re-imports opening trashed copies, model fetches writing into a switched provider, file-tree search losing prior folder expansion, and image-only PPTX or empty XLSX files reporting extracted text; update check failures now explain what went wrong and link to the releases page.
+
 ## v2.1.1 — 2026-12-05
 
 This patch adds desktop hardware acceleration and fixes sidebar issues. See the [v2.1.0 Beta changelog](https://github.com/syuan-research/alt-theory/blob/v2.1.0/CHANGELOG.md#v210--2026-12-04) from the same day for the main updates.

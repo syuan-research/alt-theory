@@ -12,7 +12,7 @@ The entry point is "Import conversations…" in the left rail; the new-conversat
 
 1. Pick the source tool in the import window and find the conversation. Search by title, the first few turns, folder, or ID.
 2. Before importing, the app checks the source conversation end to end. Content that cannot be converted reliably is refused with the reasons; a broken version is never imported.
-3. After the check passes, the conversation becomes an ordinary Alt Theory conversation.
+3. After the check passes, the conversation becomes an ordinary Alt Theory conversation. When the source includes earlier history or compaction checkpoints, you can restore or generate a compaction summary; summary-generating imports run in the background and reveal the finished conversation in the list when ready.
 
 Importing only reads the source records; it never modifies them.
 

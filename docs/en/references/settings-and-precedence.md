@@ -32,6 +32,7 @@ App settings live in `<data dir>/app-settings.json`, standard JSON. Changes in t
 | `commandAllowlist` | Command prefixes that run without approval under Ask and smart approval (string array). Accepts a full command, `prefix …`, or `prefix*`. Protected high-risk actions stay restricted | none | Settings → General → Commands that run without asking |
 | `approvalReviewer` | Smart approval's reviewer: `{"model": "<provider>/<model>", "fallbackModels": [...]}` | auto (the conversation's model at low thinking) | Settings → General → Smart approval model |
 | `autoTitle` | Auto-naming: `{"enabled": true, "model": {"provider": ..., "modelId": ..., "thinkingLevel": ...} or null, "fallbackModels": [...]}` | enabled, using the conversation's own model | Settings → General → Auto-name conversations |
+| `compactionModel` | Dedicated model for context compaction and import summaries: `{"provider": ..., "modelId": ...}` | auto (uses the conversation's own model) | Settings → General → Compaction model |
 | `runtimeMode` | `alt-theory` or `native-pi`. The latter skips app context, Soul, roles, and knowledge-base descriptions; safety permissions still apply | `alt-theory` | Settings → General → Agent behavior |
 | `nativePiScanAltSkills` | Under `native-pi`, also discover Alt Theory's bundled skills | off | Settings → General → Native Pi: scan Alt Theory skills |
 | `modelHooks` | Per-model behavioral reminders (GPT-5/6, DeepSeek V4 Flash, MiniMax 3.1 Flash) | on | none; file-only |

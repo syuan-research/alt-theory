@@ -32,6 +32,7 @@ description: app-settings.json 中各项设置的作用、默认值与界面入�
 | `commandAllowlist` | 在「询问」和「智能审批」模式下无需审批即可直接运行的命令前缀（字符串数组）。可填写完整命令、`前缀 …` 或 `前缀*`。受保护的高危动作依然会受到限制 | 无 | 设置 → 通用 → 无需批准即可运行的命令 |
 | `approvalReviewer` | 智能审批所使用的评估模型：`{"model": "<服务商>/<模型>", "fallbackModels": [...]}` | 自动（使用当前对话的模型，并设为低思考强度） | 设置 → 通用 → 智能审批模型 |
 | `autoTitle` | 自动命名配置：`{"enabled": true, "model": {"provider": ..., "modelId": ..., "thinkingLevel": ...} 或 null, "fallbackModels": [...]}` | 开启，使用当前对话自身的模型 | 设置 → 通用 → 自动命名对话 |
+| `compactionModel` | 上下文压缩与导入摘要专用模型：`{"provider": ..., "modelId": ...}` | 自动（沿用当前对话自身的模型） | 设置 → 通用 → 压缩模型 |
 | `runtimeMode` | 运行模式，可选 `alt-theory` 或 `native-pi`。后者不会加载 Alt Theory 的应用上下文、Soul、角色与知识库说明，但安全权限控制照常生效 | `alt-theory` | 设置 → 通用 → 智能体行为 |
 | `nativePiScanAltSkills` | 在 `native-pi` 模式下，是否同时扫描并发现 Alt Theory 内置的技能 | 不扫描 | 设置 → 通用 → Native Pi：扫描 Alt Theory 内置技能 |
 | `modelHooks` | 针对特定模型（GPT-5/6、DeepSeek V4 Flash、MiniMax 3.1 Flash）的系统行为提醒 | 开启 | 无，只能手动修改文件 |
