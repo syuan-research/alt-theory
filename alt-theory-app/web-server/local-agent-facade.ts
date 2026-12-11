@@ -160,6 +160,7 @@ export function createLocalAgentFacade(args: {
       sessions.attach(sessionId, listener),
     setModel: sessions.setSessionModel.bind(sessions),
     setDomain: sessions.setKbDomain.bind(sessions),
+    setWorkspace: sessions.setSessionWorkspace.bind(sessions),
     setAssets: sessions.switchAssetSelectors.bind(sessions),
     setListVisibility(sessionId: string, listVisibility: "visible" | "background") {
       const snapshot = sessions.setSessionListed(sessionId, listVisibility === "visible");

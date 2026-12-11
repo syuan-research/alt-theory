@@ -24,7 +24,7 @@ Paths below are relative to `/api/external/v1`.
 
 | Operation | Method and path | Request or result |
 |---|---|---|
-| Discover options | `GET /describe` | Defaults, models and thinking levels, permissions, projects, roles, knowledge bases, Souls, instructions, and Skills. `workspaceDir` adds project Skill candidates. The open conversation reports its loaded Skills. |
+| Discover options | `GET /describe` | Defaults, models and thinking levels, permissions, projects, roles, knowledge bases, Souls, instructions, and Skills. Projects include their ID, name, main folder and secondary folders. Pass `projectId` or `workspaceDir` for workspace Skill candidates. The open conversation reports its loaded Skills. |
 | Find conversations | `GET /sessions` | Returns `sessions`, excluding Trash. Filter by `client`, `externalRef`, or `listVisibility`. `limit` accepts 1–200. |
 | Create | `POST /sessions` | Send `settings` and optionally `externalOrigin`. Save the returned `sessionId`. |
 | Reopen and read | `GET /sessions/:sessionId` | Returns `snapshot`, loaded `skills`, latest `run`, `pending` requests, a `transcript` window, and the `live` buffer. |
@@ -38,7 +38,7 @@ Paths below are relative to `/api/external/v1`.
 | Stop | `POST /sessions/:sessionId/interrupt` | Include the displayed `runId` to target that run. |
 
 For a new conversation, `settings` accepts desktop draft fields including
-`workspacePrimaryDir`, `modelOverride` (provider, modelId, and optional
+`projectId` for a named project or `workspacePrimaryDir` for a custom directory, plus `modelOverride` (provider, modelId, and optional
 thinkingLevel), `mode`, `smartApproval`, `fullAccess`, `rolePresetSlug`,
 `kbDomain`, `soulSlug`, and `customInstructionRef`. Use `externalOrigin.client`
 to identify the application and `externalOrigin.externalRef` for its own
@@ -57,6 +57,7 @@ fields to its `config` route.
 | `permission` | `permission`: `read-only`, `ask`, `smart`, `strict`, or `full` |
 | `knowledge` | `kbDomain` |
 | `assets` | `rolePresetSlug`, `soulSlug`, or `customInstructionRef` |
+| `workspace` | `projectId` or `workspacePrimaryDir`. Uses the desktop workspace move and recalculates working-folder permissions. |
 | `visibility` | `listVisibility`: `visible` or `background` changes where the conversation appears in the desktop list |
 
 Read the applied and pending settings from the snapshot. Changes that require a

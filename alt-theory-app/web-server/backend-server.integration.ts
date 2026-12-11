@@ -2435,7 +2435,13 @@ test("a local Agent client starts, approves, and reopens the same Alt Theory con
   const dataDir = join(root, "data");
   const agentDir = join(root, "agent");
   const project = join(root, "project");
+  const secondary = join(root, "secondary");
   mkdirSync(project);
+  mkdirSync(secondary);
+  writeAppSettings(dataDir, {
+    ...readAppSettings(dataDir),
+    workingFolders: { global: [], projects: [{ id: "research", name: "Research notes", primaryDir: project, secondaryDirs: [secondary] }] },
+  });
 
   const provider = createServer(async (req, res) => {
     let body = "";
@@ -2527,9 +2533,15 @@ test("a local Agent client starts, approves, and reopens the same Alt Theory con
     assert.ok(description.models.some(({ id }: { id: string }) => id === "fixture-model"));
     assert.ok(description.models.some(({ id }: { id: string }) => id === "env-fixture-model"));
 
+    assert.deepEqual(description.projects, [{
+      id: "research", projectId: "research", name: "Research notes", primaryDir: project, secondaryDirs: [secondary],
+    }]);
+    assert.equal((await request("/describe?projectId=research")).status, 200);
+    assert.equal((await request("/sessions", { settings: { projectId: "missing" } })).status, 404);
+    assert.equal((await request("/sessions", { settings: { projectId: "research", workspacePrimaryDir: project } })).status, 400);
     const externalOrigin = { client: "tracecraft-sidebar", externalRef: "quotation:example", listVisibility: "background" };
     const creation = await request("/sessions", {
-      settings: { mode: "read-only", smartApproval: false, fullAccess: false, workspacePrimaryDir: project },
+      settings: { mode: "read-only", smartApproval: false, fullAccess: false, projectId: "research" },
       externalOrigin,
     });
     assert.equal(creation.status, 201, await creation.clone().text());
@@ -2541,7 +2553,17 @@ test("a local Agent client starts, approves, and reopens the same Alt Theory con
       soulSlug: null,
     }, "PATCH");
     assert.equal(configured.status, 200, await configured.clone().text());
-    assert.deepEqual((await configured.json()).snapshot.externalOrigin, externalOrigin);
+    const configuredSnapshot = (await configured.json()).snapshot;
+    assert.deepEqual(configuredSnapshot.externalOrigin, externalOrigin);
+    assert.equal(configuredSnapshot.workspacePrimaryDir, project);
+    const independent = await request("/sessions", {});
+    assert.equal(independent.status, 201);
+    const independentId = (await independent.json()).sessionId;
+    const bound = await request("/sessions/" + independentId + "/config", {
+      kind: "workspace", projectId: "research",
+    }, "PATCH");
+    assert.equal(bound.status, 200, await bound.clone().text());
+    assert.equal((await bound.json()).snapshot.workspacePrimaryDir, project);
     const stream = await fetch(api + sessionPath + "/events", {
       headers,
       signal: AbortSignal.any([eventsAbort.signal, AbortSignal.timeout(12_000)]),

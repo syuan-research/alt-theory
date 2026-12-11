@@ -122,6 +122,7 @@ export function externalAgentRoutes(args: {
   facade: LocalAgentFacade;
   instance: ReturnType<typeof ownLocalAgentInstance>;
   describe: (workspaceDir?: string) => unknown;
+  projectDirectory: (projectId: string) => string;
   listSessions: (req: Request) => SessionSummary[];
   dataDir: string;
   upload: RequestHandler;
@@ -159,8 +160,17 @@ export function externalAgentRoutes(args: {
     await handler(id, req, res);
   });
 
+  function projectDirectory(value: Record<string, unknown>) {
+    const projectId = optionalText(value.projectId, "projectId");
+    if (projectId === undefined) return undefined;
+    if (value.workspacePrimaryDir !== undefined || value.workspaceDir !== undefined) {
+      invalid("Choose a projectId or a custom directory.");
+    }
+    return args.projectDirectory(projectId);
+  }
+
   routes.get("/describe", raw((req, res) =>
-    res.json(args.describe(optionalText(req.query.workspaceDir, "workspaceDir")))));
+    res.json(args.describe(projectDirectory(req.query) ?? optionalText(req.query.workspaceDir, "workspaceDir")))));
   routes.get("/sessions", raw((req, res) => {
     const client = optionalText(req.query.client, "client");
     const externalRef = optionalText(req.query.externalRef, "externalRef");
@@ -189,7 +199,12 @@ export function externalAgentRoutes(args: {
   routes.post("/sessions", raw(async (req, res) => {
     const body = object(req.body);
     const externalOrigin = origin(body.externalOrigin);
-    const snapshot = await facade.createSession(draft(body.settings), externalOrigin);
+    const settings = body.settings === undefined ? {} : object(body.settings);
+    const projectDir = projectDirectory(settings);
+    const snapshot = await facade.createSession({
+      ...draft(settings),
+      ...(projectDir === undefined ? {} : { workspacePrimaryDir: projectDir }),
+    }, externalOrigin);
     res.status(201).json({ sessionId: snapshot.sessionId, externalOrigin, ...facade.current(snapshot.sessionId) });
   }));
   routes.get("/sessions/:sessionId", session((id, _req, res) => res.json(facade.read(id))));
@@ -237,6 +252,11 @@ export function externalAgentRoutes(args: {
       case "assets":
         await facade.setAssets(id, selectors(body));
         break;
+      case "workspace": {
+        const primaryDir = projectDirectory(body) ?? nullableText(body.workspacePrimaryDir, "workspacePrimaryDir");
+        await facade.setWorkspace(id, primaryDir);
+        break;
+      }
       case "visibility": {
         const value = body.listVisibility;
         if (value !== "visible" && value !== "background") invalid("Invalid list visibility.");

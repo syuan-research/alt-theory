@@ -155,7 +155,7 @@ import { discoverSkillResources } from "./resource-discovery.js";
 import { stageAttachment } from "./attachment-staging.js";
 import { externalAgentRoutes } from "./external-agent-routes.js";
 import { ownLocalAgentInstance, type LocalAgentMode } from "./instance-discovery.js";
-import { createLocalAgentFacade } from "./local-agent-facade.js";
+import { AgentRequestError, createLocalAgentFacade } from "./local-agent-facade.js";
 import { patchMarks, readMarks, writeMarks, readBookmarks, writeBookmark, readSessionAnnotations } from "./session-marks.js";
 import { latestMessage, markedItems } from "./history-tools.js";
 import { reviewerRecommendations } from "./reviewer-recommendations.js";
@@ -2287,6 +2287,11 @@ function assembleAltTheoryServer(
             runStatus: activity.get(session.sessionId) ?? "idle",
           }));
       },
+      projectDirectory(projectId) {
+        const project = readAppSettings(dataDir).workingFolders?.projects.find((entry) => entry.id === projectId);
+        if (!project) throw new AgentRequestError(404, "PROJECT_NOT_FOUND", "Alt Theory project not found.");
+        return project.primaryDir;
+      },
       describe(workspaceDir) {
         const settings = readAppSettings(dataDir);
         const runtime = resolveLocalRuntimeModelConfig();
@@ -2319,7 +2324,9 @@ function assembleAltTheoryServer(
             model: provider && model ? { provider, modelId: model } : null,
             thinking,
           },
-          projects: settings.workingFolders?.projects ?? [],
+          projects: (settings.workingFolders?.projects ?? []).map((project) => ({
+            ...project, projectId: project.id, name: project.name ?? basename(project.primaryDir),
+          })),
           roles: listRolePresets(rolePresetsDir),
           kbDomains: discoverDomains(),
           souls: listSouls(soulDir, legacySoulPath),
@@ -2333,6 +2340,7 @@ function assembleAltTheoryServer(
             replay: "snapshot+cursor",
             approvalsAreLiveOnly: true,
             hasNativeSessionIds: true,
+            namedProjects: true,
           },
         };
       },
