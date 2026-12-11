@@ -74,7 +74,7 @@ export function importCompaction(piSessionJsonl: string) {
         summary: summary.trim(),
         firstKeptEntryId: details?.sourceTailEmpty ? latest.id : latest.firstKeptEntryId,
         details: {
-          ...latest.details,
+          ...(latest.details && typeof latest.details === "object" ? latest.details : {}),
           sourceSummaryUnavailable: false,
           markerText: "A replacement summary was added to continue this conversation.",
         },
