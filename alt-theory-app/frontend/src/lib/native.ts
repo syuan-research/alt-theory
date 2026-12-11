@@ -35,6 +35,7 @@ interface AltElectron {
     locate(paths: string[]): Promise<string | null>;
     read(path: string, edit?: FileRef & { owner: FileOwner }): Promise<{
       content: string; size: number; updatedAt: string; editable: boolean; folderPath: string | null;
+      readOnlyReason?: "encoding" | "too_large";
     }>;
     artifactUrl(path: string, source?: FileRef & { owner: FileOwner }): Promise<string>;
     directory(owner: FileOwner, folderId: string, path: string): Promise<WorkingDirectoryResponse>;

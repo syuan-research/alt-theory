@@ -108,3 +108,14 @@ export function buildFileTreeModel<T extends { path: string; isDirectory?: boole
       .map((node) => node.id),
   };
 }
+
+type ExpansionSetter = (change: string[] | ((items: string[]) => string[])) => void;
+
+/** Search results have their own expandable tree. Only browsing writes to pane memory. */
+export function treeExpansion(
+  filtered: boolean,
+  browse: [string[], ExpansionSetter],
+  search: [string[], ExpansionSetter],
+): [string[], ExpansionSetter] {
+  return filtered ? search : browse;
+}

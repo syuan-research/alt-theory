@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   deleteConfigProvider,
   fetchProviderModels as fetchSavedProviderModels,
@@ -21,9 +20,8 @@ import { Button } from "@/components/ui/Button";
 import { MenuSelect } from "@/components/ui/MenuSelect";
 import { ModelPicker } from "@/components/conversation/ModelChip";
 import { FieldFrame, TextInput } from "@/components/ui/Field";
-import { BodyText, HintText, PageTitle } from "@/components/ui/Typography";
+import { HintText } from "@/components/ui/Typography";
 import { cn } from "@/lib/cn";
-import { applyTheme, isDarkStored, setDarkStored } from "@/lib/theme";
 import { t } from "@/i18n";
 import { useApp } from "@/context/AppProvider";
 import { useShell } from "@/context/ShellContext";
@@ -290,12 +288,10 @@ function editorFingerprint(input: {
 }
 
 export function ModelConfigPage({
-  embedded = false,
   addProviderTop,
   onConfigChanged,
   onReconnectOAuth,
 }: {
-  embedded?: boolean;
   addProviderTop?: ReactNode;
   onConfigChanged?: () => void | Promise<void>;
   onReconnectOAuth?: (provider: string) => void;
@@ -354,15 +350,6 @@ export function ModelConfigPage({
   } | null>(null);
   const editingProvider = providers.find((provider) => provider.name === editingName);
   const editingOAuth = editingProvider?.keyState === "oauth";
-  const firstRun =
-    new URLSearchParams(window.location.search).get("firstRun") === "1";
-  // Appearance is reachable from the first screen too (this route is outside
-  // ShellProvider, so it must apply the stored theme itself).
-  const [dark, setDark] = useState(isDarkStored());
-  useEffect(() => {
-    applyTheme(dark);
-  }, [dark]);
-
   const showToast = useCallback((text: string, isError = false) => {
     setToast({ text, error: isError });
     // Success is transient; errors (validation) persist until dismissed or
@@ -418,10 +405,27 @@ export function ModelConfigPage({
     if (editorDirty) setSaveResult(null);
   }, [editorDirty]);
 
-  const openEditor = (existingName?: string) => {
-    setSaveResult(null);
+  const editorGeneration = useRef(0);
+  const testedModelGeneration = useRef(0);
+  const firstModelId = modelRows.find((row) => row.id.trim())?.id.trim();
+  useLayoutEffect(() => {
+    testedModelGeneration.current += 1;
+    setTesting(false);
+    setTestResult(null);
+  }, [firstModelId]);
+  const modelRowsRef = useRef(modelRows);
+  modelRowsRef.current = modelRows;
+  const invalidateRequests = () => {
+    editorGeneration.current += 1;
+    setFetching(false);
+    setTesting(false);
     setFetchResult(null);
     setTestResult(null);
+  };
+
+  const openEditor = (existingName?: string) => {
+    setSaveResult(null);
+    invalidateRequests();
     const provider = existingName
       ? providers.find((item) => item.name === existingName)
       : undefined;
@@ -475,6 +479,7 @@ export function ModelConfigPage({
   };
 
   const applyProviderTarget = (target: string) => {
+    invalidateRequests();
     setPendingProviderTarget(null);
     if (target.startsWith("oauth:")) {
       setEditorOpen(false);
@@ -544,6 +549,7 @@ export function ModelConfigPage({
 
   // Pick a preset card → prefill a NEW provider and open the editor inline.
   const pickPreset = (preset: ProviderPreset) => {
+    invalidateRequests();
     setSaveResult(null);
     setAddingProvider(false);
     setEditingName(null);
@@ -638,9 +644,6 @@ export function ModelConfigPage({
   const testConnection = async () => {
     const trimmedName = name.trim();
     const trimmedBaseUrl = baseUrl.trim();
-    const firstModelId = modelRows
-      .map((row) => row.id.trim())
-      .find((id) => id.length > 0);
     if (!trimmedName || (!editingOAuth && !trimmedBaseUrl) || !firstModelId) {
       setTestResult({
         ok: false,
@@ -648,6 +651,9 @@ export function ModelConfigPage({
       });
       return;
     }
+    const generation = editorGeneration.current;
+    const modelGeneration = testedModelGeneration.current;
+    const current = () => generation === editorGeneration.current && modelGeneration === testedModelGeneration.current;
     setTesting(true);
     setTestResult(null);
     setFetchResult(null);
@@ -661,17 +667,19 @@ export function ModelConfigPage({
             ...(apiKey ? { apiKey, keyStorage } : {}),
             modelId: firstModelId,
           });
+      if (!current()) return;
       setTestResult({
         ok: true,
         message: t("Connected — {modelId} answered.", { modelId: result.modelId }),
       });
     } catch (err) {
+      if (!current()) return;
       setTestResult({
         ok: false,
         message: friendlyConnectionError(err),
       });
     } finally {
-      setTesting(false);
+      if (current()) setTesting(false);
     }
   };
 
@@ -693,6 +701,7 @@ export function ModelConfigPage({
       });
       return;
     }
+    const generation = editorGeneration.current;
     setFetching(true);
     setFetchResult(null);
     setTestResult(null);
@@ -706,15 +715,22 @@ export function ModelConfigPage({
             ...(apiKey ? { apiKey } : {}),
             ...(apiKey ? { keyStorage } : {}),
           });
-      const existing = new Set(modelRows.map((row) => row.id.trim()));
-      const fresh = (data.models || []).filter(
-        (model) => !existing.has(model.id),
-      );
-      const added = fresh.length;
-      setModelRows((current) => [
-        ...current,
-        ...fresh.map((model) => configModelToRow(model)),
-      ]);
+      if (generation !== editorGeneration.current) return;
+      const freshRows = (data.models ?? []).map(configModelToRow);
+      const additions = (current: ModelRow[]) => {
+        const existing = new Set(current.map((row) => row.id.trim()));
+        return freshRows.filter((row) => {
+          if (existing.has(row.id)) return false;
+          existing.add(row.id);
+          return true;
+        });
+      };
+      const added = additions(modelRowsRef.current).length;
+      setModelRows((current) => {
+        if (generation !== editorGeneration.current) return current;
+        const fresh = additions(current);
+        return fresh.length ? [...current, ...fresh] : current;
+      });
       // Report what changed, not what came back: fetching twice adds nothing
       // the second time, and "fetched 40 models" would read like it did.
       setFetchResult({
@@ -733,9 +749,9 @@ export function ModelConfigPage({
             : t("No new models — the list is already up to date"),
       });
     } catch (err) {
-      setFetchResult({ ok: false, message: friendlyFetchError(err) });
+      if (generation === editorGeneration.current) setFetchResult({ ok: false, message: friendlyFetchError(err) });
     } finally {
-      setFetching(false);
+      if (generation === editorGeneration.current) setFetching(false);
     }
   };
 
@@ -819,81 +835,13 @@ export function ModelConfigPage({
   );
 
   return (
-    <div className={embedded ? "" : "h-screen overflow-y-auto bg-canvas px-6 py-8 pb-20"}>
-      <div className={embedded ? "" : "mx-auto max-w-[880px]"}>
-        {!embedded ? (
-        <div className="mb-6 flex items-center justify-between">
-          <button
-            className="text-[length:var(--fs-secondary)] text-text-secondary hover:text-ink"
-            onClick={() => {
-              const next = !dark;
-              setDark(next);
-              setDarkStored(next);
-            }}
-          >
-            <i className={`ph ${dark ? "ph-sun" : "ph-moon"} mr-1`} />
-            {dark ? t("Light") : t("Dark")}
-          </button>
-          <Link
-            to="/"
-            className="text-[length:var(--fs-secondary)] text-text-secondary hover:text-ink"
-          >
-            {t("← Back to app")}
-          </Link>
-        </div>
-        ) : null}
-
-        {!embedded ? (
-        <>
-        <PageTitle>
-          {firstRun ? t("Welcome — connect Alt to an AI model") : t("Model & API Key Setup")}
-        </PageTitle>
-        {!firstRun ? (
-          <BodyText className="mt-1 text-text-secondary">
-            {t("Connect providers and choose the model Alt Theory uses.")}
-          </BodyText>
-        ) : null}
-
-        {firstRun ? (
-          <div className="mt-5 rounded-lg border border-hairline bg-surface p-5">
-            <p className="text-[length:var(--fs-primary)] font-semibold text-ink">
-              {t("Connect an AI model to begin")}
-            </p>
-            <div className="mt-4">
-              {[
-                t("Choose a provider below"),
-                t("Sign in or add an API key"),
-                t("Choose a model and start"),
-              ].map((step, i, all) => (
-                <div key={i}>
-                  <div className="flex items-center gap-3">
-                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-ink text-[length:var(--fs-secondary)] font-semibold text-surface">
-                      {i + 1}
-                    </span>
-                    <span className="text-[length:var(--fs-primary)] text-ink">{step}</span>
-                  </div>
-                  {i < all.length - 1 ? (
-                    <i className="ph ph-arrow-down my-0.5 block pl-[9px] text-[0.85rem] text-text-muted" />
-                  ) : null}
-                </div>
-              ))}
-            </div>
-          </div>
-        ) : null}
-        </>
-        ) : null}
-
-        {embedded ? (
-          <>
-            <div className="model-config-heading">
-              <h2>{t("Models")}</h2>
-              <div className="model-config-status">{statusSummary}</div>
-            </div>
-            <p className="sub">{t("Configure providers and models.")}</p>
-          </>
-        ) : (
+    <div>
+      <div>
+        <div className="model-config-heading">
+          <h2>{t("Models")}</h2>
           <div className="model-config-status">{statusSummary}</div>
-        )}
+        </div>
+        <p className="sub">{t("Configure providers and models.")}</p>
 
         <div className="model-config-layout">
           <aside className="provider-master" aria-label={t("Configured providers")}>
@@ -1081,10 +1029,10 @@ export function ModelConfigPage({
                     label={t("Provider name")}
                     hint={t("A short unique name. Use letters, numbers, dash, dot, or underscore.")}
                   >
-                    <TextInput value={name} onChange={(event) => setName(event.target.value)} disabled={Boolean(editingName)} autoComplete="off" />
+                    <TextInput value={name} onChange={(event) => { invalidateRequests(); setName(event.target.value); }} disabled={Boolean(editingName)} autoComplete="off" />
                   </FieldFrame>
                   <FieldFrame label={t("Base URL")}>
-                    <TextInput value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} autoComplete="off" />
+                    <TextInput value={baseUrl} onChange={(event) => { invalidateRequests(); setBaseUrl(event.target.value); }} autoComplete="off" />
                   </FieldFrame>
                   <FieldFrame label={t("API type")}>
                     <MenuSelect
@@ -1096,15 +1044,15 @@ export function ModelConfigPage({
                         { value: "anthropic-messages", label: t("anthropic-messages") },
                         { value: "google-generative-ai", label: t("google-generative-ai") },
                       ]}
-                      onChange={(value) => setApiType(value as ApiType)}
+                      onChange={(value) => { invalidateRequests(); setApiType(value as ApiType); }}
                     />
                   </FieldFrame>
                   <FieldFrame label={t("API key")} hint={keyHint}>
-                    <TextInput type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} autoComplete="off" />
+                    <TextInput type="password" value={apiKey} onChange={(event) => { invalidateRequests(); setApiKey(event.target.value); }} autoComplete="off" />
                     {keyUrl ? <a className="mt-2 inline-flex items-center gap-1 text-[length:var(--fs-secondary)] text-text-secondary underline underline-offset-2 hover:text-ink" href={keyUrl} target="_blank" rel="noreferrer">{t("Where do I get a key?")}</a> : null}
                     <div className="mt-2 flex gap-4 text-[length:var(--fs-secondary)] text-text-secondary">
-                      <label className="flex items-center gap-1"><input type="radio" checked={keyStorage === "literal"} onChange={() => setKeyStorage("literal")} />{t("Save my key on this computer")}</label>
-                      <label className="flex items-center gap-1" data-tip={t("Advanced: store only the name of an environment variable that holds the key, not the key itself.")}><input type="radio" checked={keyStorage === "env"} onChange={() => setKeyStorage("env")} />{t("Use an environment variable (advanced)")}</label>
+                      <label className="flex items-center gap-1"><input type="radio" checked={keyStorage === "literal"} onChange={() => { invalidateRequests(); setKeyStorage("literal"); }} />{t("Save my key on this computer")}</label>
+                      <label className="flex items-center gap-1" data-tip={t("Advanced: store only the name of an environment variable that holds the key, not the key itself.")}><input type="radio" checked={keyStorage === "env"} onChange={() => { invalidateRequests(); setKeyStorage("env"); }} />{t("Use an environment variable (advanced)")}</label>
                     </div>
                   </FieldFrame>
                 </>

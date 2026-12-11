@@ -91,6 +91,7 @@ export function collectText(host: HTMLElement): { nodes: (Text | null)[]; texts:
 }
 
 export function findRanges(host: HTMLElement, query: string): { ranges: Range[]; more: boolean } {
+  if (!query) return { ranges: [], more: false };
   const { nodes, texts } = collectText(host);
   const spans = findSpans(texts, query, FIND_LIMIT + 1);
   const ranges = spans.slice(0, FIND_LIMIT).map(([a, ao, b, bo]) => {
@@ -151,20 +152,23 @@ interface Entry {
   spec: RefObject<FindSpec | null>;
 }
 const targets = new Set<Entry>();
+const targetChanges = new Set<() => void>();
 
 /** Register the element as this pane's find target while `spec` is non-null. */
 export function useFindTarget(ref: RefObject<HTMLElement | null>, spec: FindSpec | null): void {
   const specRef = useRef(spec);
   specRef.current = spec;
   const on = spec !== null;
-  useEffect(() => {
-    if (!on) return;
-    const entry = { ref, spec: specRef };
-    targets.add(entry);
-    return () => {
-      targets.delete(entry);
-    };
-  }, [on, ref]);
+  useEffect(() => on ? registerFindTarget(ref, specRef) : undefined, [on, ref]);
+}
+
+export function registerFindTarget(ref: Entry["ref"], spec: Entry["spec"]): () => void {
+  const entry = { ref, spec };
+  targets.add(entry);
+  return () => {
+    targets.delete(entry);
+    targetChanges.forEach((listener) => listener());
+  };
 }
 
 function live(entry: Entry): FindTarget | null {
@@ -179,6 +183,20 @@ export function findNote(el: HTMLElement): string | undefined {
     if (entry.ref.current === el) return entry.spec.current?.note;
   }
   return undefined;
+}
+
+/** Recheck the host when its registration ends or its own ancestor chain hides it. */
+export function watchFindTarget(el: HTMLElement, recheck: () => void): () => void {
+  const observer = new MutationObserver(recheck);
+  for (let parent: HTMLElement | null = el; parent; parent = parent.parentElement) {
+    observer.observe(parent, { attributes: true, subtree: false, attributeFilter: ["hidden", "class"] });
+    if (parent === document.body) break;
+  }
+  targetChanges.add(recheck);
+  return () => {
+    targetChanges.delete(recheck);
+    observer.disconnect();
+  };
 }
 
 /** Still a registered, visible target (the bar closes when this goes false). */

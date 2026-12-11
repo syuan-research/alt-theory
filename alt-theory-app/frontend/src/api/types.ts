@@ -530,6 +530,7 @@ export interface SessionTextFile {
 }
 
 export interface SessionTextFileContent extends SessionTextFile {
+  readOnlyReason?: "encoding" | "too_large";
   content: string;
   editable?: boolean;
   /** Working root only: the folder this address resolved to at load time;

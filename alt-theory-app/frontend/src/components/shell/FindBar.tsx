@@ -11,6 +11,7 @@ import {
   revealRange,
   scrollerOf,
   trackAttention,
+  watchFindTarget,
   type FindTarget,
 } from "@/lib/find";
 
@@ -195,18 +196,22 @@ export function FindBar() {
         relayout();
       }, 150);
     });
-    observer.observe(document.body, {
+    observer.observe(host.el, {
       childList: true,
       subtree: true,
       characterData: true,
       attributes: true,
       attributeFilter: ["hidden", "open", "class"],
     });
+    const stopWatching = watchFindTarget(host.el, () => {
+      if (!isFindTarget(host.el)) close();
+    });
     const box = scrollerOf(host.el) ?? host.el;
     const resize = new ResizeObserver(() => relayout());
     resize.observe(box);
     return () => {
       observer.disconnect();
+      stopWatching();
       resize.disconnect();
       window.clearTimeout(timer);
     };

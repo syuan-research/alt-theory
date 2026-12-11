@@ -391,7 +391,6 @@ function ModelsPanel() {
   return (
     <div className="set-panel models-panel">
       <ModelConfigPage
-        embedded
         key={configVersion}
         onConfigChanged={app.refreshLocalConfig}
         onReconnectOAuth={(provider) =>
@@ -1285,8 +1284,7 @@ function GeneralPanel() {
       <ApprovalReviewerCard />
       <CommandAllowlistCard />
       <AutoTitleCard />
-      <NativePiSkillsCard />
-      <RuntimeCard />
+      <RuntimeCards />
     </div>
   );
 }
@@ -1496,127 +1494,76 @@ function CommandAllowlistCard() {
   );
 }
 
-function RuntimeCard() {
-  const [mode, setMode] = useState<"alt-theory" | "native-pi">("alt-theory");
-  const [scanAltSkills, setScanAltSkills] = useState(true);
+function RuntimeCards() {
+  const [settings, setSettings] = useState<Awaited<ReturnType<typeof getRuntimeSettings>> | null>(null);
   const [loaded, setLoaded] = useState(false);
-  const [available, setAvailable] = useState(false);
-
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
   useEffect(() => {
     let alive = true;
-    getRuntimeSettings()
-      .then((settings) => {
-        if (!alive) return;
-        setMode(settings.mode);
-        setScanAltSkills(settings.nativePiScanAltSkills);
-        setAvailable(true);
-      })
+    void getRuntimeSettings()
+      .then((value) => { if (alive) setSettings(value); })
       .catch(() => {})
-      .finally(() => {
-        if (alive) setLoaded(true);
-      });
-    return () => {
-      alive = false;
-    };
+      .finally(() => { if (alive) setLoaded(true); });
+    return () => { alive = false; };
   }, []);
 
-  const persist = (
-    nextMode: "alt-theory" | "native-pi",
-    nextScanAltSkills: boolean,
-  ) => {
-    setMode(nextMode);
-    setScanAltSkills(nextScanAltSkills);
-    void saveRuntimeSettings({
-      mode: nextMode,
-      nativePiScanAltSkills: nextScanAltSkills,
-    })
-      .then(() => window.location.reload())
-      .catch(() => {});
+  const persist = async (patch: Partial<NonNullable<typeof settings>>) => {
+    if (!settings || saving) return;
+    const previous = settings;
+    const next = { ...settings, ...patch };
+    setSettings(next);
+    setSaving(true);
+    setError("");
+    try {
+      await saveRuntimeSettings(next);
+      window.location.reload();
+    } catch (reason) {
+      setSettings(previous);
+      setError(reason instanceof Error ? reason.message : t("Could not save agent behavior settings."));
+      setSaving(false);
+    }
   };
 
-  // The route did not answer (opus F1, same as ModelHooksCard).
-  if (loaded && !available) return null;
-
+  if (loaded && !settings) return null;
   return (
-    <div className="set-card">
-      <div className="row2">
-        <div>
-          <h4>{t("Agent behavior")}</h4>
-          <p>
-            {t(
-              "Native Pi does not load Alt's roles, Soul, or knowledge base.",
-            )}
-          </p>
+    <>
+      {settings?.mode === "native-pi" ? (
+        <div className="set-card">
+          <div className="row2">
+            <div>
+              <h4>{t("Native Pi: scan Alt Theory bundled skills")}</h4>
+              <p>{t("Include Alt Theory's bundled skills.")}</p>
+            </div>
+            <button
+              className={`toggle${settings.nativePiScanAltSkills ? " on" : ""}`}
+              aria-pressed={settings.nativePiScanAltSkills}
+              disabled={saving}
+              onClick={() => void persist({ nativePiScanAltSkills: !settings.nativePiScanAltSkills })}
+            />
+          </div>
         </div>
-        <MenuSelect
-          ariaLabel={t("Agent behavior")}
-          value={mode}
-          disabled={!loaded}
-          options={[
-            { value: "alt-theory", label: "Alt Theory" },
-            { value: "native-pi", label: "Native Pi" },
-          ]}
-          onChange={(value) =>
-            persist(
-              value as "alt-theory" | "native-pi",
-              scanAltSkills,
-            )
-          }
-        />
-      </div>
-    </div>
-  );
-}
-
-/** Only meaningful while Native Pi is the runtime, so it only appears then. */
-function NativePiSkillsCard() {
-  const [mode, setMode] = useState<"alt-theory" | "native-pi">("alt-theory");
-  const [scanAltSkills, setScanAltSkills] = useState(true);
-  const [loaded, setLoaded] = useState(false);
-
-  useEffect(() => {
-    let alive = true;
-    getRuntimeSettings()
-      .then((settings) => {
-        if (!alive) return;
-        setMode(settings.mode);
-        setScanAltSkills(settings.nativePiScanAltSkills);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (alive) setLoaded(true);
-      });
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  if (!loaded || mode !== "native-pi") return null;
-
-  return (
-    <div className="set-card">
-      <div className="row2">
-        <div>
-          <h4>{t("Native Pi: scan Alt Theory bundled skills")}</h4>
-          <p>
-            {t(
-              "Include Alt Theory's bundled skills.",
-            )}
-          </p>
+      ) : null}
+      <div className="set-card">
+        <div className="row2">
+          <div>
+            <h4>{t("Agent behavior")}</h4>
+            <p>{t("Native Pi does not load Alt's roles, Soul, or knowledge base.")}</p>
+          </div>
+          <MenuSelect
+            ariaLabel={t("Agent behavior")}
+            value={settings?.mode ?? "alt-theory"}
+            disabled={!loaded || saving}
+            options={[
+              { value: "alt-theory", label: "Alt Theory" },
+              { value: "native-pi", label: "Native Pi" },
+            ]}
+            onChange={(value) => void persist({ mode: value as "alt-theory" | "native-pi" })}
+          />
         </div>
-        <button
-          className={`toggle${scanAltSkills ? " on" : ""}`}
-          aria-pressed={scanAltSkills}
-          onClick={() => {
-            const next = !scanAltSkills;
-            setScanAltSkills(next);
-            void saveRuntimeSettings({ mode, nativePiScanAltSkills: next })
-              .then(() => window.location.reload())
-              .catch(() => {});
-          }}
-        />
+        {error ? <p className="danger" role="alert">{error}</p> : null}
       </div>
-    </div>
+    </>
   );
 }
 

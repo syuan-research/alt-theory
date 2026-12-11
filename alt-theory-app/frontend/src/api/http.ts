@@ -20,10 +20,3 @@ export async function fetchJson<T>(path: string, init?: RequestInit): Promise<T>
   }
   return res.json() as Promise<T>;
 }
-
-export async function fetchVoid(path: string, init?: RequestInit): Promise<void> {
-  const res = await fetch(path, init);
-  if (!res.ok) {
-    throw new ApiError(await readErrorMessage(res), res.status);
-  }
-}

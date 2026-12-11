@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { isImagePath, isHtmlPath } from "../../../../shared/artifact-types";
 import { getSessionFileContent, listWorkingFolders } from "@/api/session-files";
 import { useShellActions } from "@/context/ShellContext";
@@ -11,34 +12,42 @@ import { desktopFiles, openExternal, openPath } from "@/lib/native";
 import { t } from "@/i18n";
 
 export function useContentLinks(sessionId: string | null, base?: FileRef, baseFolderPath?: string | null, draftPrimaryDir?: string | null) {
-  const owner = sessionId ?? (draftPrimaryDir !== undefined ? { primaryDir: draftPrimaryDir } : null);
+  const owner = useMemo(() => sessionId ?? (draftPrimaryDir !== undefined ? { primaryDir: draftPrimaryDir } : null),
+    [sessionId, draftPrimaryDir]);
   const shell = useShellActions();
   const main = useMainView();
   const menu = useContextMenu();
   const report = (error: unknown) => window.alert(error instanceof Error ? error.message : String(error));
-  const resolve = async (href: string) => {
-    const link = contentLink(href);
-    if (!link || link.kind !== "file") return { link, ref: null };
-    const local = desktopFiles();
-    const response = owner !== null ? await listWorkingFolders(owner).catch((error) => {
-      if (!local) throw error;
-      return null;
-    }) : null;
-    const folders = [...(response?.folders ?? [])];
-    if (response?.workspacePath && !folders.some((folder) => folder.managed)) {
-      folders.push({ id: "managed", path: response.workspacePath, role: "secondary", managed: true, available: true });
-    }
-    let file = resolveFileLink(link.address, folders, base, baseFolderPath);
-    const workspacePath = folders.find((folder) => folder.managed)?.path;
-    if (local && workspacePath && !base && !baseFolderPath && !/^(?:[a-z]:[\\/]|\/)/i.test(link.address)) {
-      const fallback = resolveFileLink(link.address, folders, undefined, workspacePath);
-      if (fallback.address !== file.address) {
-        const found = await local.locate([file.address, fallback.address]);
-        if (found === fallback.address) file = fallback;
+  const baseRoot = base?.root;
+  const basePath = base?.path;
+  const resolve = useMemo(() => {
+    const baseFile = baseRoot && basePath !== undefined ? { root: baseRoot, path: basePath } : undefined;
+    let imageFolders: ReturnType<typeof listWorkingFolders> | undefined;
+    return async (href: string, inline = false) => {
+      const link = contentLink(href);
+      if (!link || link.kind !== "file") return { link, ref: null };
+      const local = desktopFiles();
+      const response = owner !== null ? await (
+        inline ? (imageFolders ??= listWorkingFolders(owner)) : listWorkingFolders(owner)
+      ).catch((error) => {
+        if (!local) throw error;
+        return null;
+      }) : null;
+      const folders = [...(response?.folders ?? [])];
+      if (response?.workspacePath && !folders.some((folder) => folder.managed)) {
+        folders.push({ id: "managed", path: response.workspacePath, role: "secondary", managed: true, available: true });
       }
-    }
-    return { link: { ...link, address: file.address }, ref: file.ref };
-  };
+      let file = resolveFileLink(link.address, folders, baseFile, baseFolderPath);
+      const workspacePath = folders.find((folder) => folder.managed)?.path;
+      if (local && workspacePath && !baseFile && !baseFolderPath && !/^(?:[a-z]:[\\/]|\/)/i.test(link.address)) {
+        const fallback = resolveFileLink(link.address, folders, undefined, workspacePath);
+        if (fallback.address !== file.address && await local.locate([file.address, fallback.address]) === fallback.address) {
+          file = fallback;
+        }
+      }
+      return { link: { ...link, address: file.address }, ref: file.ref };
+    };
+  }, [owner, baseRoot, basePath, baseFolderPath]);
   const open = async (href: string, externally = false, image = false) => {
     const { link, ref } = await resolve(href);
     if (!link || link.kind === "anchor") return;
@@ -115,6 +124,6 @@ export function useContentLinks(sessionId: string | null, base?: FileRef, baseFo
     open: (href: string) => void open(href).catch(report),
     openImage: (href: string) => void open(href, false, true).catch(report),
     openDefault: (href: string) => void open(href, true).catch(report),
-    context, menu: menu.element,
+    context, menu: menu.element, owner, resolve,
   };
 }

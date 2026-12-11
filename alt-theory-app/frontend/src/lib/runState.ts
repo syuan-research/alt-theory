@@ -1,5 +1,4 @@
 import type { PendingChanges } from "@/api/types";
-import type { ConnStatus } from "@/components/ui/StatusBadge";
 import { t } from "@/i18n";
 import {
   busyRequests,
@@ -18,6 +17,8 @@ import { failureText } from "@/lib/failure";
  * turn to end. The label tables for a conversation's state live here, next to
  * it; lib/conversation.ts keeps the facts.
  */
+type ConnStatus = "connecting" | "idle" | "running" | "disconnected" | "error";
+
 export interface RunStateView {
   phase: ConnStatus;
   /** Short badge label. */

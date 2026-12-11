@@ -2,10 +2,6 @@ import { fetchJson } from "@/api/http";
 import type { SessionSnapshot } from "@/api/types";
 
 /** Known working folders (local mode; empty folders the user added). */
-export async function listWorkspaces(): Promise<{ workspaces: string[] }> {
-  return fetchJson<{ workspaces: string[] }>("/api/workspaces");
-}
-
 export async function addWorkspace(
   path: string
 ): Promise<{ workspaces: string[] }> {

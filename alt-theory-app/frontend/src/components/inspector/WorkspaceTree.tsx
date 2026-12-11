@@ -22,7 +22,7 @@ import { useShell } from "@/context/ShellContext";
 import { FolderHead, ListTools, MenuButton, NameForm } from "@/components/inspector/FolderList";
 import type { FileTarget } from "@/lib/viewTarget";
 import { fileNameDate, fmtTime } from "@/lib/format";
-import { buildFileTreeModel, getFileTreeNode, withFolderEntries, type FileTreeNode } from "@/lib/fileTree";
+import { buildFileTreeModel, getFileTreeNode, treeExpansion, withFolderEntries, type FileTreeNode } from "@/lib/fileTree";
 import { usePaneMemory } from "@/lib/paneMemory";
 import { useFindTarget } from "@/lib/find";
 import { copyText } from "@/lib/clipboard";
@@ -748,16 +748,23 @@ function FileTree<T extends { path: string; isDirectory?: boolean }>({
 }) {
   const menu = useContextMenu();
   const model = useMemo(() => buildFileTreeModel(entries, basePath, filterActive), [basePath, entries, filterActive]);
-  const [expandedItems, setExpandedItems] = usePaneMemory<string[]>(
+  const [browseExpanded, setBrowseExpanded] = usePaneMemory<string[]>(
     `${memoryKey}:expanded`,
-    () => (initiallyExpanded ? model.folderIds : []),
+    () => (initiallyExpanded && !filterActive ? model.folderIds : []),
   );
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
-  const seenFolderIds = useRef(new Set(model.folderIds));
+  const seenFolderIds = useRef(new Set(filterActive ? [] : model.folderIds));
   const previousExpandSignal = useRef(expandSignal);
   const previousCollapseSignal = useRef(collapseSignal);
   const requestedFolderIds = useRef(new Set<string>());
-  const expansionBeforeFilter = useRef<string[] | null>(null);
+  const [searchExpansion, setSearchExpansion] = useState<{ model: typeof model; items: string[] }>();
+  const searchItems = searchExpansion?.model === model ? searchExpansion.items : model.folderIds;
+  const [expandedItems, setExpandedItems] = treeExpansion(filterActive, [browseExpanded, setBrowseExpanded], [searchItems, (change) => {
+    setSearchExpansion((previous) => {
+      const items = previous?.model === model ? previous.items : model.folderIds;
+      return { model, items: typeof change === "function" ? change(items) : change };
+    });
+  }]);
   const copyResetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const lastReveal = useRef("");
@@ -781,29 +788,20 @@ function FileTree<T extends { path: string; isDirectory?: boolean }>({
   });
 
   useEffect(() => {
+    tree.rebuildTree();
+    if (filterActive) return;
     const nextFolderIds = new Set(model.folderIds);
-    setExpandedItems((current) => [
+    setBrowseExpanded((current) => [
       ...current.filter((id) => nextFolderIds.has(id)),
       ...(expandNewFolders
         ? model.folderIds.filter((id) => !seenFolderIds.current.has(id))
         : []),
     ]);
     seenFolderIds.current = nextFolderIds;
-    tree.rebuildTree();
-  }, [expandNewFolders, model, tree]);
+  }, [expandNewFolders, filterActive, model, setBrowseExpanded, tree]);
 
   useEffect(() => {
-    if (filterActive) {
-      if (!expansionBeforeFilter.current) expansionBeforeFilter.current = expandedItems;
-      setExpandedItems(model.folderIds);
-    } else if (expansionBeforeFilter.current) {
-      setExpandedItems(expansionBeforeFilter.current);
-      expansionBeforeFilter.current = null;
-    }
-  }, [filterActive, model]);
-
-  useEffect(() => {
-    if (!onExpandFolder) return;
+    if (filterActive || !onExpandFolder) return;
     for (const id of expandedItems) {
       if (requestedFolderIds.current.has(id)) continue;
       const entry = model.nodes.get(id)?.entry;
@@ -812,7 +810,7 @@ function FileTree<T extends { path: string; isDirectory?: boolean }>({
         onExpandFolder(entry);
       }
     }
-  }, [expandedItems, model, onExpandFolder]);
+  }, [expandedItems, filterActive, model, onExpandFolder]);
 
   useEffect(() => {
     if (expandSignal === previousExpandSignal.current) return;

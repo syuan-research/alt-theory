@@ -1,10 +1,8 @@
 import { ApiError, fetchJson, readErrorMessage } from "./http";
 import { desktopFiles } from "@/lib/native";
 import type {
-  DeleteWorkspaceFileResult,
   SessionChanges,
   SessionTextFileContent,
-  UploadWorkspaceFileResult,
   WorkspaceFilesResponse,
   WorkingDirectoryResponse,
   WorkingFoldersResponse,
@@ -91,48 +89,6 @@ export function renameFile(owner: FileOwner, root: "working" | "workspace", path
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ root, path, name }),
   });
-}
-
-export async function deleteSessionFileContent(
-  sessionId: string,
-  root: string,
-  path: string
-): Promise<DeleteWorkspaceFileResult> {
-  const qs = new URLSearchParams({ root, path });
-  return fetchJson<DeleteWorkspaceFileResult>(
-    `${sessionFilesBase(sessionId)}/content?${qs}`,
-    { method: "DELETE" }
-  );
-}
-
-export async function retryWorkspaceExtract(
-  sessionId: string,
-  path: string
-): Promise<UploadWorkspaceFileResult> {
-  return fetchJson<UploadWorkspaceFileResult>(
-    `${sessionFilesBase(sessionId)}/retry-extract`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ path }),
-    }
-  );
-}
-
-export function workspaceDownloadUrl(sessionId: string, path: string): string {
-  const qs = new URLSearchParams({ root: "workspace", path });
-  return `${sessionFilesBase(sessionId)}/download?${qs}`;
-}
-
-export async function downloadWorkspaceFile(
-  sessionId: string,
-  path: string
-): Promise<Blob> {
-  const res = await fetch(workspaceDownloadUrl(sessionId, path));
-  if (!res.ok) {
-    throw new ApiError(await readErrorMessage(res), res.status);
-  }
-  return res.blob();
 }
 
 export async function listWorkingFolders(

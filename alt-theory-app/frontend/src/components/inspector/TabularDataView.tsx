@@ -24,7 +24,7 @@ function delimiterForPath(path: string): string {
   return "";
 }
 
-function parseTabular(text: string, path: string): ParsedTable {
+export function parseTabular(text: string, path: string): ParsedTable {
   const clean = text.replace(/^\uFEFF/, "");
   if (!clean.trim()) return { headers: [], rows: [], colWidths: [], delimiter: "," };
   const forced = delimiterForPath(path);
@@ -39,8 +39,8 @@ function parseTabular(text: string, path: string): ParsedTable {
   const headers = all[0].map((cell) => String(cell ?? ""));
   const rows = all.slice(1);
   let colCount = headers.length;
-  for (let i = 0; i < Math.min(rows.length, SAMPLE_ROWS); i++) {
-    if (rows[i].length > colCount) colCount = rows[i].length;
+  for (const row of rows) {
+    if (row.length > colCount) colCount = row.length;
   }
   while (headers.length < colCount) headers.push("");
 

@@ -1,3 +1,4 @@
+import { treeExpansion } from "./fileTree.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildFileTreeModel, getFileTreeNode, withFolderEntries } from "./fileTree.ts";
@@ -77,4 +78,17 @@ test("search tree keeps ranked order and compresses paths after three folders", 
   const deep = model.nodes.get("node:z/one/two/three/four/best.md");
   assert.equal(deep?.name, "three / four / best.md");
   assert.equal(deep?.fullPath, "D:\\research\\z\\one\\two\\three\\four\\best.md");
+});
+
+test("search expansion, including a refined search, never writes the browse expansion", () => {
+  let saved = ["node:open"];
+  let search = ["node:match"];
+  const save = (value: string[] | ((items: string[]) => string[])) => { saved = typeof value === "function" ? value(saved) : value; };
+  const setSearch = (value: string[] | ((items: string[]) => string[])) => { search = typeof value === "function" ? value(search) : value; };
+  treeExpansion(true, [saved, save], [search, setSearch])[1]([]);
+  assert.deepEqual(search, []);
+  search = ["node:refined"];
+  treeExpansion(true, [saved, save], [search, setSearch])[1]((ids) => [...ids, "node:child"]);
+  assert.deepEqual(search, ["node:refined", "node:child"]);
+  assert.deepEqual(treeExpansion(false, [saved, save], [search, setSearch])[0], ["node:open"]);
 });

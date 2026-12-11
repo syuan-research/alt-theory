@@ -345,6 +345,7 @@ export function OpenFileReader({ file, active, onViewChange }: {
           </button>
         ) : null}
         revision={file.revision}
+        visible={active}
       />
     </div>
   );

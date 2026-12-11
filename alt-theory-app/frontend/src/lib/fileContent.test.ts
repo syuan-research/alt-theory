@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isEditable, isTabularDataPath, previewModes } from "./fileContent.ts";
+import { fileReadOnlyMessage, loadFileContent, isEditable, isTabularDataPath, previewModes } from "./fileContent.ts";
 
 test("the viewer control opens renderable changes with rendered first and keeps diff for other changes", () => {
   assert.deepEqual(previewModes("notes/lit.md", { hasDiff: true, editable: true }), ["rendered", "diff", "source", "edit"]);
@@ -22,4 +22,15 @@ test("every root is editable through the write route (owner ruling 2026-09-15)",
   assert.equal(isEditable({ root: "workspace", path: "a.md" }), true);
   assert.equal(isEditable({ root: "working", path: "primary/a.md" }), true);
   assert.equal(isEditable(null), false);
+});
+
+test("non-UTF-8 previews keep the encoding reason even beyond the edit cap", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => Response.json({
+    content: "preview", size: 2_000_000, updatedAt: null, editable: false, readOnlyReason: "encoding",
+  }));
+  const ref = { root: "working", path: "primary/notes.md" } as const;
+  const file = await loadFileContent("session", ref);
+  assert.equal(file.editable, false);
+  assert.equal(fileReadOnlyMessage(file, ref), "This file is view-only because it is not UTF-8.");
+  assert.equal(fileReadOnlyMessage({ ...file, readOnlyReason: "too_large" }, ref), "Files over 1 MiB are view-only.");
 });

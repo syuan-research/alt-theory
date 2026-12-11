@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { FIND_LIMIT, findSpans, textPatch } from "./find.ts";
+import { FIND_LIMIT, findRanges, findSpans, isFindTarget, registerFindTarget, textPatch, watchFindTarget } from "./find.ts";
 
 test("textPatch is the one minimal edit between two strings", () => {
   const apply = (prev: string, next: string) => {
@@ -44,4 +44,47 @@ test("find stops at the limit, in document order", () => {
   assert.equal(spans.length, FIND_LIMIT + 1);
   assert.deepEqual(spans[0], [0, 0, 0, 1]);
   assert.deepEqual(spans[FIND_LIMIT], [0, FIND_LIMIT, 0, FIND_LIMIT + 1]);
+});
+
+test("empty query returns without reading the DOM", () => {
+  assert.deepEqual(findRanges({} as HTMLElement, ""), { ranges: [], more: false });
+});
+
+test("find checks ancestor visibility without observing sibling content and closes on unregistration", (t) => {
+  const observed = new Map<Node, MutationObserverInit>();
+  let recheck!: () => void;
+  let disconnected = false;
+  let visible = true;
+  const body = {} as HTMLElement;
+  const pane = { parentElement: body } as HTMLElement;
+  const host = { parentElement: pane, isConnected: true, checkVisibility: () => visible } as unknown as HTMLElement;
+  class Observer {
+    constructor(callback: () => void) { recheck = callback; }
+    observe(node: Node, options: MutationObserverInit) { observed.set(node, options); }
+    disconnect() { disconnected = true; }
+  }
+  Object.defineProperties(globalThis, {
+    document: { value: { body }, configurable: true },
+    MutationObserver: { value: Observer, configurable: true },
+  });
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, "document");
+    Reflect.deleteProperty(globalThis, "MutationObserver");
+  });
+  const states: boolean[] = [];
+  const unregister = registerFindTarget({ current: host }, { current: {} });
+  const stop = watchFindTarget(host, () => states.push(isFindTarget(host)));
+  assert.deepEqual([...observed.keys()], [host, pane, body]);
+  for (const options of observed.values()) {
+    assert.equal(Boolean(options.subtree), false);
+    assert.deepEqual(options.attributeFilter, ["hidden", "class"]);
+  }
+  assert.equal(isFindTarget(host), true);
+  visible = false;
+  recheck();
+  visible = true;
+  unregister();
+  assert.deepEqual(states, [false, false]);
+  stop();
+  assert.equal(disconnected, true);
 });

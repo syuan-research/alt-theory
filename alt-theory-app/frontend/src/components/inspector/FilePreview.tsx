@@ -1,7 +1,6 @@
 import { isImagePath, isHtmlPath } from "../../../../shared/artifact-types";
 import { ArtifactView, PreviewOpenError } from "./ArtifactView";
 import { TabularDataView } from "./TabularDataView";
-import { useShell } from "@/context/ShellContext";
 import { useContextMenu } from "@/components/shell/ContextMenu";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { t } from "@/i18n";
@@ -12,9 +11,8 @@ import {
   loadFileContent,
   saveFileContent,
   previewModes,
-  isEditable,
   isTabularDataPath,
-  MAX_TEXT_EDIT_BYTES,
+  fileReadOnlyMessage,
   type FileContent,
   type FileRef,
   type PreviewMode,
@@ -23,19 +21,26 @@ import { useWordWrap } from "@/lib/readerPrefs";
 import { useHotkey } from "@/lib/hotkeys";
 import { textPatch, useFindBound, useFindTarget } from "@/lib/find";
 import {
+  acceptFileLoad,
   clearDraft,
   afterWrites,
   draftKey,
   flushDraft,
   getDraft,
   getFileBase,
-  hasFileBase,
+  getFileView,
+  hasFileConflict,
+  hasOpenFileEditor,
+  setFileConflict,
+  refreshFile,
+  shouldRefreshFile,
+  useFileDraft,
   registerPagehideFlush,
   setDraft as cacheDraft,
   setFileBase,
 } from "@/lib/fileDrafts";
 import { useApp } from "@/context/AppProvider";
-import { desktopFiles } from "@/lib/native";
+import { desktopFiles, openPath } from "@/lib/native";
 
 /** Typing pause before an edit saves itself (owner ruling 2026-09-28). */
 const AUTOSAVE_MS = 1000;
@@ -52,7 +57,7 @@ function persist(owner: FileOwner, ref: FileRef, key: string, options: SaveOptio
       ...options,
     });
     // A conflict copy went to a sibling; this file's disk version is unchanged.
-    if (!options.conflictCopy) setFileBase(key, saved);
+    if (!options.conflictCopy) setFileBase(key, { ...saved, content: text });
     return saved;
   });
 }
@@ -86,6 +91,7 @@ function TextFilePreview({
   onModeChange,
   onSaved,
   footer,
+  visible,
 }: {
   sessionId: string | null;
   draftPrimaryDir?: string | null;
@@ -99,19 +105,18 @@ function TextFilePreview({
   onModeChange: (mode: PreviewMode) => void;
   onSaved?: (content: FileContent) => void;
   footer?: ReactNode;
+  visible: boolean;
 }) {
   const [controlsHost, setControlsHost] = useState<HTMLDivElement | null>(null);
-  const [file, setFile] = useState<FileContent | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [draft, setDraft] = useState<string | null>(null);
   const [status, setStatus] = useState<{ text: string; failed?: boolean }>({ text: "" });
-  const [conflict, setConflict] = useState(false);
 
   const owner = sessionId ?? (draftPrimaryDir !== undefined ? { primaryDir: draftPrimaryDir } : null);
   const hasFile = Boolean(fileRef || (absolutePath && desktopFiles()));
   const key = owner !== null && fileRef
     ? draftKey(sessionId ?? `draft:${draftPrimaryDir}`, fileRef.root, fileRef.path) : absolutePath ?? "";
 
+  const { file, draft, conflict } = useFileDraft(key);
   const modes = previewModes(path, {
     hasDiff: Boolean(diff),
     hasFile,
@@ -126,8 +131,6 @@ function TextFilePreview({
   // Latest-value refs so stable callbacks (hotkey, timer) never go stale.
   const keyRef = useRef(key);
   keyRef.current = key;
-  const conflictRef = useRef(conflict);
-  conflictRef.current = conflict;
   const onSavedRef = useRef(onSaved);
   onSavedRef.current = onSaved;
   const timer = useRef(0);
@@ -156,7 +159,7 @@ function TextFilePreview({
   const save = useCallback(
     async (options: SaveOptions = {}): Promise<void> => {
       window.clearTimeout(timer.current);
-      if (owner === null || !fileRef) return;
+      if (owner === null || !fileRef || !getFileView(key)?.editable) return;
       const saveKey = key;
       try {
         const done = await persist(owner, fileRef, saveKey, options);
@@ -164,18 +167,13 @@ function TextFilePreview({
         if (options.conflictCopy) {
           // The text went to a sibling; this editor shows the original as it
           // now is on disk (callers that follow the copy navigate on onSaved).
-          discardRef.current();
+          if (getDraft(saveKey) === null) discardRef.current();
           const name = done.result.path.split("/").at(-1) ?? done.result.path;
           setStatus({ text: t("Saved as {name}.", { name }) });
           onSavedRef.current?.(done.result);
           return;
         }
-        setConflict(false);
-        // Keep the very text the textarea shows, so React leaves its value
-        // — and with it the undo history — alone.
-        setFile({ ...done.result, content: done.text });
-        const newer = getDraft(saveKey); // typing went on during the write
-        setDraft(newer);
+        const newer = getDraft(saveKey);
         setStatus({ text: newer === null ? t("Saved.") : "" });
         onSavedRef.current?.(done.result);
       } catch (e) {
@@ -183,7 +181,7 @@ function TextFilePreview({
         if (e instanceof ApiError && e.status === 409) {
           // Changed on disk since it loaded: autosave pauses until the user
           // picks discard / copy / overwrite. The text stays in the draft.
-          setConflict(true);
+          if (getDraft(saveKey) !== null) setFileConflict(saveKey);
           setStatus({ text: "" });
           return;
         }
@@ -197,18 +195,15 @@ function TextFilePreview({
 
   useEffect(() => {
     editOpened.current = active === "edit";
-    setFile(null);
     setError(null);
     setStatus({ text: "" });
-    setConflict(false);
-    setDraft(null);
     if (!hasFile || (media && active === "rendered") || isImagePath(path)) return;
     const loadKey = key;
     let cancelled = false;
-    let editable = false;
+    const resumeDraft = !hasOpenFileEditor(loadKey);
     const unregisterPagehide = loadKey
       ? registerPagehideFlush(loadKey, () => {
-        if (editable && !conflictRef.current && owner !== null && fileRef && getDraft(loadKey) !== null) {
+        if (getFileView(loadKey)?.editable && !hasFileConflict(loadKey) && owner !== null && fileRef && getDraft(loadKey) !== null) {
           void persist(owner, fileRef, loadKey).catch(() => undefined);
         }
       })
@@ -216,18 +211,17 @@ function TextFilePreview({
     // Wait out a write from an earlier visit, so the load never reads the
     // disk from before our own save.
     afterWrites(loadKey)
-      .then(() => loadFileContent(owner, fileRef, absolutePath))
-      .then((loaded) => {
+      .then(async () => {
         if (cancelled) return;
-        editable = loaded.editable;
+        const before = getFileBase(loadKey);
+        const loaded = await loadFileContent(owner, fileRef, absolutePath);
+        if (cancelled) return;
         // Text still parked here means its write failed: it comes back and
         // retries against the version it was written over (a changed file
         // then shows the conflict bar instead of being overwritten).
         const parked = getDraft(loadKey);
-        if (parked === null || !hasFileBase(loadKey)) setFileBase(loadKey, loaded);
-        setFile(loaded);
-        setDraft(parked);
-        if (parked !== null && loaded.editable) void saveRef.current();
+        acceptFileLoad(loadKey, loaded, before);
+        if (resumeDraft && parked !== null && loaded.editable && !hasFileConflict(loadKey)) void saveRef.current();
       })
       .catch((e) => !cancelled && setError(e instanceof Error ? e.message : t("The current file is not available.")));
     return () => {
@@ -236,7 +230,7 @@ function TextFilePreview({
       window.clearTimeout(timer.current);
       // Leaving the file (another file, conversation, closing the pane)
       // saves at once; a failure keeps the draft for the next visit.
-      if (editable && owner !== null && fileRef && getDraft(loadKey) !== null) {
+      if (getFileView(loadKey)?.editable && !hasFileConflict(loadKey) && owner !== null && fileRef && getDraft(loadKey) !== null) {
         persist(owner, fileRef, loadKey).catch(() => undefined);
       }
     };
@@ -250,42 +244,27 @@ function TextFilePreview({
     .map((row) => row.sessionId);
   const runningKey = running.join("|");
   const seenRunning = useRef(running);
+  const wasVisible = useRef(visible);
   useEffect(() => {
     const finished = seenRunning.current.some((id) => !running.includes(id));
     seenRunning.current = running;
-    if (!finished || !hasFile || media || getDraft(key) !== null) return;
-    const loadKey = key;
-    afterWrites(loadKey)
-      .then(() => {
-        const before = getFileBase(loadKey);
-        return loadFileContent(owner, fileRef, absolutePath).then((loaded) => ({ loaded, before }));
-      })
-      .then(({ loaded, before }) => {
-        if (keyRef.current !== loadKey || getDraft(loadKey) !== null) return;
-        // A save landed during the fetch: its version wins over this read.
-        if (getFileBase(loadKey) !== before || loaded.updatedAt === before?.updatedAt) return;
-        setFileBase(loadKey, loaded);
-        setFile(loaded);
-      })
-      .catch(() => undefined);
-  }, [runningKey]);
+    const becameVisible = visible && !wasVisible.current;
+    wasVisible.current = visible;
+    if (!shouldRefreshFile(visible, finished, becameVisible) || !hasFile || media) return;
+    let current = true;
+    void refreshFile(key, () => loadFileContent(owner, fileRef, absolutePath),
+      () => current && keyRef.current === key).catch(() => undefined);
+    return () => { current = false; };
+  }, [runningKey, visible, key]);
 
   const doDiscard = useCallback(() => {
     window.clearTimeout(timer.current);
-    setConflict(false);
     setStatus({ text: "" });
-    setDraft(null);
     if (owner === null || !fileRef) return;
     const clearKey = key;
     clearDraft(clearKey);
-    loadFileContent(owner, fileRef, absolutePath)
-      .then((loaded) => {
-        // A late return must not clobber whatever file the pane shows now.
-        if (keyRef.current !== clearKey) return;
-        setFileBase(clearKey, loaded);
-        setFile(loaded);
-      })
-      .catch(() => undefined);
+    void refreshFile(clearKey, () => loadFileContent(owner, fileRef, absolutePath),
+      () => keyRef.current === clearKey).catch(() => undefined);
   }, [key]);
 
   const discardRef = useRef(doDiscard);
@@ -293,20 +272,19 @@ function TextFilePreview({
 
   const onChangeDraft = (value: string) => {
     if (!key) return;
-    setDraft(value);
     cacheDraft(key, value);
     setStatus({ text: "" });
     window.clearTimeout(timer.current);
     // During the conflict bar nothing saves until the user picks.
-    if (!conflictRef.current) timer.current = window.setTimeout(() => void saveRef.current(), AUTOSAVE_MS);
+    if (!hasFileConflict(key)) timer.current = window.setTimeout(() => void saveRef.current(), AUTOSAVE_MS);
   };
 
   // Ctrl+S saves now. Registered in the conflict bar too, so it never falls
   // through to the browser's save-page default; it does nothing there.
   const hotkeySave = useCallback(() => {
-    if (!conflictRef.current) void saveRef.current();
+    if (!hasFileConflict(keyRef.current)) void saveRef.current();
   }, []);
-  useHotkey("save", active === "edit" ? hotkeySave : null);
+  useHotkey("save", visible && active === "edit" ? hotkeySave : null);
 
   // The raw text of a file is one view, with one name for every file
   // (owner 2026-11-25; it used to be called File for files without a
@@ -333,7 +311,7 @@ function TextFilePreview({
           value={draft ?? file.content}
           onChange={(event) => onChangeDraft(event.target.value)}
           onBlur={() => {
-            if (getDraft(key) !== null && !conflictRef.current) void save();
+            if (getDraft(key) !== null && !hasFileConflict(key)) void save();
           }}
           onScroll={(event) => {
             scrollSeen.current.textarea = event.currentTarget.scrollTop;
@@ -413,7 +391,7 @@ function TextFilePreview({
     else textarea.scrollTop = scrollSeen.current.card;
   }, [active, mirrored]);
 
-  const tooLargeToEdit = file?.size != null && fileRef !== null && isEditable(fileRef) && file.size > MAX_TEXT_EDIT_BYTES;
+  const readOnlyMessage = fileReadOnlyMessage(file, fileRef);
 
   const actionsBar = () => {
     if (active !== "edit" || !file) return null;
@@ -451,8 +429,15 @@ function TextFilePreview({
             {label(m)}
           </button>
         ))}
-        {tooLargeToEdit ? (
-          <span className="change-preview-time">{t("Files over 1 MiB are view-only.")}</span>
+        {readOnlyMessage ? (
+          <span className="change-preview-time">
+            {t(readOnlyMessage)}
+            {file?.readOnlyReason === "encoding" && absolutePath ? (
+              <button type="button" className="flat" onClick={() => {
+                void openPath(absolutePath).catch((error) => window.alert(String(error)));
+              }}>{t("Open with default app")}</button>
+            ) : null}
+          </span>
         ) : file?.updatedAt ? (
           <span className="change-preview-time">
             {t("Updated {time}", { time: new Date(file.updatedAt).toLocaleTimeString() })}
@@ -542,18 +527,9 @@ const DiffLines = memo(function DiffLines({ diff }: { diff: string }) {
   );
 });
 
-function FilePreviewWithTargetRevision(props: Parameters<typeof TextFilePreview>[0]) {
-  const shell = useShell();
-  const revision = shell.target?.revision ?? 0;
+export const FilePreview = memo(function FilePreview({
+  revision,
+  ...props
+}: Parameters<typeof TextFilePreview>[0] & { revision: number }) {
   return <TextFilePreview key={revision} {...props} />;
-}
-
-export const FilePreview = memo(function FilePreview(props: Parameters<typeof TextFilePreview>[0] & {
-  /** Bumped by the caller to reload an image or page; a record preview takes it from the view's target. */
-  revision?: number;
-}) {
-  if (props.revision !== undefined) {
-    return <TextFilePreview key={props.revision} {...props} />;
-  }
-  return <FilePreviewWithTargetRevision {...props} />;
 });

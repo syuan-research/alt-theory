@@ -4,14 +4,23 @@ import {
   isEditable,
   MAX_TEXT_EDIT_BYTES,
   previewModes,
+  type FileContent,
 } from "./fileContent.ts";
 import {
+  acceptFileLoad,
   clearDraft,
   draftKey,
   flushDraft,
   getDraft,
   getFileBase,
-  hasFileBase,
+  getFileView,
+  hasFileConflict,
+  setFileConflict,
+  flushFileDraftsOnPagehide,
+  refreshFile,
+  registerPagehideFlush,
+  shouldRefreshFile,
+  subscribeFileDraft,
   remapFileDraft,
   setDraft,
   setFileBase,
@@ -85,20 +94,108 @@ test("remapFileDraft moves draft text and disk base version on rename; evictSess
   const kept = draftKey("s-keep", "working", "primary/keep.md");
 
   setDraft(from, "unsaved edit");
-  setFileBase(from, { updatedAt: "2026-12-04T00:00:00Z", folderPath: "/p" });
+  setFileBase(from, snapshot("original", "v1"));
   setDraft(kept, "stay");
-  setFileBase(kept, { updatedAt: "2026-12-04T00:00:01Z", folderPath: "/p" });
+  setFileBase(kept, snapshot("other", "v2"));
 
   remapFileDraft(from, to);
   assert.equal(getDraft(from), null);
-  assert.equal(hasFileBase(from), false);
+  assert.equal(getFileBase(from), undefined);
   assert.equal(getDraft(to), "unsaved edit");
-  assert.deepEqual(getFileBase(to), { updatedAt: "2026-12-04T00:00:00Z", folderPath: "/p" });
+  assert.deepEqual(getFileBase(to), snapshot("original", "v1"));
 
   evictSessions(["s-del"]);
   assert.equal(getDraft(to), null);
-  assert.equal(hasFileBase(to), false);
+  assert.equal(getFileBase(to), undefined);
   assert.equal(getDraft(kept), "stay");
-  assert.equal(hasFileBase(kept), true);
+  assert.equal(getFileBase(kept)?.content, "other");
   evictSessions(["s-keep"]);
+});
+
+function snapshot(content: string, updatedAt: string | null = null): FileContent {
+  return { content, updatedAt, folderPath: "/p", path: "primary/notes.md", size: content.length, editable: true };
+}
+
+test("two readers share saved content, its version, and typing across sequential edits", async () => {
+  const key = draftKey("two-readers", "working", "primary/notes.md");
+  const center: string[] = [];
+  const right: string[] = [];
+  const read = () => getDraft(key) ?? getFileBase(key)?.content ?? "";
+  const closeCenter = subscribeFileDraft(key, () => center.push(read()));
+  const closeRight = subscribeFileDraft(key, () => right.push(read()));
+  setFileBase(key, snapshot("first\nsecond", "v1"));
+  const edited = "first edited\nsecond";
+  setDraft(key, edited);
+  setFileConflict(key);
+  await flushDraft(key, async (text) => {
+    assert.equal(hasFileConflict(key), true);
+    assert.equal(getFileBase(key)?.updatedAt, "v1");
+    setFileBase(key, snapshot(text, "v2"));
+  });
+  assert.equal(read(), edited);
+  assert.equal(hasFileConflict(key), false);
+  const rightEdit = read().replace("second", "second edited");
+  setDraft(key, rightEdit);
+  await flushDraft(key, async (text) => {
+    assert.equal(getFileBase(key)?.updatedAt, "v2");
+    setFileBase(key, snapshot(text, "v3"));
+  });
+  assert.equal(getFileBase(key)?.content, "first edited\nsecond edited");
+  assert.deepEqual(center, right);
+  closeCenter();
+  closeRight();
+});
+
+test("closing one of two editors keeps the remaining pagehide save registered", () => {
+  const key = "pagehide";
+  let first = 0;
+  let second = 0;
+  const closeSecond = registerPagehideFlush(key, () => { second += 1; });
+  const closeFirst = registerPagehideFlush(key, () => { first += 1; });
+  setDraft(key, "pending");
+  closeFirst();
+  flushFileDraftsOnPagehide();
+  assert.deepEqual([first, second], [0, 1]);
+  closeSecond();
+  clearDraft(key);
+});
+
+test("only visible file readers refresh and unchanged text keeps its snapshot without a timestamp", async () => {
+  assert.equal(shouldRefreshFile(false, true, false), false);
+  assert.equal(shouldRefreshFile(true, false, true), true);
+  assert.equal(shouldRefreshFile(true, true, false), true);
+  assert.equal(shouldRefreshFile(true, false, false), false);
+  const key = draftKey("refresh", "working", "primary/notes.md");
+  const before = snapshot("before");
+  setFileBase(key, before);
+  await refreshFile(key, async () => snapshot("before"), () => true);
+  assert.equal(getFileBase(key), before);
+  const saved = snapshot("same\ntext", "v1");
+  setFileBase(key, saved);
+  await refreshFile(key, async () => snapshot("same\r\ntext", "v1"), () => true);
+  assert.equal(getFileBase(key), saved);
+  setFileBase(key, before);
+  await refreshFile(key, async () => snapshot("edited"), () => true);
+  assert.equal(getFileBase(key)?.content, "edited");
+  await refreshFile(key, async () => {
+    setDraft(key, "typed while reading");
+    return snapshot("external");
+  }, () => true);
+  assert.equal(getDraft(key), "typed while reading");
+  assert.equal(getFileBase(key)?.content, "edited");
+  await refreshFile(key, async () => assert.fail("draft must skip reload"), () => true);
+  evictSessions(["refresh"]);
+});
+
+test("an encoding change shows the readonly preview and retains the parked draft and its base", () => {
+  const key = draftKey("readonly", "working", "primary/notes.md");
+  const before = snapshot("original", "v1");
+  const readonly: FileContent = { ...snapshot("decoded", "v2"), editable: false, readOnlyReason: "encoding" };
+  setFileBase(key, before);
+  setDraft(key, "pending edit");
+  acceptFileLoad(key, readonly, before);
+  assert.equal(getFileView(key), readonly);
+  assert.equal(getFileBase(key), before);
+  assert.equal(getDraft(key), "pending edit");
+  evictSessions(["readonly"]);
 });

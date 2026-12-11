@@ -15,10 +15,9 @@ export interface FileRef {
 export interface FileContent {
   content: string;
   updatedAt: string | null;
-  /** Has a rendered form (.md, .html); everything else is source only. */
-  renderable: boolean;
-  /** The write route accepts it; false only for files over the edit cap. */
+  /** The write route accepts this file and its encoding and size allow edits. */
   editable: boolean;
+  readOnlyReason?: "encoding" | "too_large";
   size: number | null;
   /** Server-side path in FileRef form (differs after a conflict copy). */
   path: string;
@@ -41,6 +40,14 @@ export function isRenderable(path: string): boolean {
  *  user's own edits). */
 export function isEditable(ref: FileRef | null | undefined): boolean {
   return ref?.root === "records" || ref?.root === "workspace" || ref?.root === "working";
+}
+
+export function fileReadOnlyMessage(file: FileContent | undefined, ref: FileRef | null) {
+  if (file?.readOnlyReason === "encoding") return "This file is view-only because it is not UTF-8.";
+  if (file?.readOnlyReason === "too_large" || (file?.size != null && isEditable(ref) && file.size > MAX_TEXT_EDIT_BYTES)) {
+    return "Files over 1 MiB are view-only.";
+  }
+  return null;
 }
 
 export interface SaveFileOptions {
@@ -77,7 +84,7 @@ export async function loadFileContent(owner: FileOwner | null, ref: FileRef | nu
   return {
     content: data.content,
     updatedAt: data.updatedAt,
-    renderable: isRenderable(path),
+    readOnlyReason: data.readOnlyReason,
     editable: data.editable !== false && isEditable(ref) && data.size <= MAX_TEXT_EDIT_BYTES,
     size: data.size,
     path: "path" in data ? data.path : path,
@@ -103,7 +110,6 @@ export async function saveFileContent(
   return {
     content: data.content ?? content,
     updatedAt: data.updatedAt ?? null,
-    renderable: isRenderable(ref.path),
     editable: isEditable(ref) && (data.size ?? 0) <= MAX_TEXT_EDIT_BYTES,
     size: data.size ?? null,
     path: data.path ?? ref.path,

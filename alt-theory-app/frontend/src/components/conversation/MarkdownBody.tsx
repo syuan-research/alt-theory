@@ -1,5 +1,4 @@
-import { listWorkingFolders, sessionArtifactUrl } from "@/api/session-files";
-import { resolveFileLink } from "@/lib/contentLinks";
+import { sessionArtifactUrl } from "@/api/session-files";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 import { renderMarkdown } from "@/lib/markdown";
@@ -58,12 +57,7 @@ export function MarkdownBody({
   const conversation = useConversationContext();
   const fileSessionId = sessionId === undefined ? conversation.sessionId : sessionId;
   const links = useContentLinks(fileSessionId, baseFile, baseFolderPath, draftPrimaryDir);
-  const fileOwner = useMemo(() => fileSessionId ??
-    (draftPrimaryDir !== undefined ? { primaryDir: draftPrimaryDir } : null), [fileSessionId, draftPrimaryDir]);
-  const imageFolders = useMemo(() => {
-    let pending: ReturnType<typeof listWorkingFolders> | undefined;
-    return () => fileOwner !== null ? (pending ??= listWorkingFolders(fileOwner)) : Promise.resolve(null);
-  }, [fileOwner]);
+  const { owner: fileOwner, resolve } = links;
   const rootRef = useRef<HTMLDivElement>(null);
   const finishedRef = useRef<HTMLDivElement>(null);
   const tailRef = useRef<HTMLDivElement>(null);
@@ -171,17 +165,13 @@ export function MarkdownBody({
       const link = contentLink(source);
       if (link?.kind !== "file") continue;
       img.dataset.imageResolved = "true";
-      void imageFolders().then(async response => {
-        if (!response) return;
-        const folders = [...response.folders];
-        if (response.workspacePath && !folders.some(folder => folder.managed)) folders.push({ id: "managed", path: response.workspacePath, role: "secondary", managed: true, available: true });
-        const { ref } = resolveFileLink(link.address, folders, baseFile, baseFolderPath);
+      void resolve(source, true).then(async ({ ref }) => {
         if (!ref) return;
         const url = await sessionArtifactUrl(fileOwner, ref.root, ref.path);
         if (img.isConnected) img.src = url;
       }).catch(() => { /* The caption and open action remain usable on load failure. */ });
     }
-  }, [text, html, streaming, fileOwner, imageFolders, baseFile?.root, baseFile?.path, baseFolderPath]);
+  }, [text, html, streaming, fileOwner, resolve]);
 
   const onClick = (event: MouseEvent<HTMLDivElement>) => {
     const anchor = (event.target as Element).closest<HTMLAnchorElement>("a[href]");
