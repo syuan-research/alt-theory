@@ -399,7 +399,7 @@ export function WorkspaceTree() {
       )}
       <button
         type="button"
-        className="wb-note wb-note-action"
+        className="rp-note rp-note-action"
         onClick={() => shell.openSettings("folders")}
       >
         {t("Folders can be configured in Settings.")}
@@ -485,13 +485,13 @@ function RecentWorkingFiles({
       .catch(() => !cancelled && setResult({ entries: [], truncated: false }));
     return () => { cancelled = true; };
   }, [owner, folderId, refreshSignal]);
-  if (!result) return <div className="wb-note">{t("Loading…")}</div>;
+  if (!result) return <div className="rp-note">{t("Loading…")}</div>;
   // ponytail: the filter narrows the newest 200 only; the Name order searches the whole folder.
   const fileQuery = parseFileQuery(query);
   const shown = query
     ? result.entries.filter((entry) => fileQueryScore(fileQuery, entry.path.split("/").at(-1) ?? "", entry.path) > 0)
     : result.entries;
-  if (shown.length === 0) return <div className="wb-note">{t("No matching files.")}</div>;
+  if (shown.length === 0) return <div className="rp-note">{t("No matching files.")}</div>;
   return (
     <div className="working-tree">
       <RecentList
@@ -501,7 +501,7 @@ function RecentWorkingFiles({
         onRename={onRename}
         onDelete={onDelete}
       />
-      {result.truncated ? <div className="wb-note">{t("Showing the 200 most recently modified files.")}</div> : null}
+      {result.truncated ? <div className="rp-note">{t("Showing the 200 most recently modified files.")}</div> : null}
     </div>
   );
 }
@@ -675,14 +675,14 @@ function WorkingTree({
     [childrenByPath, searching, activeResult],
   );
   if (searching && activeResult === null) {
-    return <div className="wb-note">{t("Searching files…")}</div>;
+    return <div className="rp-note">{t("Searching files…")}</div>;
   }
   if (entries.length === 0 && !browseError) return searching
-    ? <div className="wb-note">{t("No matching files.")}</div>
+    ? <div className="rp-note">{t("No matching files.")}</div>
     : null;
   return (
     <div className="working-tree">
-      {browseError && !searching && <div className="wb-note">{browseError}</div>}
+      {browseError && !searching && <div className="rp-note">{browseError}</div>}
       <FileTree
         entries={entries}
         onOpenFile={onOpenFile}
@@ -702,7 +702,7 @@ function WorkingTree({
         revealPath={browsePath}
         memoryKey={memoryKey}
       />
-      {searching && activeResult?.truncated ? <div className="wb-note">{t("Showing the most relevant matches. Refine your search for more.")}</div> : null}
+      {searching && activeResult?.truncated ? <div className="rp-note">{t("Showing the most relevant matches. Refine your search for more.")}</div> : null}
     </div>
   );
 }

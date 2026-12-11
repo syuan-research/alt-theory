@@ -917,7 +917,6 @@
   .family-fold { position: absolute; z-index: 1; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 20px; padding: 0; border: 0; background: transparent; color: var(--text-3); cursor: pointer; }
   .family-fold i { transition: transform 0.12s; font-size: var(--fs-micro); }
   .family-fold.folded i { transform: rotate(-90deg); }
-  .badge-run { margin-left: auto; font-size: var(--fs-micro); color: var(--text-3); background: var(--card); border-radius: 999px; padding: 1px var(--space-tight); flex-shrink: 0; }
   .conversation-state { display: inline-flex; align-items: center; flex: 0 0 auto; margin-left: auto; }
   .conversation-state.ok { color: var(--color-success); }
   .conversation-state.warn { color: var(--color-warning); }
@@ -938,12 +937,20 @@
   .versions-dialog { width: min(560px, 90vw); max-height: 80vh; margin: auto; overflow: auto; padding: var(--space-column); color: var(--ink); }
   .versions-dialog::backdrop { background: rgb(0 0 0 / .25); }
   .versions-dialog header, .versions-dialog footer, .versions-dialog nav { display: flex; align-items: center; gap: var(--space-control); }
-  .versions-dialog header h2 { flex: 1; margin: 0; }
+  .versions-dialog header { align-items: flex-start; }
+  .versions-head-copy { flex: 1; min-width: 0; }
+  .versions-title-row { display: flex; align-items: center; gap: var(--space-tight); flex-wrap: wrap; }
+  .versions-dialog header h2 { margin: 0; }
+  .versions-badge { font-size: var(--fs-micro); color: var(--text-2); background: var(--card); border: 1px solid var(--hairline); border-radius: 999px; padding: 1px var(--space-tight); white-space: nowrap; }
+  .versions-badge.installed { color: var(--color-success); border-color: color-mix(in srgb, var(--color-success) 35%, var(--hairline)); }
+  .versions-sub { margin: var(--space-hair) 0 0; font-size: var(--fs-secondary); color: var(--text-3); }
   .versions-dialog nav { border-bottom: 1px solid var(--hairline); padding: var(--space-control) 0; margin-bottom: var(--space-control); }
   .versions-dialog nav button { border: 0; background: transparent; padding: var(--space-tight); cursor: pointer; }
   .versions-dialog nav button.on { background: var(--selected); border-radius: var(--r-sm); }
   .versions-dialog .version-notes { max-height: 48vh; overflow-y: auto; overscroll-behavior: contain; }
   .versions-dialog footer { justify-content: flex-end; margin-top: var(--space-control); }
+  .versions-skip-btn { margin-right: auto; border: 0; background: transparent; padding: var(--space-hair) 0; font: inherit; font-size: var(--fs-secondary); color: var(--text-3); cursor: pointer; }
+  .versions-skip-btn:hover { color: var(--ink); text-decoration: underline; }
   @keyframes spin { to { transform: rotate(360deg); } }
 
   /* search overlay */
@@ -1212,10 +1219,6 @@
   .session-row .sess.active ~ .s-time { --time-fade: var(--row-active); }
   .session-row:hover .s-time,
   .session-row:focus-within .s-time { opacity: 0; }
-  /* right-edge affordances yield the stage while the controls are up */
-  .badge-run { transition: opacity 0.12s ease; }
-  .reveal-row:hover .badge-run,
-  .reveal-row:focus-within .badge-run { opacity: 0; }
   /* Fixed one-line slot so status content can swap without resizing the band
      above the composer (that reflow jittered the whole live column). The line
      never wraps (owner 2026-10-29, option F): long labels and rotating tips
@@ -1609,6 +1612,11 @@
   }
   .rpanel .body:has(.child-conv) .child-conv { flex: 1; min-width: 0; min-height: 0; }
   .rp-empty { padding: var(--space-control) var(--space-control); font-size: var(--fs-secondary); color: var(--text-3); text-align: center; }
+  .rp-note { font-size: var(--fs-secondary); color: var(--text-3); margin-top: var(--space-tight); }
+  .rp-note-center { text-align: center; }
+  .rp-note-action { display: block; width: 100%; padding: 0; border: 0; background: none; font-family: inherit; text-align: center; cursor: pointer; }
+  .rp-note-action:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+  .file-edit-actions .rp-note { margin-top: 0; }
   .related-empty-actions { margin-top: var(--space-block); display: flex; flex-direction: column; align-items: center; gap: var(--space-tight); }
   .related-empty-actions button { padding: var(--space-hair) var(--space-hair); border: 0; background: none; color: var(--text-2); font-size: var(--fs-secondary); cursor: pointer; }
   .related-empty-actions button:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
@@ -2146,12 +2154,30 @@
   .auth-step.auth-done { color: var(--color-success); display: flex; align-items: center; gap: var(--space-tight); font-weight: 500; }
   .auth-linkrow { display: flex; align-items: center; gap: var(--space-tight); flex-wrap: wrap; }
   .auth-link-actions { display: grid; gap: var(--space-tight); margin-bottom: var(--space-control); }
+  .auth-url-row { display: flex; align-items: stretch; gap: var(--space-tight); min-width: 0; }
+  .auth-url-row .ui-btn { flex-shrink: 0; }
+  .auth-url-copy { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-tight); border: 1px solid var(--hairline); border-radius: var(--r-sm); padding: var(--space-tight) var(--space-control); background: var(--card); color: var(--ink); font: inherit; font-size: var(--fs-primary); text-align: left; cursor: pointer; }
+  .auth-url-copy:hover { border-color: var(--text-3); background: var(--hover); }
+  .auth-url-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .auth-code-copy { display: inline-flex; align-items: center; gap: var(--space-tight); border: 1px solid var(--hairline); border-radius: var(--r-sm); padding: var(--space-hair) var(--space-tight); background: var(--card); color: var(--ink); font: inherit; cursor: pointer; }
+  .auth-code-copy:hover { border-color: var(--text-3); background: var(--hover); }
+  .auth-code-copy code { border: 0; padding: 0; background: transparent; color: inherit; }
+  .auth-copy-badge { flex-shrink: 0; display: inline-flex; align-items: center; gap: var(--space-hair); font-size: var(--fs-secondary); color: var(--text-3); }
+  .auth-copy-badge.copied { color: var(--color-success); }
+  .auth-alt-row { margin-top: var(--space-control); }
+  .auth-alt-row .link-btn, .auth-error-row .link-btn { background: none; border: none; padding: 0; font: inherit; font-size: var(--fs-secondary); color: var(--text-3); cursor: pointer; text-decoration: underline; }
+  .auth-alt-row .link-btn:hover, .auth-error-row .link-btn:hover { color: var(--ink); }
+  .auth-error-row { display: flex; align-items: center; gap: var(--space-control); margin-top: var(--space-tight); }
   .auth-response { display: flex; align-items: stretch; gap: var(--space-tight); margin-top: var(--space-tight); }
-  .auth-flow .auth-response input, .auth-flow .auth-url { min-width: 0; width: 100%; border: 1px solid var(--hairline); border-radius: var(--r-sm); padding: var(--space-tight) var(--space-control); font: inherit; font-size: var(--fs-primary); color: var(--ink); background: var(--card); }
+  .auth-flow .auth-response input { min-width: 0; width: 100%; border: 1px solid var(--hairline); border-radius: var(--r-sm); padding: var(--space-tight) var(--space-control); font: inherit; font-size: var(--fs-primary); color: var(--ink); background: var(--card); }
   .auth-flow .auth-response input { flex: 1; }
   .auth-response .ui-btn { flex-shrink: 0; }
-  .auth-flow input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  .auth-flow input:focus-visible, .auth-url-copy:focus-visible, .auth-code-copy:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
   .auth-linkrow code { font-family: var(--mono); font-size: var(--fs-secondary); color: var(--text-2); background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r-sm); padding: var(--space-hair) var(--space-tight); }
+  .provider-oauth-actions { display: inline-flex; align-items: center; gap: var(--space-control); flex-shrink: 0; }
+  .provider-oauth-actions .link-btn { background: none; border: none; padding: 0; font: inherit; font-size: var(--fs-secondary); color: var(--text-2); cursor: pointer; }
+  .provider-oauth-actions .link-btn:hover { color: var(--ink); text-decoration: underline; }
+  .provider-oauth-actions .link-btn.danger { color: var(--danger); }
   .auth-trail { display: flex; flex-direction: column; gap: var(--space-hair); margin: var(--space-tight) 0 0; }
   .auth-trail .fine { margin: 0; }
   .provider-block { border-top: 1px solid var(--hairline); padding-top: var(--space-tight); margin-top: var(--space-tight); }

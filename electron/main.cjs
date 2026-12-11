@@ -184,6 +184,9 @@ function createWindow() {
     },
   });
   hardwareAcceleration.watchWindow(mainWindow);
+  mainWindow.on("focus", () => {
+    if (loadedUrl) void checkForUpdatesInBackground();
+  });
   mainWindow.webContents.on("did-finish-load", () => {
     if (startup.pageLoadedAt === null && startup.loadStartedAt !== null) {
       startup.pageLoadedAt = performance.now();
@@ -319,7 +322,8 @@ ipcMain.handle("alt:setTheme", (_event, theme, surface) => {
   }
 });
 
-const UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const UPDATE_CHECK_INTERVAL_MS = 12 * 60 * 60 * 1000;
+const UPDATE_SNOOZE_MS = 24 * 60 * 60 * 1000;
 let updateStatus = {
   currentVersion: "",
   latestVersion: null,
@@ -327,6 +331,8 @@ let updateStatus = {
   releaseNotes: null,
 };
 let showReleaseNotes = false;
+let backgroundUpdateCheck = null;
+let lastPushedUpdateStatusJson = "";
 
 function appSettingsPath() {
   return path.join(process.env.ALT_THEORY_DATA_DIR || LOCAL_DATA_DIR, "app-settings.json");
@@ -522,13 +528,35 @@ function publicUpdateStatus() {
     latest &&
       appUpdate.compareSemver(latest, updateStatus.currentVersion) > 0,
   );
-  return { ...updateStatus, newer, showReleaseNotes };
+  const stored = readAppSettingsFile().updateCheck ?? {};
+  const showUpdatePrompt = appUpdate.shouldAutoNotifyUpdate({
+    newer,
+    latestVersion: latest,
+    lastNotifiedVersion: stored.lastNotifiedVersion,
+    snoozeUntil: stored.snoozeUntil,
+  });
+  return { ...updateStatus, newer, showReleaseNotes, showUpdatePrompt };
 }
 
-function pushUpdateStatus() {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send("alt:updateStatus", publicUpdateStatus());
-  }
+function checkForUpdatesInBackground() {
+  if (backgroundUpdateCheck) return backgroundUpdateCheck;
+  backgroundUpdateCheck = runUpdateCheck({ force: false })
+    .then(() => {
+      pushUpdateStatus(true);
+    })
+    .finally(() => {
+      backgroundUpdateCheck = null;
+    });
+  return backgroundUpdateCheck;
+}
+
+function pushUpdateStatus(onlyIfChanged = false) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const status = publicUpdateStatus();
+  const serialized = JSON.stringify(status);
+  if (onlyIfChanged && serialized === lastPushedUpdateStatusJson) return;
+  lastPushedUpdateStatusJson = serialized;
+  mainWindow.webContents.send("alt:updateStatus", status);
 }
 
 function fetchGithubJson(url, onResponse) {
@@ -640,6 +668,23 @@ ipcMain.handle("alt:acknowledgeReleaseNotes", () => {
   pushUpdateStatus();
   return status;
 });
+ipcMain.handle("alt:snoozeUpdatePrompt", () => {
+  patchUpdateCheck({ snoozeUntil: new Date(Date.now() + UPDATE_SNOOZE_MS).toISOString() });
+  const status = publicUpdateStatus();
+  pushUpdateStatus();
+  return status;
+});
+ipcMain.handle("alt:dismissUpdatePrompt", (_event, version) => {
+  const target = typeof version === "string" && version.trim()
+    ? version.trim()
+    : updateStatus.latestVersion;
+  if (target) {
+    patchUpdateCheck({ lastNotifiedVersion: target, snoozeUntil: null });
+  }
+  const status = publicUpdateStatus();
+  pushUpdateStatus();
+  return status;
+});
 ipcMain.handle("alt:openExternal", async (_event, url) => {
   if (typeof url !== "string" || !/^(https?:\/\/|mailto:)/i.test(url)) {
     return false;
@@ -713,9 +758,11 @@ app.whenReady().then(async () => {
     await startBackend(codeRoot, resourceRoot);
     loadedUrl = true;
     loadShell();
-    void runUpdateCheck({ force: false }).then(() => {
-      pushUpdateStatus();
-    });
+    void checkForUpdatesInBackground();
+    const updateTimer = setInterval(() => {
+      void checkForUpdatesInBackground();
+    }, UPDATE_CHECK_INTERVAL_MS);
+    updateTimer.unref();
   } catch (err) {
     hardwareAcceleration.finishStartup();
     // Backend failed; show an error page so the user is not stuck on a blank

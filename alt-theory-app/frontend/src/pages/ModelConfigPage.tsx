@@ -3,6 +3,7 @@ import {
   deleteConfigProvider,
   fetchProviderModels as fetchSavedProviderModels,
   fetchModelsFromDraft,
+  logoutProviderAuth,
   testConnectionFromDraft,
   getConfigStatus,
   listConfigProviders,
@@ -13,12 +14,14 @@ import type {
   ApiType,
   ConfigModel,
   ConfigStatus,
+  ProviderAuthId,
   ProviderView,
   ThinkingLevel,
 } from "@/api/types";
 import { Button } from "@/components/ui/Button";
 import { MenuSelect } from "@/components/ui/MenuSelect";
 import { ModelPicker } from "@/components/conversation/ModelChip";
+import { OAuthFlowPanel } from "@/components/shell/OAuthFlowPanel";
 import { FieldFrame, TextInput } from "@/components/ui/Field";
 import { HintText } from "@/components/ui/Typography";
 import { cn } from "@/lib/cn";
@@ -288,13 +291,14 @@ function editorFingerprint(input: {
 }
 
 export function ModelConfigPage({
-  addProviderTop,
+  renderAddOAuth,
   onConfigChanged,
-  onReconnectOAuth,
 }: {
-  addProviderTop?: ReactNode;
+  renderAddOAuth?: (handlers: {
+    onSelectProvider: (name: string) => void;
+    onConnected: (provider: ProviderAuthId) => void | Promise<void>;
+  }) => ReactNode;
   onConfigChanged?: () => void | Promise<void>;
-  onReconnectOAuth?: (provider: string) => void;
 } = {}) {
   const shell = useShell();
   const app = useApp();
@@ -319,6 +323,7 @@ export function ModelConfigPage({
   const [editingName, setEditingName] = useState<string | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
   const [addingProvider, setAddingProvider] = useState(false);
+  const [inlineOAuth, setInlineOAuth] = useState<ProviderAuthId | null>(null);
   const [pendingProviderTarget, setPendingProviderTarget] = useState<string | null>(null);
   const initialized = useRef(false);
   const editorBaseline = useRef("");
@@ -357,7 +362,7 @@ export function ModelConfigPage({
     if (!isError) window.setTimeout(() => setToast(null), 3500);
   }, []);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (): Promise<ProviderView[]> => {
     setLoading(true);
     setError(null);
     void getConfigStatus()
@@ -367,9 +372,12 @@ export function ModelConfigPage({
       );
     try {
       const provs = await listConfigProviders();
-      setProviders(provs.providers || []);
+      const list = provs.providers || [];
+      setProviders(list);
+      return list;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load config");
+      return [];
     } finally {
       setLoading(false);
     }
@@ -423,11 +431,12 @@ export function ModelConfigPage({
     setTestResult(null);
   };
 
-  const openEditor = (existingName?: string) => {
+  const openEditor = (existingName?: string, sourceProviders: ProviderView[] = providers) => {
     setSaveResult(null);
+    setInlineOAuth(null);
     invalidateRequests();
     const provider = existingName
-      ? providers.find((item) => item.name === existingName)
+      ? sourceProviders.find((item) => item.name === existingName)
       : undefined;
     const nextName = existingName || "";
     const nextBaseUrl = provider?.baseUrl || "";
@@ -482,16 +491,24 @@ export function ModelConfigPage({
     invalidateRequests();
     setPendingProviderTarget(null);
     if (target.startsWith("oauth:")) {
-      setEditorOpen(false);
-      setAddingProvider(true);
-      onReconnectOAuth?.(target.slice("oauth:".length));
+      const providerId = target.slice("oauth:".length) as ProviderAuthId;
+      if (providers.some((item) => item.name === providerId)) {
+        openEditor(providerId);
+        setInlineOAuth(providerId);
+      } else {
+        setInlineOAuth(null);
+        setEditorOpen(false);
+        setAddingProvider(true);
+      }
     } else if (target === "add") {
+      setInlineOAuth(null);
       setEditorOpen(false);
       setEditingName(null);
       setAddingProvider(true);
     } else if (target === "close") {
       if (editingName) openEditor(editingName);
       else {
+        setInlineOAuth(null);
         setEditorOpen(false);
         setAddingProvider(true);
       }
@@ -644,10 +661,12 @@ export function ModelConfigPage({
   const testConnection = async () => {
     const trimmedName = name.trim();
     const trimmedBaseUrl = baseUrl.trim();
-    if (!trimmedName || (!editingOAuth && !trimmedBaseUrl) || !firstModelId) {
+    if (!trimmedName || (!editingOAuth && (!trimmedBaseUrl || !firstModelId))) {
       setTestResult({
         ok: false,
-        message: t("Provider name, Base URL, and at least one model id are needed first."),
+        message: editingOAuth
+          ? t("Provider name is needed first.")
+          : t("Provider name, Base URL, and at least one model id are needed first."),
       });
       return;
     }
@@ -659,7 +678,7 @@ export function ModelConfigPage({
     setFetchResult(null);
     try {
       const result = editingOAuth
-        ? await fetchSavedProviderModels(trimmedName).then(() => ({ modelId: firstModelId }))
+        ? await testConnectionFromDraft({ provider: trimmedName })
         : await testConnectionFromDraft({
             provider: trimmedName,
             baseUrl: trimmedBaseUrl,
@@ -668,10 +687,15 @@ export function ModelConfigPage({
             modelId: firstModelId,
           });
       if (!current()) return;
-      setTestResult({
-        ok: true,
-        message: t("Connected — {modelId} answered.", { modelId: result.modelId }),
-      });
+      const message =
+        result.verification === "oauth-models"
+          ? t("OAuth connected — verified live model list ({count} models).", {
+              count: String(result.modelCount),
+            })
+          : result.verification === "oauth-credentials"
+            ? t("OAuth credentials verified. Send a message to test a specific model.")
+            : t("Connected — {modelId} answered.", { modelId: result.modelId });
+      setTestResult({ ok: true, message });
     } catch (err) {
       if (!current()) return;
       setTestResult({
@@ -681,6 +705,39 @@ export function ModelConfigPage({
     } finally {
       if (current()) setTesting(false);
     }
+  };
+
+  const disconnectOAuth = (providerName: string) => {
+    app.requestConfirm({
+      message: t('Disconnect OAuth login for "{name}"?', { name: providerName }),
+      confirmLabel: t("Disconnect"),
+      onConfirm: () => {
+        void (async () => {
+          try {
+            await logoutProviderAuth(providerName as ProviderAuthId);
+            setInlineOAuth(null);
+            showToast(t("Disconnected {name}", { name: providerName }));
+            const [nextProviders] = await Promise.all([refresh(), onConfigChanged?.()]);
+            const stillPresent = nextProviders.find((item) => item.name === providerName);
+            if (stillPresent) {
+              openEditor(providerName, nextProviders);
+            } else if (nextProviders.length > 0) {
+              const fallback = nextProviders.find((item) => item.active) ?? nextProviders[0];
+              openEditor(fallback.name, nextProviders);
+            } else {
+              setEditorOpen(false);
+              setEditingName(null);
+              setAddingProvider(true);
+            }
+          } catch (err) {
+            showToast(
+              err instanceof Error ? err.message : t("Disconnect failed"),
+              true,
+            );
+          }
+        })();
+      },
+    });
   };
 
   const fetchModels = async () => {
@@ -909,12 +966,21 @@ export function ModelConfigPage({
           <section className="provider-detail">
             {addingProvider ? (
               <div className="provider-add-panel">
-                {addProviderTop ? (
+                {renderAddOAuth ? (
                   <>
                     <p className="provider-section-label">
                       {t("Sign in with an official account (OAuth)")}
                     </p>
-                    {addProviderTop}
+                    {renderAddOAuth({
+                      onSelectProvider: (providerName) => requestProviderTarget(`provider:${providerName}`),
+                      onConnected: async (provider) => {
+                        const [nextProviders] = await Promise.all([refresh(), onConfigChanged?.()]);
+                        showToast(t("Connected to {name}", { name: provider }));
+                        if (nextProviders.some((item) => item.name === provider)) {
+                          openEditor(provider, nextProviders);
+                        }
+                      },
+                    })}
                     <div className="provider-add-divider" />
                   </>
                 ) : null}
@@ -970,7 +1036,7 @@ export function ModelConfigPage({
               <h3 className="text-[length:var(--fs-title)] font-semibold text-ink">
                 {editingName ? editingName : t("New provider")}
               </h3>
-              {editingName ? (
+              {editingName && !editingOAuth ? (
                 <button
                   type="button"
                   className="provider-delete"
@@ -1008,20 +1074,45 @@ export function ModelConfigPage({
 
             <div className="mt-4 space-y-4">
               {editingOAuth ? (
-                <div className="provider-default-note flex items-center justify-between gap-3">
-                  <span>
-                    {t("Connected.")}
-                    {editingName ? ` · ${editingName}` : ""}
-                  </span>
-                  <button
-                    type="button"
-                    className="link-btn"
-                    onClick={() => requestProviderTarget(`oauth:${editingName}`)}
-                  >
-                    {reconnectTarget === `oauth:${editingName}`
-                      ? t("Reconnect")
-                      : t("Sign in again")}
-                  </button>
+                <div className="space-y-2">
+                  <div className="provider-default-note flex items-center justify-between gap-3">
+                    <span>
+                      {reconnectTarget === `oauth:${editingName}` ? t("Needs sign-in.") : t("Connected.")}
+                      {editingName ? ` · ${editingName}` : ""}
+                    </span>
+                    <div className="provider-oauth-actions">
+                      <button
+                        type="button"
+                        className="link-btn"
+                        onClick={() => setInlineOAuth(editingName as ProviderAuthId)}
+                      >
+                        {reconnectTarget === `oauth:${editingName}`
+                          ? t("Reconnect")
+                          : t("Sign in again")}
+                      </button>
+                      <button
+                        type="button"
+                        className="link-btn danger"
+                        onClick={() => editingName && disconnectOAuth(editingName)}
+                      >
+                        {t("Disconnect")}
+                      </button>
+                    </div>
+                  </div>
+                  {inlineOAuth && inlineOAuth === editingName ? (
+                    <OAuthFlowPanel
+                      providerId={inlineOAuth}
+                      onConnected={async (provider) => {
+                        setInlineOAuth(null);
+                        showToast(t("Connected to {name}", { name: provider }));
+                        const [nextProviders] = await Promise.all([refresh(), onConfigChanged?.()]);
+                        if (nextProviders.some((item) => item.name === provider)) {
+                          openEditor(provider, nextProviders);
+                        }
+                      }}
+                      onCancel={() => setInlineOAuth(null)}
+                    />
+                  ) : null}
                 </div>
               ) : (
                 <>

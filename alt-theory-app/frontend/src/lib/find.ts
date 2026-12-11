@@ -189,7 +189,7 @@ export function findNote(el: HTMLElement): string | undefined {
 export function watchFindTarget(el: HTMLElement, recheck: () => void): () => void {
   const observer = new MutationObserver(recheck);
   for (let parent: HTMLElement | null = el; parent; parent = parent.parentElement) {
-    observer.observe(parent, { attributes: true, subtree: false, attributeFilter: ["hidden", "class"] });
+    observer.observe(parent, { attributes: true, subtree: false });
     if (parent === document.body) break;
   }
   targetChanges.add(recheck);

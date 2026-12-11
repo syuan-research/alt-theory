@@ -7,6 +7,7 @@ import type {
   Permission,
   ProviderAuthFlow,
   ProviderAuthId,
+  ProviderAuthMethod,
   ProviderView,
   UpsertProviderInput,
 } from "./types";
@@ -31,11 +32,18 @@ export async function listProviderAuthStatus(): Promise<{
 }
 
 export async function startProviderAuth(
-  provider: ProviderAuthId
+  provider: ProviderAuthId,
+  method?: ProviderAuthMethod,
 ): Promise<ProviderAuthFlow> {
   return fetchJson(
     `/api/config/auth/providers/${encodeURIComponent(provider)}/login`,
-    { method: "POST" }
+    method
+      ? {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ method }),
+        }
+      : { method: "POST" },
   );
 }
 
@@ -401,6 +409,11 @@ export async function setActiveModel(
     body: JSON.stringify({ provider, model, thinkingLevel }),
   });
 }
+export type ConnectionTestResult =
+  | { ok: true; modelId: string; verification?: "model-reply" }
+  | { ok: true; verification: "oauth-models"; modelCount: number }
+  | { ok: true; verification: "oauth-credentials" };
+
 export async function testConnectionFromDraft(input: {
   provider: string;
   baseUrl?: string;
@@ -408,8 +421,8 @@ export async function testConnectionFromDraft(input: {
   apiKey?: string;
   keyStorage?: "literal" | "env";
   modelId?: string;
-}): Promise<{ ok: true; modelId: string }> {
-  return fetchJson<{ ok: true; modelId: string }>("/api/config/test-connection", {
+}): Promise<ConnectionTestResult> {
+  return fetchJson<ConnectionTestResult>("/api/config/test-connection", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),

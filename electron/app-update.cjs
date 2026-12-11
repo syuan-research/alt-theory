@@ -71,6 +71,22 @@ function shouldShowReleaseNotes(currentVersion, lastSeenVersion, existingInstall
     : existingInstall;
 }
 
+function shouldAutoNotifyUpdate({
+  newer,
+  latestVersion,
+  lastNotifiedVersion,
+  snoozeUntil,
+  now = Date.now(),
+}) {
+  if (!newer || !latestVersion) return false;
+  if (lastNotifiedVersion && compareSemver(latestVersion, lastNotifiedVersion) <= 0) {
+    return false;
+  }
+  const snoozeMs = typeof snoozeUntil === "number" ? snoozeUntil : Date.parse(snoozeUntil ?? "") || 0;
+  if (snoozeMs && now < snoozeMs) return false;
+  return true;
+}
+
 function githubEndpoints(currentVersion, owner, repo) {
   const base = `https://api.github.com/repos/${owner}/${repo}`;
   return isPrerelease(currentVersion)
@@ -125,4 +141,5 @@ module.exports = {
   pickNewer,
   findUpdate,
   shouldShowReleaseNotes,
+  shouldAutoNotifyUpdate,
 };

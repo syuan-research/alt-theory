@@ -494,12 +494,16 @@ export interface ProviderAuthPrompt {
   }[];
 }
 
+export type ProviderAuthMethod = "browser" | "device";
+
 export interface ProviderAuthFlow {
   flowId: string;
   provider: ProviderAuthId;
   status: "running" | "connected" | "error" | "cancelled";
   events: ProviderAuthEvent[];
   prompt?: ProviderAuthPrompt;
+  method?: ProviderAuthMethod;
+  alternateMethod?: ProviderAuthMethod;
   error?: string;
 }
 

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { fetchPermanentDeletionFiles } from "@/api/conversation-files";
 import {
-  cancelProviderAuth,
   getAutoTitleSettings,
   getReviewerRecommendations,
   getCommandAllowlist,
@@ -14,17 +13,13 @@ import {
   saveLangSetting,
   type LangSettingValue,
   getDataFolder,
-  getProviderAuthFlow,
   getSkillPrecedence,
   getSubagentSettings,
   listConfigProviders,
   listProviderAuthStatus,
-  logoutProviderAuth,
-  respondToProviderAuth,
   saveAutoTitleSettings,
   saveSkillPrecedence,
   saveSubagentSettings,
-  startProviderAuth,
   getAssetDirs,
   saveAssetDirs,
   uploadRolePreset,
@@ -41,15 +36,17 @@ import {
 } from "@/api/config";
 import type {
   Permission,
-  ProviderAuthFlow,
   ProviderAuthId,
   SessionSummary,
 } from "@/api/types";
 import { PERMISSIONS, PERMISSION_LABEL, fullAccessConsequences } from "@/lib/permission";
 import { setApprovalReviewer, setShowAllApprovalModes, useApprovalReviewer } from "@/lib/approvalReviewer";
 import { ModelConfigPage } from "@/pages/ModelConfigPage";
-import { authConnectEntryStep } from "@/lib/authConnect";
-import { copyText } from "@/lib/clipboard";
+import {
+  OAUTH_PROVIDER_ICONS,
+  OAuthFlowPanel,
+  oauthProviderLabel,
+} from "@/components/shell/OAuthFlowPanel";
 import { MenuSelect } from "@/components/ui/MenuSelect";
 import { Button } from "@/components/ui/Button";
 import {
@@ -378,31 +375,16 @@ function TrashPanel() {
 
 function ModelsPanel() {
   const app = useApp();
-  const [configVersion, setConfigVersion] = useState(0);
-  const [reconnectRequest, setReconnectRequest] = useState<{
-    provider: ProviderAuthId;
-    id: number;
-  } | null>(null);
-  const refreshConfig = useCallback(() => {
-    setConfigVersion((version) => version + 1);
-    void app.refreshLocalConfig();
-  }, [app.refreshLocalConfig]);
-
   return (
     <div className="set-panel models-panel">
       <ModelConfigPage
-        key={configVersion}
         onConfigChanged={app.refreshLocalConfig}
-        onReconnectOAuth={(provider) =>
-          setReconnectRequest({ provider: provider as ProviderAuthId, id: Date.now() })
-        }
-        addProviderTop={
+        renderAddOAuth={({ onSelectProvider, onConnected }) => (
           <AuthConnectCard
-            onChanged={refreshConfig}
-            openRequest={reconnectRequest}
-            onOpenRequestHandled={() => setReconnectRequest(null)}
+            onSelectProvider={onSelectProvider}
+            onConnected={onConnected}
           />
-        }
+        )}
       />
     </div>
   );
@@ -747,384 +729,65 @@ function AgentsPanel() {
 }
 
 export function AuthConnectCard({
-  onChanged,
-  openRequest,
-  onOpenRequestHandled,
+  onSelectProvider,
+  onConnected,
 }: {
-  onChanged: () => void;
-  openRequest?: { provider: ProviderAuthId; id: number } | null;
-  onOpenRequestHandled?: () => void;
+  onSelectProvider?: (provider: ProviderAuthId) => void;
+  onConnected?: (provider: ProviderAuthId) => void | Promise<void>;
 }) {
-  // Presentation only: one icon and the localized name per provider id. The
-  // provider LIST itself comes from the server status response, whose ids
-  // mirror the server's single PROVIDER_AUTH_IDS source. Names stay t()
-  // literals so the i18n key scanner catalogues them.
-  const PROVIDER_ICONS: Record<string, string> = {
-    openrouter: "ph-compass",
-    xai: "ph-lightning",
-    "openai-codex": "ph-code",
-    "github-copilot": "ph-github-logo",
-    "kimi-coding": "ph-moon",
-  };
-  const PROVIDER_NAMES: Record<string, string> = {
-    openrouter: t("OpenRouter"),
-    xai: t("Grok"),
-    "openai-codex": t("ChatGPT (Codex)"),
-    "github-copilot": t("GitHub Copilot"),
-    "kimi-coding": t("Kimi For Coding"),
-  };
-  const providerName = (id: ProviderAuthId | string, fallback: string) =>
-    PROVIDER_NAMES[id] ?? fallback;
-  // Known Pi prompt/event wording restated in plain language; anything not
-  // listed passes through unchanged. The information Pi gives must reach the
-  // user, not the jargon (owner ruling 2026-09-03).
-  const PLAIN_AUTH_TEXT: Record<string, string> = {
-    "GitHub Enterprise URL/domain (blank for github.com)": t(
-      "Company GitHub server address — leave blank for a normal GitHub account"
-    ),
-    "Enabling models...": t(
-      "Turning on the models included with your subscription…"
-    ),
-    "Complete login in your browser, or paste the authorization code / redirect URL here:": t("Complete sign-in in your browser, or paste the authorization code or redirect URL below."),
-  };
-  const plainAuthText = (text: string) => PLAIN_AUTH_TEXT[text] ?? text;
-  const [flow, setFlow] = useState<{
-    provider: { id: ProviderAuthId; name: string };
-    step: "manage" | "link" | "waiting" | "done";
-    auth?: ProviderAuthFlow;
-    error?: string;
+  const [activeProvider, setActiveProvider] = useState<{
+    id: ProviderAuthId;
+    name: string;
   } | null>(null);
   const [authProviders, setAuthProviders] = useState<
     { provider: ProviderAuthId; name: string; connected: boolean }[]
   >([]);
-  const [input, setInput] = useState("");
-  const [linkCopied, setLinkCopied] = useState(false);
-  const authLinkEvent = [...(flow?.auth?.events ?? [])].reverse().find(
-    (event) => event.type === "auth_url" || event.type === "device_code"
-  );
-  const authUrl = authLinkEvent?.type === "auth_url" ? authLinkEvent.url
-    : authLinkEvent?.type === "device_code" ? authLinkEvent.verificationUri : null;
-  const connected = useMemo(
-    () =>
-      new Set(
-        authProviders
-          .filter((provider) => provider.connected)
-          .map((provider) => provider.provider)
-      ),
-    [authProviders]
-  );
 
-  const refreshStatus = async () => {
+  const refreshStatus = useCallback(async () => {
     setAuthProviders((await listProviderAuthStatus()).providers);
-  };
-
-  useEffect(() => {
-    void refreshStatus();
   }, []);
 
   useEffect(() => {
-    if (!openRequest) return;
-    const provider = authProviders.find(
-      (item) => item.provider === openRequest.provider
-    );
-    if (provider)
-      setFlow({
-        provider: {
-          id: provider.provider,
-          name: providerName(provider.provider, provider.name),
-        },
-        step: authConnectEntryStep(provider.connected, true),
-        error: undefined,
-      });
-    onOpenRequestHandled?.();
-  }, [openRequest, onOpenRequestHandled, authProviders]);
-
-  useEffect(() => {
-    const auth = flow?.auth;
-    if (!auth || auth.status !== "running") return;
-    let stopped = false;
-    let timer = 0;
-    const poll = async () => {
-      try {
-        const next = await getProviderAuthFlow(auth.flowId);
-        if (stopped) return;
-        setFlow((current) =>
-          current
-            ? {
-                ...current,
-                auth: next,
-                step: next.status === "connected" ? "done" : "waiting",
-                error: next.status === "error" ? next.error : undefined,
-              }
-            : current
-        );
-        if (next.status === "connected") {
-          await refreshStatus();
-          onChanged();
-          return;
-        }
-        if (next.status === "running") {
-          timer = window.setTimeout(poll, 500);
-        }
-      } catch (error) {
-        if (!stopped) {
-          setFlow((current) =>
-            current
-              ? {
-                  ...current,
-                  error:
-                    error instanceof Error
-                      ? error.message
-                      : "Authentication failed",
-                }
-              : current
-          );
-        }
-      }
-    };
-    timer = window.setTimeout(poll, 250);
-    return () => {
-      stopped = true;
-      window.clearTimeout(timer);
-    };
-  }, [flow?.auth?.flowId, flow?.auth?.status, onChanged]);
-
-  useEffect(() => {
-    if (!authUrl) return;
-    let stopped = false;
-    setLinkCopied(false);
-    void copyText(authUrl).then((copied) => { if (!stopped) setLinkCopied(copied); });
-    return () => { stopped = true; };
-  }, [authUrl]);
-
-  const start = async () => {
-    if (!flow) return;
-    setInput("");
-    setLinkCopied(false);
-    setFlow({ ...flow, auth: undefined, step: "waiting", error: undefined });
-    try {
-      const auth = await startProviderAuth(flow.provider.id);
-      setFlow((current) =>
-        current ? { ...current, step: "waiting", auth } : current
-      );
-    } catch (error) {
-      setFlow((current) =>
-        current
-          ? {
-              ...current,
-              error:
-                error instanceof Error ? error.message : "Authentication failed",
-            }
-          : current
-      );
-    }
-  };
-
-  const respond = async (value: string) => {
-    if (!flow?.auth?.prompt) return;
-    const next = await respondToProviderAuth(
-      flow.auth.flowId,
-      flow.auth.prompt.id,
-      value
-    );
-    setInput("");
-    setFlow({ ...flow, auth: next });
-  };
-
-  const cancel = async () => {
-    if (flow?.auth?.status === "running") {
-      await cancelProviderAuth(flow.auth.flowId).catch(() => {});
-    }
-    setFlow(null);
-  };
-
-  const disconnect = async () => {
-    if (!flow) return;
-    await logoutProviderAuth(flow.provider.id);
-    await refreshStatus();
-    onChanged();
-    setFlow(null);
-  };
-
-  const latestEvent = flow?.auth?.events.at(-1);
-  const deviceEvent = [...(flow?.auth?.events ?? [])]
-    .reverse()
-    .find((event) => event.type === "device_code");
-  // Every message-bearing event in order (consecutive duplicates collapsed),
-  // each restated in plain wording where the raw text is jargon.
-  const authTrail = [...(flow?.auth?.events ?? [])]
-    .map((event) =>
-      event.type === "info"
-        ? event.message
-        : event.type === "progress"
-          ? event.message
-          : event.type === "auth_url"
-            ? event.instructions
-            : null
-    )
-    .filter((line): line is string => Boolean(line))
-    .map(plainAuthText)
-    .filter((line, index, all) => line !== all[index - 1]);
+    void refreshStatus();
+  }, [refreshStatus]);
 
   return (
     <div className="oauth-options">
-      {!flow ? (
+      {!activeProvider ? (
         <div className="auth-providers">
           {authProviders.map((p) => (
             <button
+              type="button"
               key={p.provider}
               className="auth-provider"
-              onClick={() =>
-                setFlow({
-                  provider: {
-                    id: p.provider,
-                    name: providerName(p.provider, p.name),
-                  },
-                  step: authConnectEntryStep(connected.has(p.provider), false),
-                  error: undefined,
-                })
-              }
+              onClick={() => {
+                if (p.connected && onSelectProvider) {
+                  onSelectProvider(p.provider);
+                  return;
+                }
+                setActiveProvider({
+                  id: p.provider,
+                  name: oauthProviderLabel(p.provider, p.name),
+                });
+              }}
             >
-              <i className={`ph ${PROVIDER_ICONS[p.provider] ?? "ph-sign-in"}`} />
-              <span className="apn">{providerName(p.provider, p.name)}</span>
-              {connected.has(p.provider) ? <span className="aps">{t("Connected")}</span> : null}
+              <i className={`ph ${OAUTH_PROVIDER_ICONS[p.provider] ?? "ph-sign-in"}`} />
+              <span className="apn">{oauthProviderLabel(p.provider, p.name)}</span>
+              {p.connected ? <span className="aps">{t("Connected")}</span> : null}
             </button>
           ))}
         </div>
       ) : (
-        <div className="auth-flow">
-          <div className="auth-flow-head">
-            <span>
-              {flow.step === "manage" ? (
-                <strong>{flow.provider.name}</strong>
-              ) : (
-                <>
-                  {t("Sign in to ")} <strong>{flow.provider.name}</strong>
-                </>
-              )}
-            </span>
-            <button className="link-btn" onClick={cancel}>
-              {t("Cancel")}
-            </button>
-          </div>
-          {flow.step === "manage" ? (
-            <>
-              <p className="auth-step">{t("Connected.")}</p>
-              <div className="auth-linkrow">
-                <button className="link-btn" onClick={disconnect}>
-                  {t("Disconnect")}
-                </button>
-                <button className="link-btn" onClick={() => void start()}>
-                  {t("Sign in again")}
-                </button>
-              </div>
-            </>
-          ) : flow.step === "link" ? (
-            <>
-              <p className="auth-step">
-                {connected.has(flow.provider.id)
-                  ? t("This account needs to sign in again.")
-                  : t("Open the provider sign-in flow and approve access.")}
-              </p>
-              <div className="auth-linkrow">
-                <button
-                  className="add-btn"
-                  onClick={start}
-                >
-                  {t("Start sign-in")}
-                </button>
-                {connected.has(flow.provider.id) ? (
-                  <button className="link-btn" onClick={disconnect}>
-                    {t("Disconnect")}
-                  </button>
-                ) : null}
-              </div>
-            </>
-          ) : flow.step === "waiting" ? (
-            <>
-              {!flow.auth?.prompt ? <p className="auth-step">
-                {latestEvent?.type === "progress"
-                    ? plainAuthText(latestEvent.message)
-                    : latestEvent?.type === "auth_url"
-                      ? plainAuthText(latestEvent.instructions || "") ||
-                        t("Finish signing in in your browser.")
-                      : latestEvent?.type === "device_code"
-                        ? t("Enter this code in the provider page:")
-                        : t("Preparing the secure sign-in flow…")}
-              </p> : null}
-              {authUrl ? (
-                <div className="auth-link-actions">
-                  <p className="fine" role="status">{linkCopied ? t("Sign-in link copied. Paste it into your preferred browser.") : t("Copy the sign-in link to open it in your preferred browser.")}</p>
-                  <div className="auth-linkrow">
-                    <Button variant="secondary" onClick={() => void copyText(authUrl).then(setLinkCopied)}>{t("Copy sign-in link")}</Button>
-                    <Button variant="secondary" onClick={() => window.open(authUrl, "_blank", "noopener,noreferrer")}>{t("Open in browser")}</Button>
-                  </div>
-                  <input className="auth-url" readOnly value={authUrl} aria-label={t("Sign-in link")} onFocus={(event) => event.target.select()} />
-                </div>
-              ) : null}
-              {deviceEvent?.type === "device_code" ? (
-                <div className="auth-linkrow">
-                  <code>{deviceEvent.userCode}</code>
-                </div>
-              ) : null}
-              {/* Full trail of what the provider flow said so far, so no
-                  Pi-issued hint is hidden by a later state. */}
-              {authTrail.length > 1 ? (
-                <div className="auth-trail">
-                  {authTrail.map((line, index) => (
-                    <p className="fine" key={index}>
-                      {line}
-                    </p>
-                  ))}
-                </div>
-              ) : null}
-              {flow.auth?.prompt ? <p className="auth-step">{plainAuthText(flow.auth.prompt.message)}</p> : null}
-              {flow.auth?.prompt?.type === "select" ? (
-                <div className="auth-linkrow">
-                  {flow.auth.prompt.options?.map((option) => (
-                    <button
-                      key={option.id}
-                      className="add-btn"
-                      onClick={() => void respond(option.id)}
-                    >
-                      {option.label}
-                    </button>
-                  ))}
-                </div>
-              ) : flow.auth?.prompt ? (
-                <form className="auth-response" onSubmit={(event) => { event.preventDefault(); void respond(input); }}>
-                  <input
-                    value={input}
-                    type={
-                      flow.auth.prompt.type === "secret" ? "password" : "text"
-                    }
-                    placeholder={flow.auth.prompt.placeholder}
-                    aria-label={plainAuthText(flow.auth.prompt.message)}
-                    onChange={(event) => setInput(event.target.value)}
-                  />
-                  <Button
-                    type="submit"
-                    variant="primary"
-                    disabled={!input}
-                  >
-                    {t("Continue")}
-                  </Button>
-                </form>
-              ) : null}
-              {flow.error ? <p className="fine">{flow.error}</p> : null}
-            </>
-          ) : (
-            <>
-              <p className="auth-step auth-done">
-                <i className="ph ph-check" /> {t("Connected to ")}
-                {t(flow.provider.name)}
-              </p>
-              <p className="fine">
-                {t("Connected. Choose one of this provider's models below.")}
-              </p>
-            </>
-          )}
-        </div>
+        <OAuthFlowPanel
+          providerId={activeProvider.id}
+          providerName={activeProvider.name}
+          onConnected={async (provider) => {
+            await refreshStatus();
+            setActiveProvider(null);
+            await onConnected?.(provider);
+          }}
+          onCancel={() => setActiveProvider(null)}
+        />
       )}
     </div>
   );

@@ -13,6 +13,7 @@ export interface AppUpdateStatus {
   newer: boolean;
   releaseNotes?: string | null;
   showReleaseNotes?: boolean;
+  showUpdatePrompt?: boolean;
 }
 
 export type AppUpdateError = "github-response" | "no-response";
@@ -46,6 +47,8 @@ interface AltElectron {
   getUpdateStatus?(): Promise<AppUpdateStatus>;
   checkForUpdates?(): Promise<AppUpdateCheck>;
   acknowledgeReleaseNotes?(): Promise<AppUpdateStatus>;
+  snoozeUpdatePrompt?(): Promise<AppUpdateStatus>;
+  dismissUpdatePrompt?(version?: string | null): Promise<AppUpdateStatus>;
   openExternal?(url: string): Promise<boolean>;
   onUpdateStatus?(callback: (status: AppUpdateStatus) => void): () => void;
   getViewSize?(): Promise<number>;
@@ -164,6 +167,14 @@ export async function checkForUpdates(): Promise<AppUpdateCheck | null> {
 
 export async function acknowledgeReleaseNotes(): Promise<AppUpdateStatus | null> {
   return (await bridge()?.acknowledgeReleaseNotes?.()) ?? null;
+}
+
+export async function snoozeUpdatePrompt(): Promise<AppUpdateStatus | null> {
+  return (await bridge()?.snoozeUpdatePrompt?.()) ?? null;
+}
+
+export async function dismissUpdatePrompt(version?: string | null): Promise<AppUpdateStatus | null> {
+  return (await bridge()?.dismissUpdatePrompt?.(version)) ?? null;
 }
 
 export async function openExternal(url: string): Promise<boolean> {

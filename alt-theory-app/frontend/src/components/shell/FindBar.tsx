@@ -186,6 +186,7 @@ export function FindBar() {
     const observer = new MutationObserver(() => {
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
+        if (hostRef.current?.el !== host.el) return;
         if (!isFindTarget(host.el)) {
           close();
           return;
@@ -204,7 +205,7 @@ export function FindBar() {
       attributeFilter: ["hidden", "open", "class"],
     });
     const stopWatching = watchFindTarget(host.el, () => {
-      if (!isFindTarget(host.el)) close();
+      if (hostRef.current?.el === host.el && !isFindTarget(host.el)) close();
     });
     const box = scrollerOf(host.el) ?? host.el;
     const resize = new ResizeObserver(() => relayout());

@@ -946,10 +946,12 @@ function assembleAltTheoryServer(
       res.status(400).json({ error: "Unsupported OAuth provider" });
       return;
     }
+    const body = (req.body ?? {}) as { method?: unknown };
+    const method = body.method === "device" ? "device" : "browser";
     const onConnected = req.params.provider === "openai-codex"
       ? () => sessionService.setCodexImageLogin(true)
       : undefined;
-    res.status(202).json(startProviderAuth(agentConfigDir(), req.params.provider, onConnected));
+    res.status(202).json(startProviderAuth(agentConfigDir(), req.params.provider, onConnected, method));
   });
   app.post("/api/config/auth/providers/:provider/logout", async (req, res) => {
     if (!isProviderAuthId(req.params.provider)) {

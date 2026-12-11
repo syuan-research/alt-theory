@@ -431,7 +431,7 @@ export function RelatedConversationsPanel({ list }: { list: ReturnType<typeof us
       {visible.length > 0 ? (
         <button
           type="button"
-          className="wb-note wb-note-action"
+          className="rp-note rp-note-action"
           onClick={() => shell.openSettings("agents")}
         >
           {t("Subagents can be configured in Settings.")}

@@ -190,7 +190,7 @@ export function OpenFilesPanel() {
       {files.length === 0 ? (
         <div className="rp-empty">
           {sessionId || workspacePrimaryDir ? (
-            <button type="button" className="wb-note wb-note-action" disabled={creatingNote} onClick={() => void newNote()}>
+            <button type="button" className="flat" disabled={creatingNote} onClick={() => void newNote()}>
               {t("New note")}
             </button>
           ) : t("No open files.")}

@@ -295,7 +295,7 @@ function TextFilePreview({
   // Once opened, the editor stays mounted (hidden) while another mode shows,
   // so its undo history lasts until the file closes, as the user was told.
   if (active === "edit") editOpened.current = true;
-  const showEditor = file !== null && !error && editOpened.current;
+  const showEditor = Boolean(file) && !error && editOpened.current;
 
   // The mirror sits before the textarea so React never remounts it (undo,
   // focus and selection live on that element).
@@ -346,7 +346,7 @@ function TextFilePreview({
 
   // Ctrl+F searches what is shown as text; rendered HTML (a sandboxed
   // iframe) is not searchable, so the bar closes there.
-  const searchable = active === "diff" || (file !== null && !(active === "rendered" && media));
+  const searchable = active === "diff" || (Boolean(file) && !(active === "rendered" && media));
   // The mirror's relayout makes typing noticeably slower from about this size.
   const slowMirror = editText !== null && editText.length > 200_000;
   const findNote = slowMirror
@@ -414,7 +414,7 @@ function TextFilePreview({
     // Autosave's only trace: a quiet line that says it happened (or why not).
     return (
       <div className="file-edit-actions">
-        <span className={status.failed ? "conflict-note danger" : "wb-note"}>{status.text}</span>
+        <span className={status.failed ? "conflict-note danger" : "rp-note"}>{status.text}</span>
       </div>
     );
   };

@@ -63,6 +63,8 @@ test("app settings keep a cached update check across a later write", () => {
       latestVersion: "1.5.1",
       htmlUrl: "https://github.com/syuan-research/alt-theory/releases/tag/v1.5.1",
       lastSeenVersion: "1.5.0",
+      lastNotifiedVersion: "1.5.1",
+      snoozeUntil: "2026-09-06T00:00:00.000Z",
       releaseNotes: "## v1.5.1 — 2026-09-05\n\nUpdate notes.",
     },
   });
@@ -74,6 +76,8 @@ test("app settings keep a cached update check across a later write", () => {
     latestVersion: "1.5.1",
     htmlUrl: "https://github.com/syuan-research/alt-theory/releases/tag/v1.5.1",
     lastSeenVersion: "1.5.0",
+    lastNotifiedVersion: "1.5.1",
+    snoozeUntil: "2026-09-06T00:00:00.000Z",
     releaseNotes: "## v1.5.1 — 2026-09-05\n\nUpdate notes.",
   });
 });

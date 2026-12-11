@@ -12,6 +12,13 @@ const update = require(
   compareSemver(left: string, right: string): number;
   parseRepo(pkg: unknown): { owner: string; repo: string } | null;
   shouldShowReleaseNotes(current: string, previous: string | undefined, existing: boolean): boolean;
+  shouldAutoNotifyUpdate(opts: {
+    newer: boolean;
+    latestVersion: string | null;
+    lastNotifiedVersion?: string | null;
+    snoozeUntil?: string | number | null;
+    now?: number;
+  }): boolean;
   githubEndpoints(current: string, owner: string, repo: string): string;
   pickNewer(
     current: string,
@@ -75,5 +82,27 @@ test("repository url on package.json names the GitHub repo", () => {
       },
     }),
     { owner: "syuan-research", repo: "alt-theory" },
+  );
+});
+
+test("auto-notify prompt respects skipped version and 24h snooze", () => {
+  const now = Date.parse("2026-12-11T10:00:00.000Z");
+  assert.equal(update.shouldAutoNotifyUpdate({ newer: false, latestVersion: "2.2.0", now }), false);
+  assert.equal(update.shouldAutoNotifyUpdate({ newer: true, latestVersion: "2.2.0", now }), true);
+  assert.equal(
+    update.shouldAutoNotifyUpdate({ newer: true, latestVersion: "2.2.0", lastNotifiedVersion: "2.2.0", now }),
+    false,
+  );
+  assert.equal(
+    update.shouldAutoNotifyUpdate({ newer: true, latestVersion: "2.2.1", lastNotifiedVersion: "2.2.0", now }),
+    true,
+  );
+  assert.equal(
+    update.shouldAutoNotifyUpdate({ newer: true, latestVersion: "2.2.0", snoozeUntil: "2026-12-12T09:59:59.000Z", now }),
+    false,
+  );
+  assert.equal(
+    update.shouldAutoNotifyUpdate({ newer: true, latestVersion: "2.2.0", snoozeUntil: "2026-12-11T09:59:59.000Z", now }),
+    true,
   );
 });

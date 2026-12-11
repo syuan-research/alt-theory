@@ -77,7 +77,8 @@ test("find checks ancestor visibility without observing sibling content and clos
   assert.deepEqual([...observed.keys()], [host, pane, body]);
   for (const options of observed.values()) {
     assert.equal(Boolean(options.subtree), false);
-    assert.deepEqual(options.attributeFilter, ["hidden", "class"]);
+    assert.equal(options.attributes, true);
+    assert.equal(options.attributeFilter, undefined);
   }
   assert.equal(isFindTarget(host), true);
   visible = false;

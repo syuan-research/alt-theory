@@ -34,6 +34,8 @@ contextBridge.exposeInMainWorld("altElectron", {
   getUpdateStatus: () => ipcRenderer.invoke("alt:getUpdateStatus"),
   checkForUpdates: () => ipcRenderer.invoke("alt:checkForUpdates"),
   acknowledgeReleaseNotes: () => ipcRenderer.invoke("alt:acknowledgeReleaseNotes"),
+  snoozeUpdatePrompt: () => ipcRenderer.invoke("alt:snoozeUpdatePrompt"),
+  dismissUpdatePrompt: (version) => ipcRenderer.invoke("alt:dismissUpdatePrompt", version),
   openExternal: (url) => ipcRenderer.invoke("alt:openExternal", url),
   onUpdateStatus: (callback) => {
     const listener = (_event, status) => callback(status);

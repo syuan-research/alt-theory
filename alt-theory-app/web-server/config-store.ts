@@ -332,7 +332,17 @@ async function resolvedProviderApiKey(
   provider: string,
 ): Promise<string | undefined> {
   const runtime = await runtimeFor(agentDir);
-  return (await runtime.getAuth(provider))?.auth.apiKey;
+  const auth = (await runtime.getAuth(provider))?.auth;
+  if (auth?.apiKey) return auth.apiKey;
+  if (auth?.headers) {
+    for (const [key, value] of Object.entries(auth.headers)) {
+      if (key.toLowerCase() === "authorization" && typeof value === "string") {
+        const match = value.match(/^Bearer\s+(.+)$/i);
+        return match ? match[1]!.trim() : value.trim() || undefined;
+      }
+    }
+  }
+  return undefined;
 }
 
 function resolveEnvApiKey(envName: string): string {
@@ -1686,6 +1696,11 @@ export function agentConfigDir(): string {
  * completion request against the draft's endpoint/key/model. Works for
  * manual-model providers where the /models fetch cannot validate anything.
  */
+export type ConnectionTestResult =
+  | { ok: true; modelId: string; verification: "model-reply" }
+  | { ok: true; verification: "oauth-models"; modelCount: number }
+  | { ok: true; verification: "oauth-credentials" };
+
 export async function testProviderConnectionFromDraft(
   agentDir: string,
   input: {
@@ -1696,10 +1711,22 @@ export async function testProviderConnectionFromDraft(
     keyStorage?: "literal" | "env";
     modelId?: string;
   },
-): Promise<{ ok: true; modelId: string }> {
+): Promise<ConnectionTestResult> {
   assertValidProviderName(input.provider);
   assertValidApiType(input.api);
   assertNotCommandKey(input.apiKey);
+  if (!input.baseUrl && storedCredential(agentDir, input.provider)?.type === "oauth") {
+    const token = await resolvedProviderApiKey(agentDir, input.provider);
+    if (!token) {
+      throw new ConfigValidationError("OAuth login could not be refreshed. Sign in again.");
+    }
+    const block = readModelsFile(agentDir).providers?.[input.provider];
+    if (input.provider === "xai" || input.provider === "openai-codex" || block?.baseUrl) {
+      const models = await fetchProviderModels(agentDir, input.provider);
+      return { ok: true, verification: "oauth-models", modelCount: models.length };
+    }
+    return { ok: true, verification: "oauth-credentials" };
+  }
   if (!input.baseUrl) {
     throw new ConfigValidationError("Connection test needs a Base URL.");
   }
@@ -1781,7 +1808,7 @@ export async function testProviderConnectionFromDraft(
       signal: AbortSignal.timeout(15000),
     });
     if (response.ok) {
-      return { ok: true, modelId: input.modelId };
+      return { ok: true, modelId: input.modelId, verification: "model-reply" };
     }
     const detail = (await response.text().catch(() => "")).slice(0, 200);
     errors.push(

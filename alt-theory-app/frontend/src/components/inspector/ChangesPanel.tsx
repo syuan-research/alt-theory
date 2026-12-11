@@ -267,12 +267,12 @@ export function ChangesPanel() {
                   </button>
                 ))}
             {!isClosed && group?.capped ? (
-              <div className="wb-note">{t("Deeper folders are grouped here.")}</div>
+              <div className="rp-note">{t("Deeper folders are grouped here.")}</div>
             ) : null}
           </div>
         );
       })}
-      <div className="wb-note wb-note-center">{t("Files directly edited by agents are shown here.")}</div>
+      <div className="rp-note rp-note-center">{t("Files directly edited by agents are shown here.")}</div>
       {menu.element}
     </div>
   );

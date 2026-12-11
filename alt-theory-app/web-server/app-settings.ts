@@ -141,6 +141,8 @@ export interface AppSettings {
     latestVersion?: string | null;
     htmlUrl?: string | null;
     lastSeenVersion?: string;
+    lastNotifiedVersion?: string | null;
+    snoozeUntil?: string | null;
     releaseNotes?: string | null;
   };
 }
@@ -352,6 +354,14 @@ export function readAppSettingsWithWarning(dataDir: string): {
                 : {}),
               ...(typeof parsed.updateCheck.lastSeenVersion === "string"
                 ? { lastSeenVersion: parsed.updateCheck.lastSeenVersion }
+                : {}),
+              ...(typeof parsed.updateCheck.lastNotifiedVersion === "string" ||
+              parsed.updateCheck.lastNotifiedVersion === null
+                ? { lastNotifiedVersion: parsed.updateCheck.lastNotifiedVersion }
+                : {}),
+              ...(typeof parsed.updateCheck.snoozeUntil === "string" ||
+              parsed.updateCheck.snoozeUntil === null
+                ? { snoozeUntil: parsed.updateCheck.snoozeUntil }
                 : {}),
               ...(typeof parsed.updateCheck.releaseNotes === "string" || parsed.updateCheck.releaseNotes === null
                 ? { releaseNotes: parsed.updateCheck.releaseNotes }

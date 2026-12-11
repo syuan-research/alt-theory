@@ -43,17 +43,22 @@ export interface ProviderAuthPromptView {
   }[];
 }
 
+export type ProviderAuthMethod = "browser" | "device";
+
 export interface ProviderAuthFlowView {
   flowId: string;
   provider: ProviderAuthId;
   status: "running" | "connected" | "error" | "cancelled";
   events: AuthEvent[];
   prompt?: ProviderAuthPromptView;
+  method?: ProviderAuthMethod;
+  alternateMethod?: ProviderAuthMethod;
   error?: string;
 }
 
 interface ProviderAuthJob {
   view: ProviderAuthFlowView;
+  preferredMethod: ProviderAuthMethod;
   abort: AbortController;
   resolvePrompt?: (value: string) => void;
   rejectPrompt?: (error: Error) => void;
@@ -89,10 +94,36 @@ function finishPrompt(job: ProviderAuthJob): void {
   delete job.view.prompt;
 }
 
+/**
+ * Auto-pick between browser and device-code login options when Pi offers a
+ * two-way method fork, so desktop users land straight in the browser flow and
+ * can switch to device code via a secondary link.
+ */
+export function resolveLoginMethodChoice(
+  prompt: AuthPrompt,
+  preferred: ProviderAuthMethod,
+): { chosenId: string; method: ProviderAuthMethod; alternateMethod: ProviderAuthMethod } | null {
+  if (prompt.type !== "select" || !prompt.options?.length) return null;
+  const matchOption = (pattern: RegExp) =>
+    prompt.options?.find((opt) => pattern.test(`${opt.id} ${opt.label}`));
+  const browser = matchOption(/browser/i);
+  const device = matchOption(/device|headless|copy[_ -]?code/i);
+  if (!browser || !device || browser.id === device.id) return null;
+  return preferred === "device"
+    ? { chosenId: device.id, method: "device", alternateMethod: "browser" }
+    : { chosenId: browser.id, method: "browser", alternateMethod: "device" };
+}
+
 function requestPrompt(
   job: ProviderAuthJob,
   prompt: AuthPrompt
 ): Promise<string> {
+  const autoChoice = resolveLoginMethodChoice(prompt, job.preferredMethod);
+  if (autoChoice) {
+    job.view.method = autoChoice.method;
+    job.view.alternateMethod = autoChoice.alternateMethod;
+    return Promise.resolve(autoChoice.chosenId);
+  }
   return new Promise((resolve, reject) => {
     const promptId = randomUUID();
     const abort = () => {
@@ -149,6 +180,7 @@ export function startProviderAuth(
   agentDir: string,
   provider: ProviderAuthId,
   onConnected?: () => void,
+  preferredMethod: ProviderAuthMethod = "browser",
 ): ProviderAuthFlowView {
   const previousId = currentByProvider.get(provider);
   if (previousId) {
@@ -164,6 +196,7 @@ export function startProviderAuth(
       status: "running",
       events: [],
     },
+    preferredMethod,
     abort: new AbortController(),
   };
   jobs.set(job.view.flowId, job);

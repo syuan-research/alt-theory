@@ -8,6 +8,7 @@ import {
   listProviderAuthStatus,
   PROVIDER_AUTH_IDS,
   PROVIDER_AUTH_NAMES,
+  resolveLoginMethodChoice,
 } from "./provider-auth.js";
 
 test("PROVIDER_AUTH_IDS stays exactly the subscription paths Alt offers", () => {
@@ -59,5 +60,30 @@ test("auth status lists every provider by name with connected flags", () => {
   assert.equal(
     status.find((entry) => entry.provider === "kimi-coding")?.connected,
     false,
+  );
+});
+
+test("resolveLoginMethodChoice auto-selects browser or device code without forcing a fork", () => {
+  const prompt = {
+    type: "select" as const,
+    message: "Select OpenAI Codex login method:",
+    options: [
+      { id: "browser", label: "Browser login (default)" },
+      { id: "device-code", label: "Device code login (headless)" },
+    ],
+  };
+  assert.deepEqual(resolveLoginMethodChoice(prompt, "browser"), {
+    chosenId: "browser",
+    method: "browser",
+    alternateMethod: "device",
+  });
+  assert.deepEqual(resolveLoginMethodChoice(prompt, "device"), {
+    chosenId: "device-code",
+    method: "device",
+    alternateMethod: "browser",
+  });
+  assert.equal(
+    resolveLoginMethodChoice({ type: "text", message: "Paste code:" }, "browser"),
+    null,
   );
 });

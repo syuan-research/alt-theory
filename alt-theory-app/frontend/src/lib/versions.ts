@@ -1,30 +1,114 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { acknowledgeReleaseNotes, checkForUpdates, getUpdateStatus, hasNativeBridge,
-  onUpdateStatus, type AppUpdateError, type AppUpdateStatus } from "./native";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  acknowledgeReleaseNotes,
+  checkForUpdates,
+  dismissUpdatePrompt,
+  getUpdateStatus,
+  hasNativeBridge,
+  onUpdateStatus,
+  openExternal,
+  snoozeUpdatePrompt,
+  type AppUpdateError,
+  type AppUpdateStatus,
+} from "./native";
+
+export type VersionsAutoReason = "updated" | "available" | null;
 
 /** Kept once by the shell; every entry opens the same version window. */
 export function useVersions() {
   const [status, setStatus] = useState<AppUpdateStatus | null>(null);
-  const [open, setOpen] = useState(false);
+  const [open, setOpenState] = useState(false);
+  const [autoReason, setAutoReason] = useState<VersionsAutoReason>(null);
   const [checking, setChecking] = useState(false);
   const [checked, setChecked] = useState(false);
   const [error, setError] = useState<AppUpdateError | null>(null);
+  const statusRef = useRef<AppUpdateStatus | null>(null);
+  statusRef.current = status;
+  const openRef = useRef(false);
+  openRef.current = open;
+  const autoReasonRef = useRef<VersionsAutoReason>(null);
+  autoReasonRef.current = autoReason;
+  const suppressedPromptVersionRef = useRef<string | null>(null);
+
+  const setOpen = useCallback((nextOpen: boolean) => {
+    if (nextOpen) setAutoReason(null);
+    setOpenState(nextOpen);
+  }, []);
+
   useEffect(() => {
     if (!hasNativeBridge()) return;
     let alive = true;
     const receive = (next: AppUpdateStatus | null) => {
       if (!alive) return;
       setStatus(next);
-      if (next?.showReleaseNotes) setOpen(true);
+      if (openRef.current) return;
+      if (next?.showReleaseNotes) {
+        setAutoReason("updated");
+        setOpenState(true);
+      } else if (
+        next?.showUpdatePrompt &&
+        next.latestVersion &&
+        suppressedPromptVersionRef.current !== next.latestVersion
+      ) {
+        setAutoReason("available");
+        setOpenState(true);
+      }
     };
     void getUpdateStatus().then(receive).catch(() => {});
     const stop = onUpdateStatus(receive);
     return () => { alive = false; stop(); };
   }, []);
+
   const close = useCallback(() => {
-    setOpen(false);
-    void acknowledgeReleaseNotes().then(setStatus).catch(() => {});
+    const reason = autoReasonRef.current;
+    const current = statusRef.current;
+    if (current?.latestVersion && (reason === "available" || current.showUpdatePrompt)) {
+      suppressedPromptVersionRef.current = current.latestVersion;
+    }
+    setOpenState(false);
+    setAutoReason(null);
+    if (current?.showReleaseNotes) {
+      void acknowledgeReleaseNotes().then(setStatus).catch(() => {});
+    }
+    if (reason === "available" && current?.showUpdatePrompt) {
+      void snoozeUpdatePrompt().then(setStatus).catch(() => {});
+    }
   }, []);
+
+  const snoozeUpdate = useCallback(() => {
+    if (statusRef.current?.latestVersion) {
+      suppressedPromptVersionRef.current = statusRef.current.latestVersion;
+    }
+    setOpenState(false);
+    setAutoReason(null);
+    if (statusRef.current?.showReleaseNotes) {
+      void acknowledgeReleaseNotes().then(setStatus).catch(() => {});
+    }
+    void snoozeUpdatePrompt().then(setStatus).catch(() => {});
+  }, []);
+
+  const skipUpdateVersion = useCallback(() => {
+    const latestVersion = statusRef.current?.latestVersion;
+    if (latestVersion) {
+      suppressedPromptVersionRef.current = latestVersion;
+    }
+    setOpenState(false);
+    setAutoReason(null);
+    if (statusRef.current?.showReleaseNotes) {
+      void acknowledgeReleaseNotes().then(setStatus).catch(() => {});
+    }
+    void dismissUpdatePrompt(latestVersion).then(setStatus).catch(() => {});
+  }, []);
+
+  const openDownloadPage = useCallback((url: string) => {
+    void openExternal(url);
+    const latestVersion = statusRef.current?.latestVersion;
+    if (latestVersion) {
+      suppressedPromptVersionRef.current = latestVersion;
+      void dismissUpdatePrompt(latestVersion).then(setStatus).catch(() => {});
+    }
+  }, []);
+
   const check = useCallback(async () => {
     setChecking(true);
     setChecked(false);
@@ -44,8 +128,34 @@ export function useVersions() {
     }
   }, []);
   return useMemo(
-    () => ({ status, open, setOpen, close, check, checking, checked, error }),
-    [status, open, close, check, checking, checked, error],
+    () => ({
+      status,
+      open,
+      autoReason,
+      setOpen,
+      close,
+      snoozeUpdate,
+      skipUpdateVersion,
+      openDownloadPage,
+      check,
+      checking,
+      checked,
+      error,
+    }),
+    [
+      status,
+      open,
+      autoReason,
+      setOpen,
+      close,
+      snoozeUpdate,
+      skipUpdateVersion,
+      openDownloadPage,
+      check,
+      checking,
+      checked,
+      error,
+    ],
   );
 }
 
