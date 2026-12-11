@@ -293,7 +293,7 @@ const catalog: Record<string, string> = {
   "Earlier messages are restored from MiniMax Code’s saved snapshots. Continuation uses its saved summary.": "從 MiniMax Code 的快照還原較早的訊息，接續時使用已儲存的摘要。",
   "Some earlier MiniMax Code messages are unavailable. Continuation uses its saved summary.": "部分較早的 MiniMax Code 訊息無法還原，接續時使用已儲存的摘要。",
   "MiniMax Code runtime records are saved separately.": "MiniMax Code 的執行時記錄會分開儲存。",
-  "Antigravity imports the recoverable messages and tool activity. Native checkpoints and unsupported content stay in the source records.": "匯入 Antigravity 中可恢復的訊息和工具活動。原生檢查點及暫未支援的內容保存在來源記錄中。",
+  "Antigravity imports the recoverable messages and tool activity. Unsupported content stays in the source records.": "匯入 Antigravity 中可恢復的訊息和工具活動。暫未支援的內容保存在來源記錄中。",
   "The older Antigravity transcript may contain truncated text or tool output.": "舊版 Antigravity 的對話日誌可能含有截斷的文字或工具輸出。",
   "Clear": "清除",
   "Close": "關閉",

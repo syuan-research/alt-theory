@@ -280,10 +280,13 @@ changes in the write-ahead log. It recovers user and assistant text, thinking,
 supported inline images, and tool results linked to their calls. Earlier
 `.pb` conversations use the accompanying Antigravity transcript when present.
 Preflight identifies that source to the user because the log can truncate
-messages and tool output. Native checkpoints, separately stored subagent
-conversations, and unsupported content are outside the active context.
-Registration saves the read source steps or transcript under
-`records/source-context/` and uses the shared Pi registration flow.
+messages and tool output. Completed context checkpoints map to Pi compaction
+entries and carry the readable continuation summary and captured user requests.
+Both full and shorter imports can use or supply a summary through the shared
+import flow.
+Separately stored subagent conversations and unsupported content stay outside
+the active context. A full import saves the read source steps or transcript
+under `records/source-context/`.
 
 ### MiniMax Code
 

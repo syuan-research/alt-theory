@@ -95,6 +95,10 @@ interface Step {
   failed?: boolean;
   truncated?: boolean;
   media?: Array<{ type: "image"; mimeType: string; data: string }>;
+  checkpoint?: {
+    summary: string;
+    retainedRequests?: Array<{ text: string; media?: Step["media"] }>;
+  };
 }
 
 function nativeUserText(fields: Fields): string {
@@ -205,6 +209,24 @@ function nativeStep(row: NativeStep): Step {
       const error = nested(nested(fields, 24), 3);
       return { ...step, text: fieldText(error, 1) || fieldText(error, 2) };
     }
+    case "CHECKPOINT": {
+      // CortexStepCheckpoint stores session_summary in 5, intent_only in 9,
+      // and captured_user_requests in 30 (older user_requests in 19).
+      const checkpoint = nested(fields, 30);
+      if (row.status !== 3 || !fields.has(30) || number(checkpoint, 9)) return step;
+      const requests = blobs(checkpoint, 30).map((value) => {
+        const request = proto(value);
+        return { text: fieldText(request, 1), media: nativeMedia(request, 2) };
+      });
+      return {
+        ...step,
+        checkpoint: {
+          summary: fieldText(checkpoint, 5).trim(),
+          retainedRequests: requests.length ? requests
+            : blobs(checkpoint, 19).map((value) => ({ text: value.toString("utf8") })),
+        },
+      };
+    }
     case "GENERIC": {
       const result = nested(nested(fields, 140), 2);
       return {
@@ -248,6 +270,11 @@ function transcriptStep(row: TranscriptRow): Step {
     thinking: readText(row.thinking), calls,
     failed: ["ERROR", "CANCELED", "INVALID", "INTERRUPTED"].includes(row.status ?? ""),
     truncated: Boolean(row.truncated_fields?.length),
+    ...(row.type === "CHECKPOINT" && row.status === "DONE" ? {
+      checkpoint: {
+        summary: row.truncated_fields?.includes("content") ? "" : readText(row.content).trim(),
+      },
+    } : {}),
   };
 }
 
@@ -445,7 +472,24 @@ function projectSteps(steps: Step[], source: ImportDiscoveredSession, legacy: bo
     if (consumed.has(index)) continue;
     const at = time(step);
     const text = step.text?.trim() ?? "";
-    if (step.kind === "USER_INPUT" && (text || step.media?.length)) {
+    if (step.checkpoint) {
+      const { summary, retainedRequests } = step.checkpoint;
+      entries.append({
+        type: "compaction",
+        summary: summary || "Antigravity compacted the conversation here. Its source summary is unavailable.",
+        tokensBefore: 0,
+        details: { sourceHarness: "antigravity", sourceSummaryUnavailable: !summary },
+      }, at);
+      for (const { text, media } of retainedRequests ?? []) {
+        if (!text && !media?.length) continue;
+        entries.append({
+          type: "custom_message",
+          customType: "source-antigravity-retained-user-request",
+          content: [{ type: "text", text: `[User request retained at Antigravity compaction]\n${text}` }, ...(media ?? [])],
+          display: false,
+        }, at);
+      }
+    } else if (step.kind === "USER_INPUT" && (text || step.media?.length)) {
       entries.append({ type: "message", message: { role: "user", timestamp: at,
         content: [...(text ? [{ type: "text", text }] : []), ...(step.media ?? [])],
       } }, at);
@@ -535,7 +579,10 @@ export function preflightAntigravitySession(source: ImportDiscoveredSession): Im
       piSessionJsonl, sourceVersion: version,
       sourceFingerprint: createHash("sha256").update(raw).digest("hex"),
       transformations: [
-        "Antigravity imports the recoverable conversation. Source steps are saved separately; native checkpoints, subagent trajectories, and unsupported attachments do not become active Alt Theory history.",
+        "Antigravity imports the recoverable conversation. Source steps are saved separately; subagent trajectories and unsupported attachments do not become active Alt Theory history.",
+        ...(steps.some((step) => step.checkpoint) ? [
+          "Source compaction detected: completed Antigravity checkpoints define the continuation context.",
+        ] : []),
         ...(legacy ? ["This older Antigravity conversation uses its saved transcript, which can contain truncated text and tool output."] : []),
       ],
       sourceContextFiles: [{ filename: legacy ? "antigravity-transcript.jsonl" : "antigravity-steps.jsonl", content: raw }],

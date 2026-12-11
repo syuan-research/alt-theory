@@ -56,7 +56,7 @@ const importDetailMessages: Array<[string | RegExp, string]> = [
   ["The exact Grok tool_result image schema", "Some images from tool results appear as placeholders."],
   ["Compacted tool output uses", "Tool output cleared in the original conversation appears as a placeholder."],
   ["Provider-side backend tool calls", "Some tool activity is shown without its original results."],
-  ["Antigravity imports the recoverable conversation.", "Antigravity imports the recoverable messages and tool activity. Native checkpoints and unsupported content stay in the source records."],
+  ["Antigravity imports the recoverable conversation.", "Antigravity imports the recoverable messages and tool activity. Unsupported content stays in the source records."],
   ["This older Antigravity conversation", "The older Antigravity transcript may contain truncated text or tool output."],
   ["MiniMax Code restores earlier messages", "Earlier messages are restored from MiniMax Code’s saved snapshots. Continuation uses its saved summary."],
   ["MiniMax Code could not recover all earlier messages", "Some earlier MiniMax Code messages are unavailable. Continuation uses its saved summary."],
