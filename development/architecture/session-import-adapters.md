@@ -27,13 +27,17 @@ The import check offers a shorter import when the adapter projects a source
 compaction boundary. This keeps the latest readable summary and retained
 messages, without copying source files that contain the discarded prefix.
 For either import scope, the user can proceed without an unavailable source
-summary, enter a replacement, or use the active model to draft one before
-registering the session.
-The draft uses Pi's summary generator with recent discarded turns and up to
+summary or select Add summary to generate one during import. The dialog closes
+on submission. Summary generation and registration continue at the app shell,
+which shows the result and refreshes the project and conversation lists.
+Successful background imports highlight the new row once when the sidebar is
+open and its search is closed. The notification opens the conversation on
+demand. A failed import can reopen the checked selection with its options.
+The active model uses Pi's summary generator with recent discarded turns and up to
 50 earlier user messages, preserving the first 10 and last 40 across longer
 histories. The active model's context window bounds the request. If the recent
-segment exceeds that budget, the draft prioritizes its newest turns and the
-dialog reports the shortened input.
+segment exceeds that budget, it prioritizes its newest turns and the
+completion notification reports the shortened input.
 
 `session-import.ts` owns the `ImportAdapter` interface
 (`{harness, label, discover(), matchesPrior(), fingerprint(),

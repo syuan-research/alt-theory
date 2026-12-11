@@ -23,6 +23,7 @@ export interface ImportResult {
     | "unchanged"
     | "conflict"
     | "needs_workspace"
+    | "source_changed"
     | "refused"
     | "failed";
   sessionId: string | null;
@@ -122,7 +123,9 @@ export async function submitSessionImport(args: {
     results?: ImportResult[];
     error?: string;
   };
-  if (!response.ok) throw new Error(body.error || `Import failed (${response.status})`);
+  if (!response.ok) {
+    throw Object.assign(new Error(body.error || `Import failed (${response.status})`), { status: response.status });
+  }
   const result = body.results?.[0];
   if (!result) throw new Error("Import returned no result");
   return result;

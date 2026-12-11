@@ -53,7 +53,7 @@ export function showInList(id: string, familyId?: string): ((restoreScroll?: boo
   const row = rowOf(id);
   const family = familyId && familyId !== id ? rowOf(familyId) : null;
   const target = row ?? family;
-  if (!target) return null;
+  if (!target?.getClientRects().length) return null;
   const scrollers = new Set<HTMLElement>();
   for (const element of [row, family]) {
     const scroller = element ? scrollerOf(element) : null;
@@ -67,6 +67,17 @@ export function showInList(id: string, familyId?: string): ((restoreScroll?: boo
     row?.classList.remove(FLASH);
     family?.classList.remove(FAMILY);
     if (restoreScroll) for (const [scroller, top] of before) scroller.scrollTop = top;
+  };
+}
+
+/** One-time highlight that keeps the new scroll position. */
+export function flashInList(id: string): (() => void) | null {
+  const undo = showInList(id);
+  if (!undo) return null;
+  const timer = window.setTimeout(() => undo(false), 2500);
+  return () => {
+    window.clearTimeout(timer);
+    undo(false);
   };
 }
 

@@ -14,6 +14,7 @@ import { ConversationFilesPage } from "@/components/shell/ConversationFilesPage"
 import { ExternalAiSetupDialog } from "@/components/shell/ExternalAiSetupDialog";
 import { VersionsDialog } from "@/components/shell/VersionsDialog";
 import { ApprovalNotice } from "@/components/shell/ApprovalNotice";
+import { SessionImportDialog } from "@/components/shell/SessionImportDialog";
 import { FindBar } from "@/components/shell/FindBar";
 
 type PaneSide = "left" | "right";
@@ -225,6 +226,7 @@ export function Shell() {
       <VersionsDialog />
       <FindBar />
       {shell.surface === "app" ? null : <ApprovalNotice />}
+      <SessionImportDialog open={shell.importOpen} onClose={() => shell.setImportOpen(false)} />
       <LeftNav />
       <div
         className="pane-resizer"

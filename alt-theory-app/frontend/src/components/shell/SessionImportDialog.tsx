@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { pickDirectory } from "@/lib/native";
 import {
   fetchImportHarnesses,
@@ -13,7 +13,10 @@ import { Button } from "@/components/ui/Button";
 import { MenuSelect } from "@/components/ui/MenuSelect";
 import { useMainView } from "@/context/MainView";
 import { useApp } from "@/context/AppProvider";
+import { useShell } from "@/context/ShellContext";
 import { folderLabel } from "@/lib/sessionList";
+import { flashInList, locateInList } from "@/lib/listLocate";
+import { notifyBackground } from "@/lib/notify";
 import { t } from "@/i18n";
 import { quickFindScore, quickFindTerms } from "../../../../shared/quick-find";
 
@@ -40,43 +43,88 @@ function harnessLabel(harness: string): string {
   }
 }
 
-const importDetailMessages: Array<[string | RegExp, string]> = [
+const compactionDetailPrefixes = [
+  "Source compaction detected:",
+  "Current history is selected with OpenCode compaction semantics.",
+  "Claude Code plaintext compact summaries",
+  "Current Grok compaction metadata",
+  "MiniMax Code restores earlier messages",
+];
+
+const importDetailMessages: Array<[string | RegExp, string, (string | null)?]> = [
   ["Source compaction detected:", "Earlier messages remain visible. The imported conversation continues from after the original compaction."],
   ["Current history is selected with OpenCode compaction semantics.", "The original summary and retained messages provide the context for continuing."],
   ["Claude Code plaintext compact summaries", "The original summary is used when continuing. Earlier messages remain visible."],
   ["Current Grok compaction metadata", "Earlier compaction records are saved separately."],
-  ["Child agent sessions are indexed", "Subagent records are saved separately from the main conversation."],
-  ["Claude Code subagent JSONL", "Subagent records are saved separately from the main conversation."],
-  ["Codex inter-agent messages", "Messages between agents outside the main conversation are saved separately."],
-  ["Only the current root conversation lineage", "The current branch is imported. Other branches are saved separately."],
-  ["Current chat_history.jsonl", "The current branch is imported. Other branches are saved separately."],
-  ["Some source content could not be replayed", "Some content appears as placeholders. The original records are saved separately."],
+  ["Child agent sessions are indexed", "Subagent records are saved separately from the main conversation.", null],
+  ["Claude Code subagent JSONL", "Subagent records are saved separately from the main conversation.", null],
+  ["Codex inter-agent messages", "Messages between agents outside the main conversation are saved separately.", null],
+  ["Only the current root conversation lineage", "The current branch is imported. Other branches are saved separately.", "The current branch is imported."],
+  ["Current chat_history.jsonl", "The current branch is imported. Other branches are saved separately.", "The current branch is imported."],
+  ["Some source content could not be replayed", "Some content appears as placeholders. The original records are saved separately.", "Some content appears as placeholders."],
   ["Non-image attached files", "Non-image attachments appear as placeholders."],
   ["Tool-result attachments are replayed", "Embedded images in tool results are imported. Other attachments appear as placeholders."],
   ["The exact Grok tool_result image schema", "Some images from tool results appear as placeholders."],
   ["Compacted tool output uses", "Tool output cleared in the original conversation appears as a placeholder."],
   ["Provider-side backend tool calls", "Some tool activity is shown without its original results."],
-  ["Antigravity imports the recoverable conversation.", "Antigravity imports the recoverable messages and tool activity. Unsupported content stays in the source records."],
+  ["Antigravity imports the recoverable conversation.", "Antigravity imports the recoverable messages and tool activity. Unsupported content stays in the source records.", null],
   ["This older Antigravity conversation", "The older Antigravity transcript may contain truncated text or tool output."],
   ["MiniMax Code restores earlier messages", "Earlier messages are restored from MiniMax Code’s saved snapshots. Continuation uses its saved summary."],
   ["MiniMax Code could not recover all earlier messages", "Some earlier MiniMax Code messages are unavailable. Continuation uses its saved summary."],
-  ["MiniMax Code runtime and custom records", "MiniMax Code runtime records are saved separately."],
-  [/^\d+ Codex turn\(s\) were removed/, "Turns undone in the original conversation are saved separately."],
+  ["MiniMax Code runtime and custom records", "MiniMax Code runtime records are saved separately.", null],
+  [/^\d+ Codex turn\(s\) were removed/, "Turns undone in the original conversation are saved separately.", null],
 ];
 
-function ImportDetails({ items }: { items: string[] }) {
-  const details = items.flatMap((item) => {
+type ImportForm = {
+  harness: ImportableHarness;
+  sourceId: string;
+  workspaceOverride: string;
+  projectOverride: string;
+  fromCompaction: boolean;
+  supplementSummary: boolean;
+  preview: ImportResult;
+};
+
+type ImportJob = {
+  id: number;
+  title: string;
+  form: ImportForm;
+} & (
+  | { status: "running" }
+  | { status: "done"; sessionId: string; recentShortened?: boolean }
+  | { status: "failed"; error: string; needsCheck?: boolean }
+);
+
+function ImportDetails({ items, compaction, fromCompaction, supplementSummary }: {
+  items: string[];
+  compaction?: ImportResult["compaction"];
+  fromCompaction: boolean;
+  supplementSummary: boolean;
+}) {
+  const details = compaction ? [
+    fromCompaction
+      ? t("Earlier messages will be left out of this import.")
+      : t("The available conversation history is kept."),
+    compaction.hasSourceSummary
+      ? t("The source summary is used when continuing.")
+      : supplementSummary
+        ? t("A new summary is used when continuing.")
+        : t("The source summary is unavailable."),
+  ] : [];
+  details.push(...items.flatMap((item) => {
+    if (compaction && compactionDetailPrefixes.some((prefix) => item.startsWith(prefix))) return [];
     const match = importDetailMessages.find(([pattern]) =>
       typeof pattern === "string" ? item.startsWith(pattern) : pattern.test(item)
     );
-    return match ? [t(match[1])] : [];
-  });
+    const label = fromCompaction && match?.[2] !== undefined ? match[2] : match?.[1];
+    return label ? [t(label)] : [];
+  }));
   const unique = [...new Set(details)];
   if (!unique.length) return null;
   return (
     <details className="mt-2 text-text-secondary">
       <summary className="cursor-pointer">
-        {t("Import details ({count})", { count: unique.length })}
+        {t("Import details")}
       </summary>
       <ul className="mt-2 list-disc space-y-1 pl-5">
         {unique.map((item) => <li key={item}>{item}</li>)}
@@ -94,6 +142,9 @@ export function SessionImportDialog({
 }) {
   const app = useApp();
   const main = useMainView();
+  const shell = useShell();
+  const currentView = useRef({ main, shell });
+  currentView.current = { main, shell };
   const [harness, setHarness] = useState<ImportableHarness>("opencode");
   const [harnessOptions, setHarnessOptions] = useState<ImportHarnessInfo[]>([]);
   const [sessions, setSessions] = useState<ImportSourceSession[]>([]);
@@ -105,25 +156,24 @@ export function SessionImportDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [fromCompaction, setFromCompaction] = useState(false);
-  const [summaryDraft, setSummaryDraft] = useState("");
-  const [generating, setGenerating] = useState(false);
-  const [recentShortened, setRecentShortened] = useState(false);
-  const summaryRequest = useRef<AbortController | null>(null);
+  const [supplementSummary, setSupplementSummary] = useState(false);
+  const [jobs, setJobs] = useState<ImportJob[]>([]);
+  const nextJobId = useRef(0);
+  const locatedJobs = useRef(new Map<number, boolean>());
+  const retryJob = useRef<Extract<ImportJob, { status: "failed" }> | null>(null);
+  const checkRequest = useRef<AbortController | null>(null);
   const compaction = result?.compaction;
 
-  useEffect(() => {
-    setFromCompaction(false);
-    setSummaryDraft("");
-    setGenerating(false);
-    setRecentShortened(false);
-    return () => summaryRequest.current?.abort();
-  }, [open, harness, sourceId, compaction?.revision]);
+  useLayoutEffect(() => {
+    for (const job of jobs) {
+      if (job.status !== "done" || locatedJobs.current.has(job.id)) continue;
+      const show = shell.surface !== "settings" && !shell.leftCollapsed && !shell.searchOpen;
+      locatedJobs.current.set(job.id, show && Boolean(flashInList(job.sessionId)));
+    }
+  }, [jobs, shell.surface, shell.leftCollapsed, shell.searchOpen]);
 
   useEffect(() => {
     if (!open) return;
-    setQuery("");
-    setWorkspaceOverride("");
-    setProjectOverride("");
     void fetchImportHarnesses()
       .then((next) => {
         setHarnessOptions(next);
@@ -138,29 +188,46 @@ export function SessionImportDialog({
 
   useEffect(() => {
     if (!open) return;
+    const retry = retryJob.current;
+    if (retry && retry.form.harness !== harness) return;
+    retryJob.current = null;
     const controller = new AbortController();
+    setQuery("");
     setBusy(true);
-    setError("");
-    setResult(null);
+    setError(retry?.needsCheck ? t("The source changed. Run Import check again.") : "");
+    setWorkspaceOverride(retry?.form.workspaceOverride ?? "");
+    setProjectOverride(retry?.form.projectOverride ?? "");
+    setFromCompaction(retry?.form.fromCompaction ?? false);
+    setSupplementSummary(retry?.form.supplementSummary ?? false);
+    setResult(retry && !retry.needsCheck ? retry.form.preview : null);
+    if (retry) setSourceId(retry.form.sourceId);
     void fetchImportSessions(harness, controller.signal)
       .then((next) => {
         if (controller.signal.aborted) return;
         setSessions(next);
-        setSourceId((current) =>
-          next.some((session) => session.sourceId === current)
-            ? current
-            : next[0]?.sourceId || "",
-        );
+        if (retry && !next.some((session) => session.sourceId === retry.form.sourceId)) {
+          setResult(null);
+          setFromCompaction(false);
+          setSupplementSummary(false);
+          setWorkspaceOverride("");
+          setProjectOverride("");
+        }
+        setSourceId((current) => next.some((session) => session.sourceId === current)
+          ? current : next[0]?.sourceId || "");
       })
       .catch((reason) => {
         if (controller.signal.aborted) return;
         setSessions([]);
+        setResult(null);
         setError(reason instanceof Error ? reason.message : String(reason));
       })
       .finally(() => {
         if (!controller.signal.aborted) setBusy(false);
       });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      checkRequest.current?.abort();
+    };
   }, [open, harness]);
 
   const visibleSessions = useMemo(() => {
@@ -193,79 +260,150 @@ export function SessionImportDialog({
   }, [visibleSessions]);
 
   useEffect(() => {
-    if (!open || visibleSessions.some((session) => session.sourceId === sourceId)) {
+    if (!open || busy || visibleSessions.some((session) => session.sourceId === sourceId)) {
       return;
     }
     setSourceId(visibleSessions[0]?.sourceId ?? "");
     setWorkspaceOverride("");
     setProjectOverride("");
+    setFromCompaction(false);
+    setSupplementSummary(false);
     setResult(null);
-  }, [open, sourceId, visibleSessions]);
+  }, [open, busy, sourceId, visibleSessions]);
 
   const selected = useMemo(
     () => sessions.find((session) => session.sourceId === sourceId) ?? null,
     [sessions, sourceId],
   );
 
-  if (!open) return null;
-
-  const run = async (preflightOnly: boolean) => {
+  const checkImport = async () => {
     if (!sourceId) return;
+    const controller = new AbortController();
+    checkRequest.current = controller;
     setBusy(true);
     setError("");
     try {
       const next = await submitSessionImport({
         harness,
         sourceId,
-        preflightOnly,
+        preflightOnly: true,
         workspaceOverride: workspaceOverride || undefined,
-        projectId: preflightOnly ? undefined : projectOverride || result?.projectId || undefined,
-        fromCompaction: !preflightOnly && fromCompaction,
-        compactionRevision: compaction?.revision,
-        summary: preflightOnly ? undefined : summaryDraft,
+        signal: controller.signal,
       });
-      setResult(next);
-      if (!preflightOnly && next.sessionId) {
-        await app.refreshSessions();
-        await app.refreshWorkingFolders();
-        main.openCatalogSession(next.sessionId);
-        onClose();
-      }
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const generateSummary = async () => {
-    if (!compaction || !sourceId) return;
-    const controller = new AbortController();
-    summaryRequest.current = controller;
-    setBusy(true);
-    setGenerating(true);
-    setError("");
-    try {
-      const next = await submitSessionImport({
-        harness, sourceId, preflightOnly: true, generateSummary: true,
-        compactionRevision: compaction.revision, signal: controller.signal,
-      });
-      if (!controller.signal.aborted) {
-        setSummaryDraft(next.generatedSummary ?? "");
-        setRecentShortened(Boolean(next.recentShortened));
-      }
+      if (!controller.signal.aborted) setResult(next);
     } catch (reason) {
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
-      if (!controller.signal.aborted) {
-        setBusy(false);
-        setGenerating(false);
+      if (checkRequest.current === controller) checkRequest.current = null;
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  };
+
+  const removeJob = (id: number) => {
+    locatedJobs.current.delete(id);
+    setJobs((current) => current.filter((job) => job.id !== id));
+  };
+
+  const returnToImport = (job: Extract<ImportJob, { status: "failed" }>) => {
+    retryJob.current = job;
+    removeJob(job.id);
+    setBusy(true);
+    setHarness(job.form.harness);
+    shell.setImportOpen(true);
+  };
+
+  const openImported = (job: Extract<ImportJob, { status: "done" }>) => {
+    shell.openApp();
+    main.openCatalogSession(job.sessionId);
+    if (!locatedJobs.current.get(job.id)) locateInList(job.sessionId);
+    removeJob(job.id);
+  };
+
+  const importConversation = async () => {
+    if (!selected || result?.status !== "ready") return;
+    const form: ImportForm = {
+      harness, sourceId, workspaceOverride, projectOverride, preview: result,
+      fromCompaction: Boolean(compaction && fromCompaction),
+      supplementSummary: Boolean(compaction?.canGenerate && !compaction.hasSourceSummary && supplementSummary),
+    };
+    const title = selected.name || selected.preview || selected.sourceSessionId;
+    const job = { id: ++nextJobId.current, title, form };
+    const updateJob = (next: ImportJob) => setJobs((current) =>
+      current.some(({ id }) => id === job.id)
+        ? current.map((item) => item.id === job.id ? next : item)
+        : [...current, next],
+    );
+    if (form.supplementSummary) updateJob({ ...job, status: "running" });
+    onClose();
+    try {
+      const generated = form.supplementSummary ? await submitSessionImport({
+        harness, sourceId, preflightOnly: true, generateSummary: true, compactionRevision: compaction?.revision,
+      }) : undefined;
+      const next = await submitSessionImport({
+        harness,
+        sourceId,
+        preflightOnly: false,
+        workspaceOverride: workspaceOverride || undefined,
+        projectId: projectOverride || result.projectId || undefined,
+        fromCompaction: form.fromCompaction,
+        compactionRevision: compaction?.revision,
+        summary: generated?.generatedSummary,
+      });
+      if (!next.sessionId || !["imported", "imported_with_transformations", "unchanged"].includes(next.status)) {
+        const needsCheck = next.status === "source_changed";
+        const error = needsCheck ? t("The source changed. Run Import check again.")
+          : next.error || next.reason || t("Import status: {status}", { status: next.status });
+        updateJob({ ...job, status: "failed", error, needsCheck });
+        notifyBackground(t("Import failed"), title);
+        return;
       }
+      await Promise.all([app.refreshSessions(), app.refreshWorkingFolders()]);
+      if (form.supplementSummary) {
+        updateJob({ ...job, status: "done", sessionId: next.sessionId, recentShortened: generated?.recentShortened });
+        notifyBackground(t("Import completed"), title);
+        return;
+      }
+      currentView.current.shell.openApp();
+      currentView.current.main.openCatalogSession(next.sessionId);
+    } catch (reason) {
+      const needsCheck = reason instanceof Error && "status" in reason && reason.status === 409;
+      updateJob({ ...job, status: "failed", error: reason instanceof Error ? reason.message : String(reason), needsCheck });
+      notifyBackground(t("Import failed"), title);
     }
   };
 
   const canImport = result?.status === "ready";
   const alreadyImported = result?.status === "unchanged" && result.sessionId;
+
+  if (!open) return jobs.length > 0 ? (
+      <div className="global-import-notices" aria-label={t("Conversation imports")}>
+        {jobs.map((job) => (
+          <div key={job.id} className="global-approval-notice import-notice" role={job.status === "failed" ? "alert" : "status"}>
+            <i className={job.status === "failed" ? "ph ph-warning-circle" : job.status === "done" ? "ph ph-check-circle" : "ph ph-download-simple"} aria-hidden="true" />
+            <div className="import-notice-message">
+              <div className="truncate" title={job.title}>
+                {t(job.status === "running" ? "Importing in the background: {name}" : job.status === "done"
+                  ? "Imported {name}" : "Could not import {name}", { name: job.title })}
+              </div>
+              {job.status === "failed" && <div className="import-notice-detail">{job.error}</div>}
+              {job.status === "done" && job.recentShortened && (
+                <div className="import-notice-detail">{t("The summary uses the newest material that fit the model context.")}</div>
+              )}
+            </div>
+            {job.status === "done" ? (
+              <button type="button" className="import-notice-action" onClick={() => openImported(job)}>{t("Open")}</button>
+            ) : job.status === "failed" ? (
+              <button type="button" className="import-notice-action" onClick={() => returnToImport(job)}>{t("Return to import")}</button>
+            ) : null}
+            {job.status !== "running" && (
+              <button type="button" className="import-notice-dismiss" aria-label={t("Close notification")} onClick={() => removeJob(job.id)}>
+                <i className="ph ph-x" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+  ) : null;
 
   return (
     <div
@@ -337,6 +475,8 @@ export function SessionImportDialog({
               setWorkspaceOverride("");
               setResult(null);
               setProjectOverride("");
+              setFromCompaction(false);
+              setSupplementSummary(false);
             }}
           >
             {workspaceGroups.length === 0 ? (
@@ -401,6 +541,8 @@ export function SessionImportDialog({
                 setWorkspaceOverride(path);
                 setResult(null);
                 setProjectOverride("");
+              setFromCompaction(false);
+              setSupplementSummary(false);
               }}
             >
               {workspaceOverride ? t("Change folder…") : t("Choose replacement folder…")}
@@ -411,12 +553,6 @@ export function SessionImportDialog({
         {result?.status === "ready" ? (
           <div className="mt-4 text-sm">
             <p className="font-semibold text-ink">{t("Can be imported")}</p>
-            {!fromCompaction && result.transformations?.length ? (
-              <p className="mt-1 text-ink">
-                {t("Some source records cannot be added directly to the context. You can ask the agent to look them up and read them.")}
-              </p>
-            ) : null}
-            {!fromCompaction && <ImportDetails items={result.transformations ?? []} />}
             {compaction ? (
               <div className="mt-3 space-y-2">
                 <label className="flex items-center gap-2">
@@ -428,40 +564,32 @@ export function SessionImportDialog({
                   />
                   {t("Import from the latest compaction")}
                 </label>
-                {fromCompaction && (
-                  <p className="text-text-secondary">
-                    {t("Earlier messages will be left out of this import.")}
-                  </p>
-                )}
-                {!compaction.hasSourceSummary && (
+                {!compaction.hasSourceSummary && compaction.canGenerate && (
                   <>
-                    <p className="text-text-secondary">
-                      {t("The source summary is unavailable. You can continue without one or add a summary.")}
-                    </p>
-                    {compaction.canGenerate && (
-                      <Button variant="secondary" disabled={busy} onClick={() => void generateSummary()}>
-                        {generating ? t("Generating summary…") : t("Generate summary")}
-                      </Button>
-                    )}
-                    {recentShortened && (
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={supplementSummary}
+                        disabled={busy}
+                        onChange={(event) => setSupplementSummary(event.target.checked)}
+                      />
+                      {t("Add summary")}
+                    </label>
+                    {supplementSummary && (
                       <p className="text-text-secondary">
-                        {t("The model context was too small for all recent turns. The draft uses the newest material that fit.")}
+                        {t("Generating the summary takes a moment and continues in the background.")}
                       </p>
                     )}
-                    <label className="block">
-                      {t("Summary for continuing")}
-                      <textarea
-                        className="ui-field mt-1"
-                        rows={5}
-                        value={summaryDraft}
-                        disabled={busy}
-                        onChange={(event) => setSummaryDraft(event.target.value)}
-                      />
-                    </label>
                   </>
                 )}
               </div>
             ) : null}
+            <ImportDetails
+              items={result.transformations ?? []}
+              compaction={compaction}
+              fromCompaction={fromCompaction}
+              supplementSummary={supplementSummary}
+            />
             {(result.projectCandidates?.length ?? 0) > 1 ? (
               <label className="mt-3 block">
                 {t("Destination project")}
@@ -516,8 +644,9 @@ export function SessionImportDialog({
               {t("Open imported conversation")}
             </Button>
           ) : canImport ? (
-            <Button variant="primary" disabled={busy} onClick={() => void run(false)}>
-              {busy && !generating ? t("Importing…") : t("Import and open")}
+            <Button variant="primary" disabled={busy} onClick={() => void importConversation()}>
+              {supplementSummary && compaction?.canGenerate && !compaction.hasSourceSummary
+                ? t("Background import") : t("Import and open")}
             </Button>
           ) : (
             <Button
@@ -527,7 +656,7 @@ export function SessionImportDialog({
                 !sourceId ||
                 (!selected?.cwdAvailable && !workspaceOverride)
               }
-              onClick={() => void run(true)}
+              onClick={() => void checkImport()}
             >
               {busy ? t("Checking…") : t("Import check")}
             </Button>

@@ -19,7 +19,6 @@ import {
   sessionTitle,
   type WorkspaceTree,
 } from "@/lib/sessionList";
-import { SessionImportDialog } from "@/components/shell/SessionImportDialog";
 import { HelpMenu } from "@/components/shell/HelpMenu";
 import { SettingsRail } from "@/components/shell/SettingsRail";
 import { useFoldOnBlankDoubleClick } from "@/lib/blankDoubleClick";
@@ -47,7 +46,7 @@ import { conversationState } from "@/lib/listActivity";
 import { ConversationState } from "@/components/conversation/ConversationState";
 import { usePaneMemory } from "@/lib/paneMemory";
 import { CONTEXT_DIM_DELAY_MS } from "@/lib/pane-layout";
-import { clearLocate, showInList, useListLocate } from "@/lib/listLocate";
+import { clearLocate, flashInList, useListLocate } from "@/lib/listLocate";
 import { draggableSession, draggedSession, hasDraggedSession } from "@/lib/sessionDrag";
 import { isPathQuery, quickFindScore, quickFindTerms } from "../../../../shared/quick-find";
 
@@ -199,10 +198,6 @@ export function LeftNav() {
           </div>
         </div>
       </div>
-      <SessionImportDialog
-        open={shell.importOpen}
-        onClose={() => shell.setImportOpen(false)}
-      />
     </aside>
   );
 }
@@ -539,16 +534,13 @@ function UserNav({ onImport }: { onImport: () => void }) {
     shell.setSearchOpen(true);
     setSearchScope("names");
     setRailQuery(locate.id);
-    let undo: ((restoreScroll?: boolean) => void) | null = null;
-    let timer: number | undefined;
+    let undo: (() => void) | null = null;
     const frame = window.requestAnimationFrame(() => {
-      undo = showInList(locate.id);
-      if (undo) timer = window.setTimeout(() => { undo?.(false); undo = null; }, 2500);
+      undo = flashInList(locate.id);
     });
     return () => {
       window.cancelAnimationFrame(frame);
-      if (timer) window.clearTimeout(timer);
-      undo?.(false);
+      undo?.();
     };
   }, [locate]);
   useEffect(() => {

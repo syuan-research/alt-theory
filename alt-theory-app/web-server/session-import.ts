@@ -486,7 +486,9 @@ export function importSelectedSession(
     if (options.fromCompaction || options.summary?.trim()) {
       const compaction = importCompaction(preflight.piSessionJsonl);
       if (!compaction || preflight.sourceFingerprint !== options.compactionRevision) {
-        throw new Error("The source changed. Run Import check again before importing with its compaction.");
+        return {
+          sourceId: source.sourceId, status: "source_changed" as const, sessionId: null,
+        };
       }
       if (options.fromCompaction) {
         const hasSummary = compaction.hasSourceSummary || Boolean(options.summary?.trim());
