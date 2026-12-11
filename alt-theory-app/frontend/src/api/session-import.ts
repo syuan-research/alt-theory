@@ -34,6 +34,9 @@ export interface ImportResult {
   projectCandidates?: Array<{ id: string; name?: string; primaryDir: string }>;
   projectId?: string | null;
   workspacePrimaryDir?: string;
+  compaction?: { hasSourceSummary: boolean; canGenerate: boolean; revision: string };
+  generatedSummary?: string;
+  recentShortened?: boolean;
 }
 
 /**
@@ -90,15 +93,25 @@ export async function submitSessionImport(args: {
   preflightOnly: boolean;
   workspaceOverride?: string;
   projectId?: string;
+  fromCompaction?: boolean;
+  compactionRevision?: string;
+  generateSummary?: boolean;
+  summary?: string;
+  signal?: AbortSignal;
 }): Promise<ImportResult> {
   const response = await fetch(`/api/session-import/${args.harness}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
+    signal: args.signal,
     body: JSON.stringify({
       selection: "selected",
       sourceIds: [args.sourceId],
       preflightOnly: args.preflightOnly,
       projectId: args.projectId,
+      fromCompaction: args.fromCompaction,
+      compactionRevision: args.compactionRevision,
+      generateSummary: args.generateSummary,
+      summary: args.summary,
       changedSourcePolicy: "copy",
       ...(args.workspaceOverride
         ? { workspaceOverrides: { [args.sourceId]: args.workspaceOverride } }

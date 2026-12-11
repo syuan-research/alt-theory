@@ -23,6 +23,18 @@ The implemented boundary is:
 5. register that JSONL through the normal managed-session path;
 6. open and continue it as an ordinary Alt Theory session.
 
+The import check offers a shorter import when the adapter projects a source
+compaction boundary. This keeps the latest readable summary and retained
+messages, without copying source files that contain the discarded prefix.
+For either import scope, the user can proceed without an unavailable source
+summary, enter a replacement, or use the active model to draft one before
+registering the session.
+The draft uses Pi's summary generator with recent discarded turns and up to
+50 earlier user messages, preserving the first 10 and last 40 across longer
+histories. The active model's context window bounds the request. If the recent
+segment exceeds that budget, the draft prioritizes its newest turns and the
+dialog reports the shortened input.
+
 `session-import.ts` owns the `ImportAdapter` interface
 (`{harness, label, discover(), matchesPrior(), fingerprint(),
 preflight(), register()}`) and one adapter table keyed by harness. Shared

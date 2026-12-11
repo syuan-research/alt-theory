@@ -621,6 +621,7 @@ function projectToPi(session: Row, messages: StoredRow[], parts: StoredRow[]): s
         firstKeptEntryId,
         tokensBefore: 0,
         details: {
+          sourceSummaryUnavailable: !summaryText,
           displayAfterEntryId:
             (lastBefore && entryByMessageId.get(lastBefore.id)) ?? null,
           markerText:
