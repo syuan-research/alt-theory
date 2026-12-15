@@ -1,11 +1,11 @@
 ---
-title: Skills, roles, Souls, and knowledge bases
-description: The difference between tools and skills and Alt Theory's built-in tools; where skills, roles, Souls, and knowledge bases live, their formats, how they are discovered, which one wins on a name clash, and how to confirm one was picked up.
+title: Skills, saved prompts, roles, Souls, and knowledge bases
+description: The difference between tools and skills and Alt Theory's built-in tools; where skills, saved prompts, roles, Souls, and knowledge bases live, their formats, how they are discovered, which one wins on a name clash, and how to confirm one was picked up.
 ---
 
-# Skills, roles, Souls, and knowledge bases
+# Skills, saved prompts, roles, Souls, and knowledge bases
 
-Authoritative source: discovery in `alt-theory-app/web-server/resource-discovery.ts` (skills) and `web-server/asset-registry.ts` (roles, Souls, knowledge bases); knowledge-base cards in `alt-theory-app/core/kb-metadata.ts`. Behavior layering: `development/architecture/agent-behavior-and-assets.md`. Asset versioning: `agent-assets/README.md`.
+Authoritative source: discovery in `alt-theory-app/web-server/resource-discovery.ts` (skills) and `web-server/asset-registry.ts` (roles, Souls, knowledge bases), saved prompts in `web-server/prompt-store.ts`; knowledge-base cards in `alt-theory-app/core/kb-metadata.ts`. Behavior layering: `development/architecture/agent-behavior-and-assets.md`. Asset versioning: `agent-assets/README.md`.
 
 ## Tools vs skills
 
@@ -22,14 +22,16 @@ When the user asks "can you do X": first check the tools you actually have this 
 |---|---|---|---|
 | `read`, `ls`, `grep`, `find` | Pi | Read, list, search | All tiers |
 | `edit`, `write` | Pi | Modify and write files | Asked every time under Read-only |
-| `bash` | Pi | Run commands | Absent under Read-only |
+| `bash` or `powershell` | Pi | Run commands | `powershell` when no native Bash is available on Windows; neither under Read-only |
 | `spawn_agent`, `send_to_agent`, `check_agent`, `wait_for_agents`, `interrupt_agent`, `list_agents` | Alt Theory | Spawn and manage subagents; message, watch, and wait for other conversations | Lead and subagents alike |
 | `message_parent` | Alt Theory | Subagent to lead | Subagents only |
 | `read_conversation`, `find_conversations` | Alt Theory | Read and search conversation history, including pre-compaction content, bookmarks, and marks | Reading another conversation needs authorization (Features: Coordination) |
 | `convert_document` | Alt Theory | Convert PDF, Word, etc. to text | Fallback; prefer the `doc-convert` skill |
 | `imagegen` | Alt Theory | Generate or modify images, save as PNG | Requires ChatGPT subscription login; save and referenced reads go through approval |
 
-The table follows the 2.2 code. When answering, defer to the tools actually available this turn.
+The command tool and the shell it runs follow the local environment at session start: on Windows, native Bash (including Git Bash) is preferred; when none is found the session falls back to PowerShell (PowerShell 7 or Windows PowerShell 5.1), the tool is named `powershell`, and commands run with PowerShell syntax. On macOS, when the default shell is `sh` and `/bin/zsh` exists, the tool uses zsh. The tool's description names the shell actually in use.
+
+The table follows the 2.3 code. When answering, defer to the tools actually available this turn.
 
 The code also registers `web_search` and `fetch_content` (`core/web-access-tools.ts`); both are off by default and users cannot reach them. Web retrieval runs through skills.
 
@@ -60,7 +62,7 @@ Body: the actual procedure.
 |---|---|---|
 | `agent-assets/skills/` | Every conversation | Bundled, read-only, replaced wholesale on upgrade. Never install inside |
 | `~/.agents/skills/<name>/` | Every conversation | Recommended personal location |
-| Paths added under Settings → Skills → Skill folders | Every conversation | Stored as `skills` in `<Pi dir>/settings.json`; files stay in place |
+| Paths added under Settings → Skills & Prompts → Skill folders | Every conversation | Stored as `skills` in `<Pi dir>/settings.json`; files stay in place |
 | `<Pi dir>/skills/` | Every conversation | App-private; discovered but not recommended |
 | `.agents/skills/` or `.pi/skills/` in a working folder | That project's conversations | Active once the folder joins the conversation |
 
@@ -73,10 +75,34 @@ Bundled skills display without the `at-` prefix and with "(Alt Theory)", e.g. `a
 - Two external skills with one name: first discovered wins.
 - Bundled vs user with one name: the user's wins.
 
+### Scanning the computer and scanned skills
+
+"Scan this computer" under Settings → Skills & Prompts → Skill folders reads common external-tool skill folders without changing anything: `~/.claude/skills`, `~/.codex/skills`, `~/.gemini/antigravity/skills`, `~/.gemini/skills`, `~/.cursor/skills`, `~/.opencode/skills`, and `~/.pi/agent/skills`. It lists only existing folders that hold at least one loadable skill and are not already added; a folder is written into `skills` in `<Pi dir>/settings.json` only after the user clicks "Add" for it.
+
+The collapsible "Scanned skills" list at the bottom of Settings → Skills & Prompts, and the Assets → Skills category on the left rail, list every scanned skill with its source and file count, can open its folder, and can move personal skills to the OS Trash. Bundled skills cannot be deleted, and only skills inside configured personal skill folders can be moved to Trash. In Assets, multi-file skills expand to show companion files.
+
 ### Confirming after adding
 
 - Open a new conversation and type `/`; already-open conversations must be reopened to discover new skills.
+- You can also check the "Scanned skills" list at the bottom of Settings → Skills & Prompts or Assets → Skills.
 - If missing, check in order: does the folder contain `SKILL.md`; is the front matter intact; is the skill in a location this conversation reaches (project skills only inside that project); is the current permission Read-only while the skill needs a command line.
+
+## Saved prompts
+
+A saved prompt is a plain text file with no required front matter. Unlike a skill, it has no procedure or turn semantics: selecting it sends its text verbatim as the user's own words, with no wrapper instructions.
+
+### Format and discovery
+
+- Files live in `<data dir>/prompts/` (desktop default `~/.alt-theory/data/prompts/`), or in extra folders added under Settings → Skills & Prompts → Prompt folders (stored in `extraPromptDirs` in `app-settings.json`).
+- Only `.md` and `.txt` files directly in the folder are discovered; subfolders are not scanned; names starting with `.` are skipped; a file is limited to 1 MiB.
+- The filename without its extension is the display name and the trigger name in the `/` menu and slash commands (`/<name>`). The first non-empty line (Markdown heading markers stripped) is the description, truncated at 90 characters.
+- On a duplicate name (case-insensitive), the first discovered wins: the default `prompts/` folder comes before extra folders, and extra folders follow their added order. The list is sorted by name.
+- Use Settings → Skills & Prompts → Prompts to create or import `.md`/`.txt` files. "Save as prompt" in any message menu, the composer draft, a bookmark entry, or a `.md` file menu in the right pane saves the content as a `.md` file under `prompts/`, optionally pinning it to Steer or handing it to Alt to refine. A `.md`/`.txt` file can also be dropped directly onto Steer.
+- Prompt files can be edited directly in the right-pane editor; the Assets → Prompts category lets you browse, search, pin to Steer, move to Trash, or edit in the right pane.
+
+### Trash
+
+Moving a prompt to Trash from Settings → Skills & Prompts, Assets, or Steer applies only to prompts in the default `prompts/` folder. The file and its metadata sit in `<data dir>/prompts-trash/`; restore or permanently delete them under Settings → Trash → "Deleted prompts". Moving a prompt to Trash also removes its button from Steer if it was pinned.
 
 ## Roles
 

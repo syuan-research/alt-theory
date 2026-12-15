@@ -36,7 +36,7 @@ The desktop log is `~/.alt-theory/logs/bundle-debug.log`.
 | Values vanish after hand-editing `app-settings.json` | Mistyped key or invalid value, dropped on read. Check against the Settings index |
 | Subagents fall back to three built-in tiers, with a warning | One invalid entry voids all of `subagents.json`. Common causes: removed built-in tier, uppercase or spaces in `id`, malformed model reference |
 | Settings change does not affect open conversations | Open conversations keep the settings they opened with. Reopen them. Projects & Folders is the live exception |
-| "Hardware acceleration" shows it turned itself off | The desktop hit a compatibility issue and switched to software rendering. Re-enable under Settings → General → Hardware acceleration |
+| "Hardware acceleration" shows it turned itself off | The desktop switches to software rendering after a GPU or renderer crash, a sustained unresponsive startup window, or a previous startup interrupted before the interface was ready. Re-enable it under Settings → General → Hardware acceleration, or leave it off |
 
 ## Skills, roles, knowledge bases
 
@@ -70,6 +70,13 @@ The desktop log is `~/.alt-theory/logs/bundle-debug.log`.
 | Alt says an operation was denied | Hover the tool row's shield for the reason. State your intent in the conversation, or change the permission |
 | Deleting a folder refused even under Full access | Refused under every tier; see Permissions and approvals |
 
+## Running commands
+
+| Symptom | Cause and fix |
+|---|---|
+| On Windows the command tool is `powershell`, or the agent says it runs commands in PowerShell | No native Bash (including Git Bash) was found, so the session fell back to PowerShell (PowerShell 7 or Windows PowerShell 5.1). Commands use PowerShell syntax; installing Git Bash and reopening the conversation restores Bash. A `shellPath` set in `<Pi dir>/settings.json` takes precedence |
+| The agent uses Bash syntax under PowerShell | The tool description names the shell in use; ask it to rewrite the command for PowerShell or use the edit and write tools for ordinary text changes |
+
 ## Imports
 
 | Symptom | Cause and fix |
@@ -85,6 +92,8 @@ The desktop log is `~/.alt-theory/logs/bundle-debug.log`.
 | macOS says the app can't be opened or is damaged | Right-click `Fix-Open.command` → Open, then open `AltTheory.app`; if still blocked, System Settings → Privacy & Security → "Open Anyway" |
 | Windows SmartScreen prompt | After confirming the file came from the official release page, "More info → Run anyway" |
 | Windows extraction fails | Move to a shorter path, e.g. `D:\Apps\AltTheory` |
+| The desktop stays on "Starting… / 正在启动…" or a grey screen at launch | A failed page load retries up to three times; if it still fails the window shows a load-failure page with "Reload / 重新加载". Check `~/.alt-theory/logs/bundle-debug.log` and Settings → General → Hardware acceleration |
+| The window shows a recovery page after the interface stops unexpectedly | The first renderer crash reloads automatically; a second crash shows the recovery page. The next launch switches to software rendering automatically; you can also re-enable it under Settings → General → Hardware acceleration |
 
 The desktop defaults to port 43117 and picks another free port when it is taken.
 

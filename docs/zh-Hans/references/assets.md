@@ -1,11 +1,11 @@
 ---
-title: 技能、角色、Soul、知识库的放置与格式
-description: 工具和技能的区别，Alt Theory 的内置工具；技能、角色、Soul、知识库各放在哪里、文件格式、怎样被发现、重名时谁生效，以及加入后怎样确认。
+title: 技能、常用提示词、角色、Soul、知识库的放置与格式
+description: 工具和技能的区别，Alt Theory 的内置工具；技能、常用提示词、角色、Soul、知识库各放在哪里、文件格式、怎样被发现、重名时谁生效，以及加入后怎样确认。
 ---
 
-# 技能、角色、Soul、知识库的放置与格式
+# 技能、常用提示词、角色、Soul、知识库的放置与格式
 
-权威来源：发现逻辑在 `alt-theory-app/web-server/resource-discovery.ts`（技能）和 `web-server/asset-registry.ts`（角色、Soul、知识库）；知识库卡片在 `alt-theory-app/core/kb-metadata.ts`。行为分层见 `development/architecture/agent-behavior-and-assets.md`。资产的版本约定见 `agent-assets/README.md`。
+权威来源：发现逻辑在 `alt-theory-app/web-server/resource-discovery.ts`（技能）和 `web-server/asset-registry.ts`（角色、Soul、知识库），常用提示词在 `web-server/prompt-store.ts`；知识库卡片在 `alt-theory-app/core/kb-metadata.ts`。行为分层见 `development/architecture/agent-behavior-and-assets.md`。资产的版本约定见 `agent-assets/README.md`。
 
 ## 工具和技能
 
@@ -22,14 +22,19 @@ description: 工具和技能的区别，Alt Theory 的内置工具；技能、�
 |---|---|---|---|
 | `read`、`ls`、`grep`、`find` | Pi | 读文件、列目录、搜索 | 所有档位 |
 | `edit`、`write` | Pi | 改文件、写文件 | 「只读」下每次都问 |
-| `bash` | Pi | 运行命令 | 「只读」下没有 |
+| `bash` 或 `powershell` | Pi | 运行命令 | Windows 上没有可用的原生 Bash 时为 `powershell`；「只读」下两者都没有 |
 | `spawn_agent`、`send_to_agent`、`check_agent`、`wait_for_agents`、`interrupt_agent`、`list_agents` | Alt Theory | 派出和管理子代理，给其他对话发消息、查看和等待它们 | 主代理和子代理都有 |
 | `message_parent` | Alt Theory | 子代理给主代理发消息 | 只在子代理里 |
 | `read_conversation`、`find_conversations` | Alt Theory | 读取和搜索对话历史，包括压缩前的内容、收藏和标记 | 读别的对话需要授权，见 Features「代理分工」 |
 | `convert_document` | Alt Theory | 把 PDF、Word 等转成文本文件 | 兜底用；优先用 `doc-convert` 技能 |
 | `imagegen` | Alt Theory | 生成或修改图片，保存为 PNG | 需要 ChatGPT 订阅登录；写入与引用读取照常走审批 |
 
-这张表按 2.2 的代码列出。回答用户时，以这一轮实际可用的工具为准。
+命令工具具体使用哪种 shell，取决于会话启动时的本机环境，工具说明中也会标明当前生效的 shell：
+
+- **Windows**：优先使用原生 Bash（包括 Git Bash）；未找到时自动回退到 PowerShell（PowerShell 7 或 Windows PowerShell 5.1），工具名随之变为 `powershell`，命令按 PowerShell 语法执行。
+- **macOS**：当默认 shell 为 `sh` 且本机存在 `/bin/zsh` 时，自动改用 `zsh`。
+
+这张表按 2.3 的代码列出。回答用户时，以这一轮实际可用的工具为准。
 
 代码里另有 `web_search` 和 `fetch_content` 两个工具（`core/web-access-tools.ts`），已注册但默认关闭，用户用不到。联网检索靠技能。
 
@@ -60,7 +65,7 @@ description: 一两句话，说明这个技能做什么、什么时候该用。
 |---|---|---|
 | `agent-assets/skills/` | 所有对话 | 应用自带，只读，升级时整体替换。不要往里装 |
 | `~/.agents/skills/<name>/` | 所有对话 | 推荐的个人技能位置 |
-| 「设置 → 技能 → 技能文件夹」里加的路径 | 所有对话 | 记在 `<Pi 目录>/settings.json` 的 `skills`；文件留在原处 |
+| 「设置 → 技能与提示词 → 技能文件夹」里加的路径 | 所有对话 | 记在 `<Pi 目录>/settings.json` 的 `skills`；文件留在原处 |
 | `<Pi 目录>/skills/` | 所有对话 | 应用私有，会被发现，但不推荐 |
 | 项目文件夹里的 `.agents/skills/` 或 `.pi/skills/` | 这个项目的对话 | 文件夹加入对话时生效 |
 
@@ -73,10 +78,33 @@ description: 一两句话，说明这个技能做什么、什么时候该用。
 - 两个外部技能同名，先发现的生效。
 - 自带技能和用户技能同名，用户的生效。
 
+### 扫描本机与管理已扫描技能
+
+在「设置 → 技能与提示词 → 技能文件夹」中点击「扫描本机技能目录」，应用会以只读方式检查常见外部工具的技能目录（包括 `~/.claude/skills`、`~/.codex/skills`、`~/.gemini/antigravity/skills`、`~/.gemini/skills`、`~/.cursor/skills`、`~/.opencode/skills` 和 `~/.pi/agent/skills`）。结果中只会列出本机存在、尚未加入且至少包含一个有效技能的目录；在用户逐个点击「添加」确认后，对应路径才会写入 `<Pi 目录>/settings.json` 的 `skills` 字段。
+
+在「设置 → 技能与提示词」底部的「已扫描到的技能」折叠列表，以及左栏「产物中心 → 技能」中，可以查看全部已扫描到的技能及其来源与文件数，并打开所在文件夹。其中，位于已配置个人技能目录中的技能支持移入系统回收站，内置技能不可删除。在产物中心里，包含多个文件的技能还可以直接展开查看或编辑附属文件。
+
 ### 加入后怎样确认
 
 - 新开一个对话，输入 `/`，看技能是否在列表里。已经打开的对话要重新打开才能发现新技能。
+- 也可以在「设置 → 技能与提示词」底部的「已扫描到的技能」或「产物中心 → 技能」里确认。
 - 不在列表里时，依次检查：文件夹里是否有 `SKILL.md`、front matter 是否完整、技能是否放在当前对话能用到的位置（项目技能只在那个项目里）、当前权限是否「只读」而技能需要命令行。
+
+## 常用提示词
+
+常用提示词（prompt）是普通文本文件，不需要 front matter。和技能不同，提示词没有流程和轮次语义，选中后原文作为用户自己的话发送，不附加额外包装语。
+
+### 格式与发现规则
+
+- **存放位置**：默认存放在 `<数据目录>/prompts/`（桌面版为 `~/.alt-theory/data/prompts/`），也可以在「设置 → 技能与提示词 → 提示词文件夹」中添加额外目录（记录在 `app-settings.json` 的 `extraPromptDirs` 中）。
+- **扫描范围**：只发现目录直属的 `.md` 和 `.txt` 文件，不递归子文件夹，自动跳过以 `.` 开头的文件，单个文件大小上限为 1 MiB。
+- **命名与说明**：文件名去掉扩展名后即为显示名和斜杠菜单中的触发名（`/名字`）。首行非空内容（去除 Markdown 标题符号后）作为简介，超过 90 个字符时自动截断。
+- **重名优先级**：同名提示词（不区分大小写）以先发现的为准，扫描顺序依次为默认 `prompts/` 目录以及按添加顺序排列的额外目录。界面列表按名称排序。
+- **创建与编辑**：可以在「设置 → 技能与提示词 → 提示词」中新建或导入 `.md` / `.txt` 文件，也可以通过消息菜单、输入框草稿、收藏夹条目、右栏 `.md` 文件菜单的「存为提示词」保存，或直接将文件拖到「引导」栏。保存后的文件既可在右栏编辑器中修改，也可在「产物中心 → 提示词」中集中浏览、搜索、固定到引导栏或移入回收站。
+
+### 回收站
+
+在「设置 → 技能与提示词」、产物中心或引导栏中将提示词移入回收站，仅适用于默认 `prompts/` 目录下的文件。移入回收站的文件与元数据保存在 `<数据目录>/prompts-trash/`，可在「设置 → 回收站 → 已删除的提示词」中恢复或永久删除。移入回收站的同时，若该提示词固定在引导栏上，对应的快捷按钮也会一并移除。
 
 ## 角色
 

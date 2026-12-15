@@ -37,10 +37,12 @@ description: app-settings.json 中各项设置的作用、默认值与界面入�
 | `nativePiScanAltSkills` | 在 `native-pi` 模式下，是否同时扫描并发现 Alt Theory 内置的技能 | 不扫描 | 设置 → 通用 → Native Pi：扫描 Alt Theory 内置技能 |
 | `modelHooks` | 针对特定模型（GPT-5/6、DeepSeek V4 Flash、MiniMax 3.1 Flash）的系统行为提醒 | 开启 | 无，只能手动修改文件 |
 | `lang` | 界面语言：`auto`、`en`、`zh-Hans`、`zh-Hant-HK`。对话回复的语言始终跟随用户的输入语言，不受此项影响 | `auto`（跟随系统） | 设置 → 通用 |
-| `skillPrecedence` | 当内置技能与用户自定义技能功能重叠时的优先级偏向：`prefer-bundled`、`prefer-user`、`ask` | `prefer-bundled` | 设置 → 技能 → 当两个技能重叠时 |
+| `skillPrecedence` | 当内置技能与用户自定义技能功能重叠时的优先级偏向：`prefer-bundled`、`prefer-user`、`ask` | `prefer-bundled` | 设置 → 技能与提示词 → 当两个技能重叠时 |
 | `skills.work.enabledPaths` | 已启用的外部技能路径列表。设为 `null` 表示启用全部已发现的技能。键名中的 `work` 是旧版模式遗留的命名，目前对所有对话生效 | `null` | 无 |
 | `extraRolePresetDirs` | 额外扫描的自定义角色文件夹路径 | 无 | 设置 → 角色与知识 |
 | `extraKbDirs` | 额外扫描的自定义知识库文件夹路径 | 无 | 设置 → 角色与知识 |
+| `extraPromptDirs` | 额外扫描的常用提示词文件夹路径（其中的 `.md`/`.txt` 文件会被发现为提示词） | 无 | 设置 → 技能与提示词 → 提示词文件夹 |
+| `steer` | 引导栏（Steer）固定按钮与布局：`{"buttons": [...], "layout": "single" 或 "two-row"}`。`buttons` 按显示顺序保存技能名和 `prompt:<名字>` 形式的提示词项 | 首次使用时固定 4 个自带技能按钮（`at-adaptive-aligning`、`at-show-working-understanding`、`at-clear-misunderstanding`、`at-guided-next-steps`）；`layout` 缺省为 `single` | 输入框上方「引导」的齿轮（管理引导栏按钮） |
 | `workingFolders` | 包含 `projects`（每个项目的 `id`、`name`、主文件夹 `primaryDir`、配套文件夹 `secondaryDirs`）和 `global`（`path` 与 `writable`，对应界面上的「编辑」勾选框） | 无 | 设置 → 项目与文件夹 |
 | `pinnedSessions` | 置顶的对话列表，按置顶顺序排列 | 无 | 对话行菜单「置顶」 |
 | `autoWorkspace` | 点击列表中的对话时，若它已在某个工作位打开，就转到该工作位。否则按设置决定是否另用工作位：`always`（每个对话）、`family`（跨对话家族时）、`project`（跨项目时，默认）、`never`（不自动另用）。⌘/Ctrl 点击可为尚未打开的对话新开工作位 | `project` | 设置 → 通用 → 新工作位 |
@@ -52,6 +54,24 @@ description: app-settings.json 中各项设置的作用、默认值与界面入�
 - 思考强度的可选值包括：`off`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`。如果模型引用格式书写有误，整条设置项会被系统丢弃。
 
 此外，`workingFolders` 中各个项目的 `id` 由应用自动生成，请勿手动修改或自行编造；添加项目和配套文件夹请直接通过界面「设置」页操作。
+
+## 计划与过程记录索引（record-index.json）
+
+产物中心的「计划与过程记录」读取 `<数据目录>/record-index.json`。它与 `app-settings.json` 分开保存；文件不存在或不是合法 JSON 时回退到默认值。界面入口在「产物中心 → 计划与过程记录 → 匹配规则」。
+
+| 键 | 作用 | 默认值（键不存在时） |
+|---|---|---|
+| `schemaVersion` | 配置版本，固定为 `1` | `1` |
+| `keywords` | 匹配文件名的关键词（不区分大小写，对去掉扩展名的文件名做包含匹配） | 内置的一组中英文计划/记录类关键词，例如 `plan`、`plan-record`、`roadmap`、`复盘`、`交接` |
+| `regexes` | 额外正则表达式，每行一条，不区分大小写；写错或不合法的一条会被忽略，不影响其余条目 | 空 |
+| `extraScanDirs` | 额外只读扫描的文件夹；只用于这里的索引，不改变代理的读写权限 | 空 |
+| `pinnedPaths` | 固定收录的文件路径；即使不在扫描根目录内也会列出（除非同时被排除） | 空 |
+| `excludedPaths` | 排除的文件路径 | 空 |
+| `excludedDirs` | 忽略的文件夹；其本身和子文件夹都不扫描 | 空 |
+
+扫描范围涵盖每个项目的主文件夹与配套文件夹、全局文件夹、各对话的 `workspace/`、`extraScanDirs` 以及手动固定的文件。系统只索引 `.md` 和 `.txt` 文件，最多向下扫描 6 层，并自动跳过构建、缓存和编辑器目录。
+
+保存配置时，系统会自动去除关键词、正则表达式和路径中的多余空格与重复项，并将路径规范化为绝对路径。扫描结果会缓存在 `<数据目录>/record-index-cache.json` 中，当配置或项目文件夹发生变化时自动重新扫描。
 
 ## 配置冲突与优先级
 

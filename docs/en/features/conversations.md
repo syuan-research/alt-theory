@@ -43,6 +43,7 @@ After compaction the original messages are fully preserved. Just ask Alt to go b
 - **Bookmark**: the message's ⋯ menu has "Bookmark"; a bookmark can carry a note. Bookmarked messages show a corner marker.
 - **Find**: Ctrl/Cmd+F. Find goes to whatever column you touched last. In the conversation it opens a find bar with a match count and next/previous; for long conversations, choose "Search whole conversation".
 - **Copy reference**: the message's ⋯ menu has "Copy reference", producing a marker pointing at that message. Paste it into another conversation and the agent there can find the spot.
+- **Save as prompt**: the message's ⋯ menu and bookmark entries offer "Save as prompt" to turn the text into a saved prompt. The quick-edit card edits the short name and content, optionally pins it to Steer, and can hand it to Alt with "Ask Alt to refine…".
 
 Agents can also read and search your other conversations, including bookmarks and marks. That is how one conversation cites another; see "Reading other conversations" in Coordination.
 
@@ -84,7 +85,7 @@ By default, switching to a conversation in another project separates it onto its
 - **Delete entire family**: moves a conversation with all its branches, BTW conversations, and subagents to the Trash as one item. Deleting one alone never affects the others.
 - **Permanent delete**: under Settings → Trash. This removes the conversation's records but not its attachments or generated files.
 
-The left rail's "Conversation files" page lists attachments and outputs from all conversation folders, including files left by deleted conversations. It does not include project folders outside the app.
+The left rail's Assets → Conversation files lists attachments and outputs from all conversation folders, including files left by deleted conversations. It does not include project folders outside the app. Assets also holds Prompts, Skills, Process & plan records, and Roles & knowledge.
 
 ## Background notifications
 
@@ -93,5 +94,6 @@ When the app window is not in front, a notification pops up if a conversation fi
 ## Interface
 
 - Settings → General switches the interface language, dark or light, and whether thinking blocks start expanded. The interface language does not affect conversations; Alt always answers in the language you write in.
+- Settings → Help center has two tabs: "Features & tips" lists common features and tips by category, and "Built-in skills" lists the bundled skills and their triggers. Both are searchable; "Learn more" on an entry or "Ask Alt" opens a help conversation prefilled with the question.
 - The desktop app has "View size" scaling, kept across restarts, and a "Hardware acceleration" switch you can re-enable if a compatibility issue turned it off.
 - When the window narrows, the left rail collapses to an icon strip that floats over the work area when opened. The right pane drags for width and can take the whole work area.

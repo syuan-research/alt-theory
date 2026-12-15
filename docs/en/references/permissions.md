@@ -28,6 +28,15 @@ Details:
 - All tiers resolve paths by their actual target, including `~`, a leading `@`, and `file://`; symlinks are judged by their real destination.
 - Permissions apply unchanged under Native Pi.
 
+### The user's own file edits
+
+Permission tiers, available folders, and sensitive-path blocks govern only the agent's tool calls. When the user views or edits a text file in the right pane:
+
+- The conversation's permission tier and file extension limits do not apply; sensitive paths hidden from the agent (for example `.ssh/`, `.gnupg/`, `.aws/`, `.netrc`) can be opened and saved too.
+- A sensitive file shows a quiet grey line at the bottom of the right pane: "Private file — Alt cannot read or edit this file." That only says the agent cannot read or edit it; the user's own access is unchanged.
+- Text editing still has the 1 MiB size limit and UTF-8 requirement, and conflict handling is the same as for other files.
+- The agent side keeps its permission tier, available-folder, and sensitive-path rules unchanged, as described above and in the architecture document.
+
 ## What approval options cover
 
 | Option | UI name | Scope |
@@ -108,11 +117,11 @@ Each decision appends to `<data dir>/sessions/<Session ID>/records/security-audi
 ## Verifying
 
 - Current permission: the shield's name; icon-only when narrow, hover to read.
-- Whether the agent actually has a command line this turn: is `bash` among its tools? When the page and reality disagree, reality wins.
+- Whether the agent actually has a command line this turn: is a command tool (`bash` or `powershell`) among its tools? When the page and reality disagree, reality wins.
 - Why an operation was blocked: the tool row's shield, or the audit log.
 
 ## Not covered here
 
 - Full path-verdict rules (where readable and writable roots come from, symlinks, credential paths): architecture doc "Roots available to the agent", "One path verdict".
 - Permission storage in session headers (`fullAccess`, `smartApproval`, …) and legacy migration: architecture doc "Permission".
-- The app's own file interfaces (right-pane editing, Trash) are not bound by agent permissions: ADR 0007.
+- The app's own file interfaces (right-pane browsing, editing, Trash) are not bound by agent permissions, and right-pane editing is not subject to the agent's sensitive-path block either: ADR 0007.
