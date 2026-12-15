@@ -34,6 +34,7 @@ export const IMPORT_HARNESSES = [
   "claude-code",
   "antigravity",
   "minimax-code",
+  "deepseek-harness",
 ] as const;
 
 export type ImportHarness = (typeof IMPORT_HARNESSES)[number];

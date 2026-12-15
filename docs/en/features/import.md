@@ -4,7 +4,7 @@ If you already have work in progress inside another AI tool, you can import that
 
 ## What can be imported
 
-Conversations already on this machine from: Pi, OpenCode (both the old and new save formats), Codex (ChatGPT), Grok Build, Claude Code, Antigravity, and MiniMax Code.
+Alt Theory can import local conversations from Pi, OpenCode (both save formats), Codex (ChatGPT), Grok Build, Claude Code, Antigravity, MiniMax Code, and DeepSeek Harness (V4 JSONL).
 
 The entry point is "Import conversations…" in the left rail; the new-conversation screen has one too.
 

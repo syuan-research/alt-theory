@@ -59,6 +59,7 @@ import {
   preflightAntigravitySession,
 } from "./antigravity-session-import.js";
 import { discoverMiniMaxSessions, preflightMiniMaxSession } from "./minimax-session-import.js";
+import { discoverDeepSeekHarnessSessions, preflightDeepSeekHarnessSession } from "./deepseek-harness-session-import.js";
 import { importCompaction } from "./session-import-compaction.js";
 import {
   IMPORT_HARNESSES,
@@ -179,6 +180,7 @@ export type ImportDiscoveryArgs = {
   claudeCodeProjectsDir?: string;
   antigravityDataDirs?: string[];
   minimaxDataDirs?: string[];
+  deepSeekHarnessSessionsDir?: string;
 };
 
 /**
@@ -369,6 +371,12 @@ const minimaxImportAdapter = externalImportAdapter("minimax-code", {
   preflight: preflightMiniMaxSession,
 });
 
+const deepSeekHarnessImportAdapter = externalImportAdapter("deepseek-harness", {
+  label: "DeepSeek Harness",
+  discover: (args) => discoverDeepSeekHarnessSessions(args.deepSeekHarnessSessionsDir),
+  preflight: preflightDeepSeekHarnessSession,
+});
+
 const importAdapters: Record<ImportHarness, ImportAdapter> = {
   pi: piImportAdapter,
   codex: codexImportAdapter,
@@ -377,6 +385,7 @@ const importAdapters: Record<ImportHarness, ImportAdapter> = {
   "claude-code": claudeCodeImportAdapter,
   antigravity: antigravityImportAdapter,
   "minimax-code": minimaxImportAdapter,
+  "deepseek-harness": deepSeekHarnessImportAdapter,
 };
 
 export function getImportAdapter(harness: ImportHarness): ImportAdapter {

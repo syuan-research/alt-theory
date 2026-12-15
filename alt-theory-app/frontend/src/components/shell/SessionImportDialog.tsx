@@ -40,6 +40,8 @@ function harnessLabel(harness: string): string {
       return t("Antigravity");
     case "minimax-code":
       return t("MiniMax Code");
+    case "deepseek-harness":
+      return "DeepSeek Harness";
     default:
       return harness;
   }
@@ -74,6 +76,7 @@ const importDetailMessages: Array<[string | RegExp, string, (string | null)?]> =
   ["MiniMax Code restores earlier messages", "Earlier messages are restored from MiniMax Code’s saved snapshots. Continuation uses its saved summary."],
   ["MiniMax Code could not recover all earlier messages", "Some earlier MiniMax Code messages are unavailable. Continuation uses its saved summary."],
   ["MiniMax Code runtime and custom records", "MiniMax Code runtime records are saved separately.", null],
+  ["DeepSeek Harness runtime records", "DeepSeek Harness runtime records are saved separately.", null],
   [/^\d+ Codex turn\(s\) were removed/, "Turns undone in the original conversation are saved separately.", null],
 ];
 

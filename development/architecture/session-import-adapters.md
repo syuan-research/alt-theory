@@ -57,6 +57,7 @@ mapping. The external harness readers are:
 - `claude-code-session-import.ts`
 - `antigravity-session-import.ts`
 - `minimax-session-import.ts`
+- `deepseek-harness-session-import.ts`
 
 Adding a harness means one adapter module plus one table row (and the
 `IMPORT_HARNESSES` tuple entry and i18n labels); a backend test asserts the
@@ -312,11 +313,26 @@ while Pi continues from the summary and retained messages. Import check reports
 when earlier history is unavailable. Source envelopes and runtime records are
 saved under `records/source-context/`.
 
+### DeepSeek Harness
+
+Desktop and CLI share the default session tree under `$DSH_HOME/sessions`.
+Discovery reads V4 JSONL and its default Zstandard encoding, picks one saved
+conversation per native Session ID, and refreshes metadata when its generation
+changes. Subagent Sessions remain outside the picker. Project grouping uses
+the stored working directory.
+
+Preflight reads the selected log, replays its surface replacements, and maps
+messages, tool results, and available local images to Pi entries. A saved
+checkpoint defines continuation. The full import also keeps the earlier
+messages and original event log, while the shorter import starts at the
+checkpoint. File references remain named placeholders.
+
 ## Current product surface
 
 The shared React dialog lists harnesses served by
 `GET /api/session-import/harnesses` (Pi, OpenCode, Codex, Grok Build,
-Claude Code, Antigravity, and MiniMax Code) and requires dry preflight for every harness, Pi included.
+Claude Code, Antigravity, MiniMax Code, and DeepSeek Harness) and requires dry
+preflight for every harness, Pi included.
 The dialog matches unordered words across source title, opening preview,
 folder, and source ID, keeps recent activity first within each folder group,
 folds technical details, and opens the resulting normal catalog session.

@@ -4,7 +4,7 @@
 
 ## 能导入什么
 
-目前支持从这些工具导入本机已有的对话：Pi、OpenCode（新旧两种保存格式都支持）、Codex（ChatGPT）、Grok Build、Claude Code、Antigravity、MiniMax Code。
+Alt Theory 支持导入 Pi、OpenCode（新旧两种保存格式）、Codex（ChatGPT）、Grok Build、Claude Code、Antigravity、MiniMax Code 和 DeepSeek Harness（V4 JSONL）的本地对话。
 
 入口在左栏的「导入对话…」，新对话界面也有导入的入口。
 
