@@ -2,6 +2,20 @@
 
 英文版见 [docs/en/](../en/README.md)。中英文两套文档均随应用一起发布。如果文档内容与运行中的应用或仓库代码有出入，以应用和代码为准。
 
+## 入门（Getting Started）
+
+- [Alt Theory 简介](getting-started/overview.md)
+- [下载、安装与配置模型](getting-started/install-and-setup.md)
+- [快速开始与界面概览](getting-started/quickstart.md)
+
+## 使用指南（Guides）
+
+- [多线协作：比较、子代理与跨对话交流](guides/multi-thread-collaboration.md)
+- [项目、文件与右栏工作区](guides/projects-files-and-right-pane.md)
+- [固定常用做法：提示词、技能与知识库](guides/prompts-skills-and-kb.md)
+- [积累、找回与延续](guides/continuity-and-reuse.md)
+- [理解债](guides/understanding-debt.md)
+
 ## 功能说明（Features）
 
 - [代理分工](features/coordination.md)

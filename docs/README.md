@@ -9,6 +9,8 @@
 
 Each language tree contains:
 
+- `getting-started/` — overview, installation and model setup, and quickstart
+- `guides/` — practical guides for multi-thread collaboration, project files, prompts/skills/knowledge bases, continuity, and managing comprehension debt
 - `features/` — what each feature is for and how to use it
 - `references/` — technical reference for files, settings, models, permissions, assets, and troubleshooting
 - `major-updates.md` — version timeline shown inside the app
