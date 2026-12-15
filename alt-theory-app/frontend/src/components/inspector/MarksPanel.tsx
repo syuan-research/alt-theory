@@ -22,6 +22,7 @@ import { fileNameDate } from "@/lib/format";
 import { Grab } from "@/components/ui/Grab";
 import { NoteCard, noteCardAt } from "@/components/conversation/NoteCard";
 import { currentLang, t } from "@/i18n";
+import { openPromptQuickSave } from "@/lib/promptQuickSave";
 
 function itemKey(item: MarkedItem): string {
   return `${item.sessionId}:${item.id ?? `${item.kind}:${item.row}`}`;
@@ -661,6 +662,23 @@ function MarkedCard({
               <i className="ph ph-arrow-up-right" aria-hidden="true" />
             </button>
           ) : null}
+          <button
+            type="button"
+            className="mk-act-btn hover-only"
+            data-tip={t("Save as prompt")}
+            aria-label={t("Save as prompt")}
+            onClick={(event) => {
+              event.stopPropagation();
+              openPromptQuickSave({
+                name: item.note?.trim() || undefined,
+                body: item.text?.trim() || item.note?.trim() || "",
+                fromChat: false,
+                pinByDefault: true,
+              });
+            }}
+          >
+            <i className="ph ph-note-pencil" aria-hidden="true" />
+          </button>
           <button
             type="button"
             className="mk-act-btn hover-only"

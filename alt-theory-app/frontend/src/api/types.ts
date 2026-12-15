@@ -24,6 +24,30 @@ export interface InstructionAsset {
   size?: number;
 }
 
+export interface PromptAsset {
+  id: string;
+  name: string;
+  description: string;
+  body: string;
+  path: string;
+  source: "user-prompts" | "extra-folder";
+  sourceLabel: string;
+  updatedAt: string;
+}
+
+export interface TrashedPrompt {
+  trashId: string;
+  name: string;
+  originalPath: string;
+  trashedAt: string;
+  preview: string;
+}
+
+export interface SteerSettings {
+  buttons: string[] | null;
+  layout: "single" | "two-row";
+}
+
 export interface DiscoveryLists {
   rolePresets: DiscoveredAsset[];
   souls: DiscoveredAsset[];
@@ -35,8 +59,10 @@ export interface DiscoveryLists {
     description?: string;
     /** "alt-theory" = bundled skill; anything else is user/external. */
     source?: string;
+    sourceLabel?: string;
     enabled?: boolean;
   }>;
+  prompts: PromptAsset[];
 }
 
 /**

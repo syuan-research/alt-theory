@@ -9,7 +9,7 @@ async function fetchJson<T>(path: string): Promise<T> {
 }
 
 export async function fetchDiscovery(): Promise<DiscoveryLists> {
-  const [rolePresetsRes, soulsRes, domainsRes, instructionsRes, skillsRes] =
+  const [rolePresetsRes, soulsRes, domainsRes, instructionsRes, skillsRes, promptsRes] =
     await Promise.all([
       fetchJson<{ rolePresets: DiscoveryLists["rolePresets"] }>(
         "/api/role-presets"
@@ -20,6 +20,7 @@ export async function fetchDiscovery(): Promise<DiscoveryLists> {
         "/api/instruction-assets"
       ),
       fetchJson<{ skills: DiscoveryLists["skills"] }>("/api/skills"),
+      fetchJson<{ prompts: DiscoveryLists["prompts"] }>("/api/prompts").catch(() => ({ prompts: [] })),
     ]);
 
   return {
@@ -28,5 +29,6 @@ export async function fetchDiscovery(): Promise<DiscoveryLists> {
     kbDomains: domainsRes.domains ?? [],
     instructions: instructionsRes.instructions ?? [],
     skills: skillsRes.skills ?? [],
+    prompts: promptsRes.prompts ?? [],
   };
 }

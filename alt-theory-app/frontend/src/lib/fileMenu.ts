@@ -8,6 +8,7 @@ import { desktopFiles, openPath, revealPath } from "@/lib/native";
 import { targetTitle, type FileTarget, type OpenFile, type ViewTarget } from "@/lib/viewTarget";
 import type { PreviewMode } from "@/lib/fileContent";
 import { WORKSPACE_PATH_MIME } from "@/lib/workspace";
+import { openPromptQuickSave } from "@/lib/promptQuickSave";
 import { currentLang, t } from "@/i18n";
 
 /** The display path of an open file: the file's, else the change's. */
@@ -69,8 +70,21 @@ export function fileMenuItems(
 ): ContextMenuItem[] {
   const openDefault = options?.openWithDefault ?? (() =>
     void openPath(path).catch((error) => window.alert(String(error))));
+  const isPromptTextFile = /\.(md|txt)$/i.test(path);
+  const saveFileAsPrompt = () => {
+    const fileName = (path.split(/[\\/]/).at(-1) ?? "").replace(/\.(md|txt)$/i, "");
+    const local = desktopFiles();
+    if (local) {
+      void local.read(path)
+        .then((res) => openPromptQuickSave({ name: fileName, body: res.content, fromChat: false, pinByDefault: true }))
+        .catch(() => openPromptQuickSave({ name: fileName, body: "", fromChat: false, pinByDefault: true }));
+    } else {
+      openPromptQuickSave({ name: fileName, body: "", fromChat: false, pinByDefault: true });
+    }
+  };
   return [
     ...(options?.extraTop ?? []),
+    ...(isPromptTextFile ? [{ label: t("Save as prompt"), icon: "ph-note-pencil", onSelect: saveFileAsPrompt }] : []),
     { label: t("Copy path"), icon: "ph-copy", onSelect: () => void copyText(path) },
     ...(showInTree ? [{ label: t("Show in file tree"), icon: "ph-tree-structure", onSelect: showInTree }] : []),
     { label: t("Open with default app"), icon: "ph-arrow-square-out", onSelect: openDefault },

@@ -5,10 +5,13 @@ import type {
   FetchModelsDraftInput,
   FetchedModel,
   Permission,
+  PromptAsset,
   ProviderAuthFlow,
   ProviderAuthId,
   ProviderAuthMethod,
   ProviderView,
+  SteerSettings,
+  TrashedPrompt,
   UpsertProviderInput,
 } from "./types";
 
@@ -210,11 +213,26 @@ export async function getDataFolder(): Promise<{ dataDir: string }> {
 }
 
 export interface AssetDirs {
+  defaultSkillDirs?: string[];
   extraSkillDirs: string[];
   userRolePresetsDir: string;
+  userPromptsDir?: string;
   extraRolePresetDirs: string[];
   extraKbDirs: string[];
+  extraPromptDirs?: string[];
   missingKbDirs?: string[];
+}
+
+export interface ScannedSkillFolderCandidate {
+  path: string;
+  label: string;
+  skillCount: number;
+  sampleNames: string[];
+}
+
+export async function scanSkillFolders(): Promise<ScannedSkillFolderCandidate[]> {
+  const res = await fetchJson<{ candidates: ScannedSkillFolderCandidate[] }>("/api/resources/scan-skill-folders");
+  return res.candidates ?? [];
 }
 
 /** A project on the Working folders page (v1.5.1). */
@@ -258,12 +276,94 @@ export async function saveAssetDirs(dirs: {
   roleDirs?: string[];
   kbDirs?: string[];
   skillDirs?: string[];
-}): Promise<{ ok: true; extraRolePresetDirs: string[]; extraKbDirs: string[]; missingKbDirs?: string[]; extraSkillDirs: string[] }> {
+  promptDirs?: string[];
+}): Promise<{
+  ok: true;
+  userPromptsDir?: string;
+  extraRolePresetDirs: string[];
+  extraKbDirs: string[];
+  extraPromptDirs?: string[];
+  missingKbDirs?: string[];
+  extraSkillDirs: string[];
+}> {
   return fetchJson("/api/settings/asset-dirs", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(dirs),
   });
+}
+
+export async function getSteerSettings(): Promise<SteerSettings> {
+  return fetchJson<SteerSettings>("/api/settings/steer");
+}
+
+export async function saveSteerSettings(next: {
+  buttons?: string[];
+  layout?: "single" | "two-row";
+}): Promise<{ ok: true; buttons: string[]; layout: "single" | "two-row" }> {
+  return fetchJson("/api/settings/steer", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(next),
+  });
+}
+
+export async function createPrompt(input: {
+  name: string;
+  content: string;
+  pinToSteer?: boolean;
+}): Promise<{ ok: true; prompt: PromptAsset; steer: { buttons: string[]; layout: "single" | "two-row" } | null }> {
+  return fetchJson("/api/prompts", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function importPromptFileApi(input: {
+  sourcePath: string;
+  pinToSteer?: boolean;
+}): Promise<{ ok: true; prompt: PromptAsset; steer: { buttons: string[]; layout: "single" | "two-row" } | null }> {
+  return fetchJson("/api/prompts/import-file", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function importPromptTextApi(input: {
+  fileName: string;
+  content: string;
+  pinToSteer?: boolean;
+}): Promise<{ ok: true; prompt: PromptAsset; steer: { buttons: string[]; layout: "single" | "two-row" } | null }> {
+  return fetchJson("/api/prompts/import-text", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function trashPromptApi(
+  path: string,
+): Promise<{ ok: true; trashed: TrashedPrompt; steer: { buttons: string[]; layout: "single" | "two-row" } | null }> {
+  return fetchJson("/api/prompts", {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path }),
+  });
+}
+
+export async function fetchTrashedPrompts(): Promise<TrashedPrompt[]> {
+  const res = await fetchJson<{ items: TrashedPrompt[] }>("/api/prompts/trash");
+  return res.items ?? [];
+}
+
+export async function restoreTrashedPromptApi(trashId: string): Promise<{ ok: true; prompt: PromptAsset }> {
+  return fetchJson(`/api/prompts/trash/${encodeURIComponent(trashId)}/restore`, { method: "POST" });
+}
+
+export async function permanentlyDeleteTrashedPromptApi(trashId: string): Promise<{ ok: true }> {
+  return fetchJson(`/api/prompts/trash/${encodeURIComponent(trashId)}`, { method: "DELETE" });
 }
 
 export async function uploadRolePreset(

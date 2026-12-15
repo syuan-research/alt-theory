@@ -11,7 +11,14 @@ import {
 import { t } from "@/i18n";
 import { fetchDiscovery } from "@/api/discovery";
 import type { NavigationSettings, ProjectFolder } from "@/api/config";
-import { fetchAppInfo, getNavigationSettings, getWorkingFolders, saveNavigationSettings } from "@/api/config";
+import {
+  fetchAppInfo,
+  getNavigationSettings,
+  getSteerSettings,
+  getWorkingFolders,
+  saveNavigationSettings,
+  saveSteerSettings,
+} from "@/api/config";
 import { fetchSessionList } from "@/api/sessions";
 import type {
   DiscoveryLists,
@@ -131,9 +138,12 @@ export interface AppContextValue {
   autoWorkspace: NavigationSettings["autoWorkspace"];
   setAutoWorkspace: (mode: NavigationSettings["autoWorkspace"]) => void;
 
-  /** Situational preset buttons (v1.4 round 1 experiment). */
+  /** Steer buttons (skills + `prompt:<name>`, stored in app-settings.json). */
   presetButtons: string[];
   setPresetButtons: (names: string[]) => void;
+  steerLayout: "single" | "two-row";
+  setSteerLayout: (layout: "single" | "two-row") => void;
+  refreshSteerSettings: () => Promise<void>;
   /** Click state machine: inactive → press, active → lock, locked → unlock. */
   pressPreset: (sessionId: string, name: string) => void;
   /** Carry an armed/locked draft Steer preset over when a new conversation materializes. */
@@ -217,13 +227,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
     void loadApp();
   }, [loadApp]);
 
+  const refreshSteerSettings = useCallback(async () => {
+    try {
+      const saved = await getSteerSettings();
+      if (saved.buttons !== null) {
+        setPresetButtonsState(saved.buttons);
+      }
+      setSteerLayoutState(saved.layout);
+    } catch {
+      /* keep current in-memory state */
+    }
+  }, []);
+
   const refreshDiscovery = useCallback(async () => {
     try {
       setDiscovery(await fetchDiscovery());
+      void refreshSteerSettings();
     } catch {
       /* keep the current lists */
     }
-  }, []);
+  }, [refreshSteerSettings]);
 
   const refreshSessions = useCallback(async () => {
     const requestId = ++sessionListRequestRef.current;
@@ -441,35 +464,51 @@ export function AppProvider({ children }: { children: ReactNode }) {
     commitNavigation(() => ({ autoWorkspace }));
   }, [commitNavigation]);
 
-  // --- Situational preset buttons (v1.4 round 1 experiment) ---
-  // ponytail: config in localStorage, active state in memory only — promote
-  // both to app settings / session records if the experiment graduates.
-  const [presetButtons, setPresetButtonsState] = useState<string[]>(() => {
+  // --- Steer buttons & layout (persisted in app-settings.json; migrates legacy localStorage once) ---
+  const readLegacyPresetButtons = (): string[] => {
     try {
       const stored = JSON.parse(
         window.localStorage.getItem("alt-preset-buttons") ?? "null",
       );
       if (!Array.isArray(stored) || !stored.length) return DEFAULT_PRESET_BUTTONS;
-      const names = stored.slice(0, 5)
+      const names = stored
         .filter((name: string) => !["disagree-well", "uncertainty-report"].includes(name))
         .map((name: string) => name === "confirm-why" ? "show-working-understanding" : name);
-      // Migrate the former default order while preserving custom button choices.
       return names.join("|") ===
         "adaptive-aligning|show-working-understanding|guided-next-steps|clear-misunderstanding"
         ? DEFAULT_PRESET_BUTTONS
-        : names.map((name: string) => name.startsWith("at-") ? name : `at-${name}`);
+        : names.map((name: string) => name.startsWith("at-") || name.startsWith("prompt:") ? name : `at-${name}`);
     } catch {
       return DEFAULT_PRESET_BUTTONS;
     }
-  });
+  };
+  const [presetButtons, setPresetButtonsState] = useState<string[]>(readLegacyPresetButtons);
+  const [steerLayout, setSteerLayoutState] = useState<"single" | "two-row">("single");
+  useEffect(() => {
+    let alive = true;
+    void getSteerSettings()
+      .then((saved) => {
+        if (!alive) return;
+        setSteerLayoutState(saved.layout);
+        if (saved.buttons !== null) {
+          setPresetButtonsState(saved.buttons);
+        } else {
+          const initial = readLegacyPresetButtons();
+          setPresetButtonsState(initial);
+          void saveSteerSettings({ buttons: initial, layout: saved.layout }).catch(() => undefined);
+        }
+      })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, []);
   const setPresetButtons = useCallback((names: string[]) => {
-    const next = names.slice(0, 5);
+    const next = [...new Set(names.filter(Boolean))];
     setPresetButtonsState(next);
-    try {
-      window.localStorage.setItem("alt-preset-buttons", JSON.stringify(next));
-    } catch {
-      /* private mode */
-    }
+    void saveSteerSettings({ buttons: next }).catch(() => undefined);
+  }, []);
+  const setSteerLayout = useCallback((layout: "single" | "two-row") => {
+    setSteerLayoutState(layout);
+    void saveSteerSettings({ layout }).catch(() => undefined);
   }, []);
   const [presetStates, setPresetStates] = useState<AppLiveValue["presetStates"]>({});
   const presetStatesRef = useRef(presetStates);
@@ -519,7 +558,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             ]
           : [];
         pending.texts.push(
-          `[IMPORTANT] The user pressed preset command #${ordinal} (${name}) — a manual trigger that signals what they expect right now. It normally applies for the next 3-5 turns. Fit its requirements into the current situation rather than restarting from scratch; only set it aside where it truly contradicts the immediate need, and say so if you do.`,
+          `[IMPORTANT] The user pressed preset command #${ordinal} (${name}) — a manual trigger that signals what they expect right now. It normally applies for the next 3-5 turns. Fit its requirements into the current situation rather than restarting from scratch.`,
         );
         setPresetStates((states) => ({
           ...states,
@@ -606,6 +645,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setAutoWorkspace,
       presetButtons,
       setPresetButtons,
+      steerLayout,
+      setSteerLayout,
+      refreshSteerSettings,
       pressPreset,
       transferPreset,
       pendingPreset,
@@ -642,6 +684,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setAutoWorkspace,
       presetButtons,
       setPresetButtons,
+      steerLayout,
+      setSteerLayout,
+      refreshSteerSettings,
       pressPreset,
       transferPreset,
       pendingPreset,

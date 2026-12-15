@@ -152,7 +152,18 @@ import {
   type ProjectFolderSettings,
   type SkillPrecedence,
 } from "./app-settings.js";
-import { discoverSkillResources } from "./resource-discovery.js";
+import {
+  createUserPrompt,
+  discoverPrompts,
+  importPromptFile,
+  listTrashedPrompts,
+  permanentlyDeleteTrashedPrompt,
+  promptButtonId,
+  restoreTrashedPrompt,
+  trashUserPrompt,
+  userPromptsDir,
+} from "./prompt-store.js";
+import { discoverSkillResources, scanCommonSkillFolders } from "./resource-discovery.js";
 import { stageAttachment } from "./attachment-staging.js";
 import { externalAgentRoutes } from "./external-agent-routes.js";
 import { ownLocalAgentInstance, type LocalAgentMode } from "./instance-discovery.js";
@@ -596,19 +607,25 @@ function assembleAltTheoryServer(
   // --- User-added role/KB locations (v1.3.0-alpha.5, add/retarget/remove) ---
   const missingDirs = (dirs: string[]): string[] =>
     dirs.filter((dir) => !(statSync(dir, { throwIfNoEntry: false })?.isDirectory() ?? false));
+  app.get("/api/resources/scan-skill-folders", (_req, res) => {
+    res.json({ candidates: scanCommonSkillFolders(getAgentDir()) });
+  });
   app.get("/api/settings/asset-dirs", (_req, res) => {
     const settings = readAppSettings(dataDir);
     const extraKbDirs = settings.extraKbDirs ?? [];
     res.json({
       userRolePresetsDir,
+      userPromptsDir: userPromptsDir(dataDir),
+      defaultSkillDirs: [join(homedir(), ".agents", "skills"), join(getAgentDir(), "skills")],
       extraRolePresetDirs: settings.extraRolePresetDirs ?? [],
       extraKbDirs,
+      extraPromptDirs: settings.extraPromptDirs ?? [],
       missingKbDirs: missingDirs(extraKbDirs),
       extraSkillDirs: SettingsManager.create(process.cwd(), getAgentDir()).getSkillPaths(),
     });
   });
   app.put("/api/settings/asset-dirs", async (req, res) => {
-    const body = req.body as { roleDirs?: unknown; kbDirs?: unknown; skillDirs?: unknown };
+    const body = req.body as { roleDirs?: unknown; kbDirs?: unknown; skillDirs?: unknown; promptDirs?: unknown };
     const current = readAppSettings(dataDir);
     const normKey = (p: string) => (process.platform === "win32" ? p.toLowerCase() : p);
     const clean = (value: unknown, previous: string[] = []): { dirs: string[] | null; missing?: string } => {
@@ -641,8 +658,14 @@ function assembleAltTheoryServer(
       res.status(400).json({ error: `Knowledge folder does not exist: ${kbCheck.missing}` });
       return;
     }
+    const promptCheck = clean(body.promptDirs, current.extraPromptDirs ?? []);
+    if (promptCheck.missing) {
+      res.status(400).json({ error: `Prompt folder does not exist: ${promptCheck.missing}` });
+      return;
+    }
     const roleDirs = roleCheck.dirs;
     const kbDirs = kbCheck.dirs;
+    const promptDirs = promptCheck.dirs;
     if (body.skillDirs !== undefined) {
       if (!Array.isArray(body.skillDirs) || body.skillDirs.some((value) => typeof value !== "string")) {
         res.status(400).json({ error: "Invalid skill folders" });
@@ -662,17 +685,160 @@ function assembleAltTheoryServer(
       ...current,
       ...(roleDirs ? { extraRolePresetDirs: roleDirs } : {}),
       ...(kbDirs ? { extraKbDirs: kbDirs } : {}),
+      ...(promptDirs ? { extraPromptDirs: promptDirs } : {}),
     });
     applyExtraAssetDirs();
     const saved = readAppSettings(dataDir);
     const savedKbDirs = saved.extraKbDirs ?? [];
     res.json({
       ok: true,
+      userPromptsDir: userPromptsDir(dataDir),
       extraRolePresetDirs: saved.extraRolePresetDirs ?? [],
       extraKbDirs: savedKbDirs,
+      extraPromptDirs: saved.extraPromptDirs ?? [],
       missingKbDirs: missingDirs(savedKbDirs),
       extraSkillDirs: SettingsManager.create(process.cwd(), getAgentDir()).getSkillPaths(),
     });
+  });
+
+  // --- Steer bar configuration (migrated from localStorage into app-settings.json) ---
+  app.get("/api/settings/steer", (_req, res) => {
+    const settings = readAppSettings(dataDir);
+    res.json({
+      buttons: settings.steer?.buttons ?? null,
+      layout: settings.steer?.layout ?? "single",
+    });
+  });
+  app.put("/api/settings/steer", (req, res) => {
+    const body = req.body as { buttons?: unknown; layout?: unknown };
+    const current = readAppSettings(dataDir);
+    const nextButtons = Array.isArray(body.buttons)
+      ? [
+          ...new Set(
+            body.buttons
+              .filter((entry): entry is string => typeof entry === "string")
+              .map((entry) => entry.trim())
+              .filter(Boolean),
+          ),
+        ]
+      : (current.steer?.buttons ?? []);
+    const nextLayout: "single" | "two-row" =
+      body.layout === "two-row" || body.layout === "single"
+        ? body.layout
+        : (current.steer?.layout ?? "single");
+    const next = { ...current, steer: { buttons: nextButtons, layout: nextLayout } };
+    writeAppSettings(dataDir, next);
+    res.json({ ok: true, buttons: next.steer.buttons, layout: next.steer.layout });
+  });
+
+  // --- User-defined reusable prompts (~/.alt-theory/data/prompts/*.md) ---
+  const pinPromptIfRequested = (promptName: string, pinToSteer: boolean) => {
+    const current = readAppSettings(dataDir);
+    if (!pinToSteer) return current.steer ?? null;
+    const id = promptButtonId(promptName);
+    const buttons = current.steer?.buttons ? [...current.steer.buttons] : [];
+    if (!buttons.includes(id)) buttons.push(id);
+    const steer = { buttons, layout: current.steer?.layout ?? ("single" as const) };
+    writeAppSettings(dataDir, { ...current, steer });
+    return steer;
+  };
+  app.get("/api/prompts", (_req, res) => {
+    const settings = readAppSettings(dataDir);
+    res.json({
+      userPromptsDir: userPromptsDir(dataDir),
+      prompts: discoverPrompts(dataDir, settings.extraPromptDirs ?? []),
+    });
+  });
+  app.post("/api/prompts", (req, res) => {
+    const body = req.body as { name?: unknown; content?: unknown; pinToSteer?: unknown };
+    if (typeof body?.name !== "string" && typeof body?.content !== "string") {
+      res.status(400).json({ error: "name or content is required" });
+      return;
+    }
+    try {
+      const prompt = createUserPrompt(dataDir, {
+        name: typeof body.name === "string" ? body.name : "",
+        content: typeof body.content === "string" ? body.content : "",
+      });
+      const steer = pinPromptIfRequested(prompt.name, body.pinToSteer === true);
+      res.status(201).json({ ok: true, prompt, steer });
+    } catch (error) {
+      sendFileApiError(res, error);
+    }
+  });
+  app.post("/api/prompts/import-file", (req, res) => {
+    const body = req.body as { sourcePath?: unknown; pinToSteer?: unknown };
+    if (typeof body?.sourcePath !== "string" || !body.sourcePath.trim()) {
+      res.status(400).json({ error: "sourcePath is required" });
+      return;
+    }
+    try {
+      const prompt = importPromptFile(dataDir, body.sourcePath.trim());
+      const steer = pinPromptIfRequested(prompt.name, body.pinToSteer !== false);
+      res.status(201).json({ ok: true, prompt, steer });
+    } catch (error) {
+      sendFileApiError(res, error);
+    }
+  });
+  app.post("/api/prompts/import-text", (req, res) => {
+    const body = req.body as { fileName?: unknown; content?: unknown; pinToSteer?: unknown };
+    if (typeof body?.content !== "string") {
+      res.status(400).json({ error: "content is required" });
+      return;
+    }
+    try {
+      const prompt = createUserPrompt(dataDir, {
+        name: typeof body.fileName === "string" ? body.fileName : "Prompt",
+        content: body.content,
+      });
+      const steer = pinPromptIfRequested(prompt.name, body.pinToSteer !== false);
+      res.status(201).json({ ok: true, prompt, steer });
+    } catch (error) {
+      sendFileApiError(res, error);
+    }
+  });
+  app.delete("/api/prompts", (req, res) => {
+    const path = typeof req.body?.path === "string"
+      ? req.body.path
+      : typeof req.query.path === "string"
+        ? req.query.path
+        : "";
+    if (!path) {
+      res.status(400).json({ error: "path is required" });
+      return;
+    }
+    try {
+      const trashed = trashUserPrompt(dataDir, path);
+      const current = readAppSettings(dataDir);
+      let steer = current.steer ?? null;
+      const id = promptButtonId(trashed.name);
+      if (steer?.buttons.includes(id)) {
+        steer = { ...steer, buttons: steer.buttons.filter((entry) => entry !== id) };
+        writeAppSettings(dataDir, { ...current, steer });
+      }
+      res.json({ ok: true, trashed, steer });
+    } catch (error) {
+      sendFileApiError(res, error);
+    }
+  });
+  app.get("/api/prompts/trash", (_req, res) => {
+    res.json({ items: listTrashedPrompts(dataDir) });
+  });
+  app.post("/api/prompts/trash/:trashId/restore", (req, res) => {
+    try {
+      const prompt = restoreTrashedPrompt(dataDir, req.params.trashId);
+      res.json({ ok: true, prompt });
+    } catch (error) {
+      sendFileApiError(res, error);
+    }
+  });
+  app.delete("/api/prompts/trash/:trashId", (req, res) => {
+    try {
+      permanentlyDeleteTrashedPrompt(dataDir, req.params.trashId);
+      res.json({ ok: true });
+    } catch (error) {
+      sendFileApiError(res, error);
+    }
   });
   // Working folders page (v1.5.1): projects (id, name, main folder,
   // companions) and the global readable list with its Edit ticks. Applied
@@ -2397,7 +2563,9 @@ function assembleAltTheoryServer(
           souls: listSouls(soulDir, legacySoulPath),
           instructions: listInstructionAssets(instructionsDir),
           skills: discoverSkillChoices().filter(({ enabled }) => enabled)
-            .map(({ name, displayName, description, source }) => ({ name, displayName, description, source })),
+            .map(({ name, displayName, description, source, sourceLabel }) => ({ name, displayName, description, source, sourceLabel })),
+          prompts: discoverPrompts(dataDir, settings.extraPromptDirs ?? []),
+          steer: settings.steer ?? null,
           projectSkills,
           reviewer: settings.approvalReviewer ?? null,
           capabilities: {

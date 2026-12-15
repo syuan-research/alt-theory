@@ -23,9 +23,12 @@ export interface SlashCommand {
  */
 export function useSlashCommands({
   live,
+  onSelectPrompt,
 }: {
   /** A materialized conversation (the new-conversation page has no branch/compact). */
   live: boolean;
+  /** Stage a user prompt above the composer instead of invoking a skill. */
+  onSelectPrompt?: (promptId: string) => void;
 }): SlashCommand[] {
   const app = useApp();
   const main = useMainView();
@@ -82,8 +85,15 @@ export function useSlashCommands({
           description: skill.description || t("Alt Theory skill"),
           run: (args: string) => void conversation.invokeSkill(skill.name, args),
         })),
+      ...(app.discovery?.prompts ?? []).map((prompt) => ({
+        name: prompt.name,
+        displayName: prompt.name,
+        description: prompt.description || t("Saved prompt"),
+        run: () => onSelectPrompt?.(prompt.id),
+        immediate: true,
+      })),
     ];
-  }, [app.discovery, conversation, live, main]);
+  }, [app.discovery, conversation, live, main, onSelectPrompt]);
 }
 
 /** Palette state over the editor text: matches, selection, run, keys. */

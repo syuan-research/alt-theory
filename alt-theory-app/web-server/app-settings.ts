@@ -126,6 +126,16 @@ export interface AppSettings {
   extraRolePresetDirs?: string[];
   /** User-added knowledge-base directories (alpha.5, add-only). */
   extraKbDirs?: string[];
+  /** User-added extra prompt directories (v2.3, add-only). */
+  extraPromptDirs?: string[];
+  /**
+   * Composer Steer bar configuration (migrated from localStorage in v2.3).
+   * `buttons` holds skill names and `prompt:<name>` entries in display order.
+   */
+  steer?: {
+    buttons: string[];
+    layout?: "single" | "two-row";
+  };
   /**
    * Working folders page (v1.5 part 2). `global`: folders Alt may read in
    * every conversation, `writable` = the Edit tick (saves only in Work).
@@ -330,6 +340,30 @@ export function readAppSettingsWithWarning(dataDir: string): {
             extraKbDirs: parsed.extraKbDirs.filter(
               (entry): entry is string => typeof entry === "string",
             ),
+          }
+        : {}),
+      ...(Array.isArray(parsed.extraPromptDirs)
+        ? {
+            extraPromptDirs: parsed.extraPromptDirs.filter(
+              (entry): entry is string => typeof entry === "string",
+            ),
+          }
+        : {}),
+      ...(parsed.steer && typeof parsed.steer === "object" && Array.isArray(parsed.steer.buttons)
+        ? {
+            steer: {
+              buttons: [
+                ...new Set(
+                  parsed.steer.buttons
+                    .filter((entry): entry is string => typeof entry === "string")
+                    .map((entry) => entry.trim())
+                    .filter(Boolean),
+                ),
+              ],
+              ...(parsed.steer.layout === "single" || parsed.steer.layout === "two-row"
+                ? { layout: parsed.steer.layout }
+                : {}),
+            },
           }
         : {}),
       ...(parsed.workingFolders || Array.isArray(parsed.knownWorkspaces)

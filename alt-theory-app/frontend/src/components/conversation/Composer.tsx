@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useWheelScrollX } from "@/lib/useWheelScrollX";
-import { PRESET_TURNS, useApp, useAppLive } from "@/context/AppProvider";
+import { useApp, useAppLive } from "@/context/AppProvider";
 import { useDraft } from "@/lib/draft";
 import { useConversationContext } from "@/context/ConversationContext";
 import { useShell } from "@/context/ShellContext";
@@ -12,9 +12,9 @@ import { useComposerRow } from "@/components/conversation/useComposerRow";
 import { ContextRing } from "@/components/conversation/ContextRing";
 import { CtxPicker } from "@/components/conversation/CtxPicker";
 import { ComposerDeck } from "@/components/conversation/ComposerDeck";
+import { SteerBar, SteerDrawer } from "@/components/conversation/SteerBar";
+import { PromptQuickSavePopover } from "@/components/conversation/PromptQuickSavePopover";
 import { useFoldOnBlankDoubleClick } from "@/lib/blankDoubleClick";
-import { DESK_ICON, DeskChips, useDeskDrop, useDeskPlaces } from "@/components/shell/Desks";
-import { useMainView } from "@/context/MainView";
 import { QueuedCards } from "@/components/conversation/QueuedCards";
 import { hasRunNotes, NoticeLine, RunStatusSlot } from "@/components/conversation/RunNotes";
 import { SlashPalette, SkillDraftChip, useSlashCommands, useSlashPalette } from "@/components/conversation/SlashPalette";
@@ -24,6 +24,7 @@ import { t } from "@/i18n";
 import { useAutosizeTextarea } from "@/lib/autosizeTextarea";
 import { dismissApprovalHint, useApprovalReviewer } from "@/lib/approvalReviewer";
 import { promptWithSessionReferences } from "@/lib/sessionDrag";
+import { openPromptQuickSave } from "@/lib/promptQuickSave";
 import { ConversationReferences } from "./ConversationReferences";
 
 type MenuKey = "model" | "role" | "kb" | "presetcfg" | "perm" | null;
@@ -55,12 +56,34 @@ export function Composer({ variant, placement = "center" }: {
   // The deck's front card (set / steer / desk) survives reloads; "alt-preset-open" was its first form.
   const [deckFront, setDeckFront] = useState<string>(() => {
     try {
-      return window.localStorage.getItem(frontKey)
-        ?? (!right && window.localStorage.getItem("alt-preset-open") === "1" ? "steer" : "set");
+      const saved = window.localStorage.getItem(frontKey);
+      if (saved === "set" || saved === "steer") return saved;
+      return !right && window.localStorage.getItem("alt-preset-open") === "1" ? "steer" : "set";
     }
     catch { return "set"; }
   });
   const presetOpen = deckFront === "steer";
+  const [steerDrawerOpen, setSteerDrawerOpen] = useState(false);
+  const [stagedPromptIds, setStagedPromptIds] = useState<string[]>([]);
+  const [expandedPromptId, setExpandedPromptId] = useState<string | null>(null);
+  const [steerToast, setSteerToast] = useState<{ text: string; onEdit?: () => void; onUndo?: () => void } | null>(null);
+  useEffect(() => {
+    if (!steerToast) return;
+    const id = window.setTimeout(() => setSteerToast(null), 5000);
+    return () => window.clearTimeout(id);
+  }, [steerToast]);
+  useEffect(() => {
+    if (!presetOpen) setSteerDrawerOpen(false);
+  }, [presetOpen]);
+  const toggleStagedPrompt = (promptId: string) => {
+    setStagedPromptIds((cur) => {
+      if (cur.includes(promptId)) {
+        if (expandedPromptId === promptId) setExpandedPromptId(null);
+        return cur.filter((id) => id !== promptId);
+      }
+      return [...cur, promptId];
+    });
+  };
   // Folded, the composer keeps only the message and the send button (owner 2026-11-27).
   const [folded, setFoldedState] = useState(() => { try { return window.localStorage.getItem(foldedKey) === "1"; } catch { return false; } });
   const [deckHoverHold, setDeckHoverHold] = useState(false);
@@ -85,15 +108,9 @@ export function Composer({ variant, placement = "center" }: {
     setDeckFront(key);
     try { window.localStorage.setItem(frontKey, key); } catch { /* per-device convenience */ }
   };
-  const main = useMainView();
-  const deskPlaces = useDeskPlaces();
-  const deskDrop = useDeskDrop();
-  const showDesks = !right && deskPlaces.includes("deck") && main.workspaces.length > 0;
-  const deskChipsRef = useRef<HTMLDivElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
   const steerChipsRef = useRef<HTMLDivElement>(null);
   useWheelScrollX(steerChipsRef, presetOpen);
-  useWheelScrollX(deskChipsRef, deckFront === "desk" && showDesks);
   const rowClassName = useComposerRow(rowRef);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const paletteRef = useRef<HTMLDivElement>(null);
@@ -122,7 +139,10 @@ export function Composer({ variant, placement = "center" }: {
     return () => document.removeEventListener("keydown", onEscape);
   }, [menu]);
 
-  const slashCommands = useSlashCommands({ live: variant === "live" });
+  const slashCommands = useSlashCommands({
+    live: variant === "live",
+    onSelectPrompt: toggleStagedPrompt,
+  });
 
   const palette = useSlashPalette({ draft, commands: slashCommands, setDraft });
 
@@ -172,29 +192,32 @@ export function Composer({ variant, placement = "center" }: {
   const stopping = conv.runState.stopping || conv.runState.jumping !== null;
   const canSend =
     interactive && !stopping &&
-    (hasText || stagedWorkspacePaths.length > 0 || stagedSessions.length > 0);
+    (hasText || stagedWorkspacePaths.length > 0 || stagedSessions.length > 0 || stagedPromptIds.length > 0);
   const presetKey = conv.draftKey;
   const presetState = appLive.presetStates[presetKey];
 
   /**
-   * Send what is typed plus the staged files. An armed Steer preset of this
-   * conversation rides along: its announcements lead the text, and an armed
-   * press goes as the actual /skill: invoke (owner 2026-08-04).
+   * Send what is typed plus staged prompts and files.
+   * User prompts are sent verbatim as the user's own words (no wrapper).
    */
   const sendDraft = (): boolean => {
     if (palette.runImmediate()) return true;
     const typed = palette.prompt.trim();
     const attachments = [...stagedWorkspacePaths];
     const sessions = [...stagedSessions];
-    if (!typed && attachments.length === 0 && sessions.length === 0) return false;
-    const body = promptWithSessionReferences(typed, sessions);
+    const promptBodies = stagedPromptIds
+      .map((id) => (app.discovery?.prompts ?? []).find((p) => p.id === id)?.body.trim())
+      .filter((b): b is string => Boolean(b));
+    if (!typed && attachments.length === 0 && sessions.length === 0 && promptBodies.length === 0) return false;
+    const body = [...promptBodies, promptWithSessionReferences(typed, sessions)].filter(Boolean).join("\n\n");
     const pending = app.pendingPreset(presetKey);
-    // Merge AFTER the empty-guard, and also for attachment-only sends (opus
-    // B4: the announcement must never be silently discarded while the
-    // button still claims to be active).
     const text = pending?.texts.length ? [...pending.texts, body].filter(Boolean).join("\n\n") : body;
     const sent = conv.prompt(pending?.invoke ? `/skill:${pending.invoke} ${text}` : text, attachments, typed);
-    if (sent) app.presetSent(presetKey);
+    if (sent) {
+      app.presetSent(presetKey);
+      setStagedPromptIds([]);
+      setExpandedPromptId(null);
+    }
     return sent;
   };
 
@@ -332,6 +355,41 @@ export function Composer({ variant, placement = "center" }: {
         ) : null}
 
         <SkillDraftChip palette={palette} />
+        {stagedPromptIds.length > 0 ? (
+          <div className="staged-prompts" aria-label={t("Selected prompts")}>
+            <div className="staged-prompts-row">
+              {stagedPromptIds.map((id) => {
+                const prompt = (app.discovery?.prompts ?? []).find((p) => p.id === id);
+                if (!prompt) return null;
+                const expanded = expandedPromptId === id;
+                return (
+                  <span
+                    className={`staged-prompt-chip${expanded ? " expanded" : ""}`}
+                    key={id}
+                    onClick={() => setExpandedPromptId(expanded ? null : id)}
+                  >
+                    <i className="ph ph-note" aria-hidden="true" />
+                    <span>{prompt.name}</span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleStagedPrompt(id);
+                      }}
+                      aria-label={t("Remove prompt")}
+                    >
+                      <i className="ph ph-x" aria-hidden="true" />
+                    </button>
+                  </span>
+                );
+              })}
+            </div>
+            {expandedPromptId ? (() => {
+              const prompt = (app.discovery?.prompts ?? []).find((p) => p.id === expandedPromptId);
+              return prompt ? <div className="staged-prompt-preview">{prompt.body}</div> : null;
+            })() : null}
+          </div>
+        ) : null}
         <ConversationReferences />
         {stagedWorkspacePaths.length > 0 ? (
           <div className="staged-attachments" aria-label={t("Attached files")}>
@@ -354,9 +412,33 @@ export function Composer({ variant, placement = "center" }: {
 
         <QueuedCards onEdit={() => window.setTimeout(() => textareaRef.current?.focus(), 0)} />
 
+        {!right && steerToast ? (
+          <div className="steer-toast" role="status">
+            <span>{steerToast.text}</span>
+            {steerToast.onEdit ? (
+              <button type="button" className="flat" onClick={() => { steerToast.onEdit?.(); setSteerToast(null); }}>
+                {t("Edit")}
+              </button>
+            ) : null}
+            {steerToast.onUndo ? (
+              <button type="button" className="flat" onClick={() => { steerToast.onUndo?.(); setSteerToast(null); }}>
+                {t("Undo")}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+
+        {!right ? (
+          <SteerDrawer
+            open={presetOpen && steerDrawerOpen}
+            onClose={() => setSteerDrawerOpen(false)}
+            fromChat={variant === "live"}
+          />
+        ) : null}
+
         <ComposerDeck
           awayKey={`${prefPrefix}deck-away`}
-          front={deckFront === "desk" && !showDesks ? "set" : deckFront}
+          front={deckFront === "steer" ? "steer" : "set"}
           onFront={bringFront}
           cards={[
             {
@@ -417,91 +499,24 @@ export function Composer({ variant, placement = "center" }: {
               name: t("Steer"),
               icon: "ph-lightning",
               tone: "blue" as const,
-              live: Boolean(presetState),
+              live: Boolean(presetState || stagedPromptIds.length > 0),
               content: (
-                    <>
-                      {/* The gear takes the card's left end (owner 2026-11-27): the card's own icon is on its spine. */}
-                      {!right && <CtxPicker
-                        className="steer-config"
-                        icon="ph-gear"
-                        label={t("Choose buttons")}
-                        open={menu === "presetcfg"}
-                        onToggle={() => toggle("presetcfg")}
-                      >
-                        {(app.discovery?.skills ?? [])
-                          // Steer offers bundled skills only for now (owner 2026-08-05,
-                          // tentative): steer semantics are written for them; most
-                          // users don't author their own skills yet.
-                          .filter((skill) => skill.source === "alt-theory")
-                          .filter((skill) => skill.enabled !== false)
-                          .map((skill) => {
-                            const picked = app.presetButtons.includes(skill.name);
-                            return (
-                              <button
-                                type="button"
-                                key={skill.name}
-                                className={`mi${!picked && app.presetButtons.length >= 5 ? " disabled" : ""}`}
-                                onClick={() =>
-                                  app.setPresetButtons(
-                                    picked
-                                      ? app.presetButtons.filter((n) => n !== skill.name)
-                                      : app.presetButtons.length >= 5
-                                        ? app.presetButtons
-                                        : [...app.presetButtons, skill.name],
-                                  )
-                                }
-                              >
-                                <span>{skill.displayName ?? skill.name}</span>
-                                {picked ? <i className="ph ph-check check" /> : null}
-                              </button>
-                            );
-                          })}
-                      </CtxPicker>}
-                      <div className="steer-chips" ref={steerChipsRef}>
-                        {app.presetButtons.map((name) => {
-                          const active = presetState?.name === name ? presetState : null;
-                          // Tooltip = this skill's own job (owner 2026-08-05); what
-                          // "steer" means lives on the card's lead icon.
-                          const skill = (app.discovery?.skills ?? []).find((item) => item.name === name);
-                          const label = skill?.displayName ?? name;
-                          const skillLine = skill?.description ? `${label} — ${skill.description}` : label;
-                          return (
-                            <button
-                              key={name}
-                              type="button"
-                              className={`steer-chip${active ? (active.locked ? " locked" : " on") : ""}`}
-                              disabled={!interactive}
-                              data-tip={
-                                active
-                                  ? `${skillLine}\n${active.locked
-                                    ? t("Locked — click to release on your next message")
-                                    : t("Active for {count} more turns — click to lock", { count: active.turnsLeft })}`
-                                  : skillLine
-                              }
-                              onClick={() => app.pressPreset(presetKey, name)}
-                            >
-                              <span className="steer-label">{label}</span>
-                              {active?.locked ? (
-                                <i className="ph ph-lock-simple" aria-hidden="true" />
-                              ) : active ? (
-                                <span className="steer-meter" aria-hidden="true">
-                                  {Array.from({ length: PRESET_TURNS }, (_, index) => (
-                                    <i key={index} className={index < active.turnsLeft ? "f" : undefined} />
-                                  ))}
-                                </span>
-                              ) : null}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </>
-                  ),
+                <SteerBar
+                  right={right}
+                  interactive={interactive}
+                  presetKey={presetKey}
+                  steerChipsRef={steerChipsRef}
+                  drawerOpen={steerDrawerOpen}
+                  onToggleDrawer={(next) => setSteerDrawerOpen((cur) => (next === undefined ? !cur : next))}
+                  stagedPromptIds={stagedPromptIds}
+                  onTogglePrompt={toggleStagedPrompt}
+                  onToast={setSteerToast}
+                />
+              ),
             },
-            ...(showDesks
-              ? [{ key: "desk", name: t("Desks"), icon: DESK_ICON, tone: "desk" as const, content: <DeskChips chipsRef={deskChipsRef} />, dropHandlers: deskDrop }]
-              : []),
           ]}
         />
+        {!right ? <PromptQuickSavePopover /> : null}
 
         <SlashPalette palette={palette} containerRef={paletteRef} />
 
@@ -601,6 +616,17 @@ export function Composer({ variant, placement = "center" }: {
             >
               <i className="ph ph-magic-wand" />
             </button>
+            {!right && hasText ? (
+              <button
+                type="button"
+                className="flat"
+                data-tip={t("Save draft as prompt")}
+                aria-label={t("Save draft as prompt")}
+                onClick={() => openPromptQuickSave({ body: draft.trim(), fromChat: variant === "live", pinByDefault: true })}
+              >
+                <i className="ph ph-note-pencil" aria-hidden="true" />
+              </button>
+            ) : null}
             {/* First-level attach, in every conversation. */}
             {canAttach ? (
               <>

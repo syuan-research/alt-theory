@@ -192,15 +192,23 @@ local bundle must work for non-technical social-science users.
     The deck folds on its own. The center and right composer each remember
     their fold state and the deck state on this device across conversations.
     Both panes use the same composer layout: run status and notices, queue,
-    card slot and editor, from top to bottom. The right slot carries
-    role/knowledge and Steer. Desks can appear in the center slot.
-  - The chips on a blue card (Steer, Desks) sit one step lighter than the
+    card slot and editor, from top to bottom. The center and right slots carry
+    role/knowledge and Steer; Desks stays in the left rail.
+  - The chips on a blue card (Steer) sit one step lighter than the
     card, hover a step lighter still, and the one switched on a step darker
     (Owner 2026-11-27).
-  - Steer offers bundled Alt Theory skills only; each chip's tooltip states
-    that skill's own job, while what "steer" means lives on the card's lead
-    icon. An active chip shows its remaining turns as dots; a locked one is
-    filled blue.
+  - Steer offers bundled Alt Theory skills, personal skills, and user-defined
+    prompts (`~/.alt-theory/data/prompts/*.md`). At rest the bar shows only the
+    drag handle, the gear button, the pinned chips, and the Role/Knowledge spine.
+    Clicking the gear opens an expandable drawer above the bar (search, source
+    filter, pin/unpin, `+ New prompt`, `Single row / Two rows` layout toggle, and
+    empty-state link to Settings → Skills & Prompts). Right-clicking a chip lets
+    the user replace it in-place, open a prompt in the standard right-pane editor,
+    start a prefilled independent refine chat, or remove it. Dropping `.md`/`.txt`
+    files onto Steer copies and pins them immediately with an Edit/Undo toast.
+    Each bundled skill chip keeps its turn-meter / lock state; user prompts stage
+    as removable, expandable chips above the composer and send verbatim without
+    wrapper meta-language.
   - Import may appear as a quiet conversation-creation action.
 - **Model menu**
   - Shows the effective model and, where supported, the effective thinking

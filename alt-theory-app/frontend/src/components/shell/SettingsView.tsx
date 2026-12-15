@@ -25,8 +25,16 @@ import {
   saveSubagentSettings,
   getAssetDirs,
   saveAssetDirs,
+  scanSkillFolders,
+  createPrompt,
+  importPromptFileApi,
+  trashPromptApi,
+  fetchTrashedPrompts,
+  restoreTrashedPromptApi,
+  permanentlyDeleteTrashedPromptApi,
   uploadRolePreset,
   type AssetDirs,
+  type ScannedSkillFolderCandidate,
   type AutoTitleSettings,
   type ReviewerRecommendations,
   type SkillPrecedence,
@@ -41,6 +49,7 @@ import type {
   Permission,
   ProviderAuthId,
   SessionSummary,
+  TrashedPrompt,
 } from "@/api/types";
 import { PERMISSIONS, PERMISSION_LABEL, fullAccessConsequences } from "@/lib/permission";
 import { setApprovalReviewer, setShowAllApprovalModes, useApprovalReviewer } from "@/lib/approvalReviewer";
@@ -123,6 +132,7 @@ export function SettingsView() {
 function TrashPanel() {
   const app = useApp();
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
+  const [trashedPrompts, setTrashedPrompts] = useState<TrashedPrompt[]>([]);
   const [names, setNames] = useState<Record<string, SessionDisplayName>>({});
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [mutating, setMutating] = useState(false);
@@ -133,8 +143,12 @@ function TrashPanel() {
     if (!background) setLoading(true);
     setError("");
     try {
-      const next = await fetchTrashSessions();
+      const [next, prompts] = await Promise.all([
+        fetchTrashSessions(),
+        fetchTrashedPrompts().catch(() => [] as TrashedPrompt[]),
+      ]);
       setSessions(next);
+      setTrashedPrompts(prompts);
       setNames(Object.fromEntries(next.map((session) => [
         session.sessionId,
         { alias: session.alias ?? "", snippet: session.snippet ?? "" },
@@ -325,52 +339,93 @@ function TrashPanel() {
       ) : null}
       {loading ? (
         <div className="set-card"><p>{t("Loading conversations…")}</p></div>
-      ) : sessions.length === 0 ? (
+      ) : sessions.length === 0 && trashedPrompts.length === 0 ? (
         <div className="set-card"><p>{t("Trash is empty.")}</p></div>
       ) : (
-        sessions.map((session) => {
-          const due = session.trashDueAt ? Date.parse(session.trashDueAt) : NaN;
-          const days = Number.isNaN(due)
-            ? null
-            : Math.max(0, Math.ceil((due - Date.now()) / (24 * 60 * 60 * 1000)));
-          return (
-            <div className="set-card" key={session.sessionId}>
-              <div className="row2">
-                <label className="trash-select">
-                  <input
-                    type="checkbox"
-                    checked={selected.has(session.sessionId)}
-                    onChange={(event) =>
-                      setSelected((current) => {
-                        const next = new Set(current);
-                        if (event.target.checked) next.add(session.sessionId);
-                        else next.delete(session.sessionId);
-                        return next;
-                      })
-                    }
-                    aria-label={t("Select conversation")}
-                  />
-                </label>
-                <div className="trash-row-copy">
-                  <h4>{sessionTitle(session, names, sessions)}</h4>
-                  <p>
-                    {days == null
-                      ? t("Scheduled for deletion")
-                      : t("Deletes in {count} days", { count: days })}
-                  </p>
-                </div>
-                <div className="trash-actions">
-                  <button onClick={() => void restore(session.sessionId)}>
-                    {t("Restore")}
-                  </button>
-                  <button className="danger" onClick={() => void remove(session.sessionId)}>
-                    {t("Delete permanently")}
-                  </button>
+        <>
+          {sessions.map((session) => {
+            const due = session.trashDueAt ? Date.parse(session.trashDueAt) : NaN;
+            const days = Number.isNaN(due)
+              ? null
+              : Math.max(0, Math.ceil((due - Date.now()) / (24 * 60 * 60 * 1000)));
+            return (
+              <div className="set-card" key={session.sessionId}>
+                <div className="row2">
+                  <label className="trash-select">
+                    <input
+                      type="checkbox"
+                      checked={selected.has(session.sessionId)}
+                      onChange={(event) =>
+                        setSelected((current) => {
+                          const next = new Set(current);
+                          if (event.target.checked) next.add(session.sessionId);
+                          else next.delete(session.sessionId);
+                          return next;
+                        })
+                      }
+                      aria-label={t("Select conversation")}
+                    />
+                  </label>
+                  <div className="trash-row-copy">
+                    <h4>{sessionTitle(session, names, sessions)}</h4>
+                    <p>
+                      {days == null
+                        ? t("Scheduled for deletion")
+                        : t("Deletes in {count} days", { count: days })}
+                    </p>
+                  </div>
+                  <div className="trash-actions">
+                    <button onClick={() => void restore(session.sessionId)}>
+                      {t("Restore")}
+                    </button>
+                    <button className="danger" onClick={() => void remove(session.sessionId)}>
+                      {t("Delete permanently")}
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
-          );
-        })
+            );
+          })}
+          {trashedPrompts.length > 0 ? (
+            <>
+              <h3 style={{ marginTop: 18 }}>{t("Deleted prompts")}</h3>
+              {trashedPrompts.map((item) => (
+                <div className="set-card" key={item.trashId}>
+                  <div className="row2">
+                    <div className="trash-row-copy">
+                      <h4>{item.name}</h4>
+                      <p>{item.preview || item.originalPath}</p>
+                    </div>
+                    <div className="trash-actions">
+                      <button
+                        onClick={() =>
+                          void restoreTrashedPromptApi(item.trashId)
+                            .then(async () => {
+                              setTrashedPrompts((cur) => cur.filter((p) => p.trashId !== item.trashId));
+                              await app.refreshDiscovery();
+                            })
+                            .catch((reason) => setError(reason instanceof Error ? reason.message : String(reason)))
+                        }
+                      >
+                        {t("Restore")}
+                      </button>
+                      <button
+                        className="danger"
+                        onClick={() =>
+                          void permanentlyDeleteTrashedPromptApi(item.trashId)
+                            .then(() => setTrashedPrompts((cur) => cur.filter((p) => p.trashId !== item.trashId)))
+                            .catch((reason) => setError(reason instanceof Error ? reason.message : String(reason)))
+                        }
+                      >
+                        {t("Delete permanently")}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </>
+          ) : null}
+        </>
       )}
     </div>
   );
@@ -1460,33 +1515,263 @@ function SkillsPanel() {
   const app = useApp();
   const [dirs, setDirs] = useState<AssetDirs | null>(null);
   const [notice, setNotice] = useState("");
+  const [scanning, setScanning] = useState(false);
+  const [scanned, setScanned] = useState<ScannedSkillFolderCandidate[] | null>(null);
+  const [newPromptName, setNewPromptName] = useState("");
+  const [creatingPrompt, setCreatingPrompt] = useState(false);
+
   useEffect(() => { void getAssetDirs().then(setDirs).catch((error) => setNotice(String(error))); }, []);
-  const save = async (paths: string[]) => {
+
+  const saveSkillDirs = async (paths: string[]) => {
     try {
       const saved = await saveAssetDirs({ skillDirs: paths });
       setDirs((current) => current ? { ...current, extraSkillDirs: saved.extraSkillDirs } : current);
+      setScanned((cur) => cur ? cur.filter((c) => !saved.extraSkillDirs.includes(c.path)) : cur);
       await app.refreshDiscovery();
       setNotice("");
     } catch (error) { setNotice(error instanceof Error ? error.message : String(error)); }
   };
+
+  const savePromptDirs = async (paths: string[]) => {
+    try {
+      const saved = await saveAssetDirs({ promptDirs: paths });
+      setDirs((current) => current ? { ...current, extraPromptDirs: saved.extraPromptDirs ?? [] } : current);
+      await app.refreshDiscovery();
+      setNotice("");
+    } catch (error) { setNotice(error instanceof Error ? error.message : String(error)); }
+  };
+
+  const runScan = async () => {
+    setScanning(true);
+    setNotice("");
+    try {
+      setScanned(await scanSkillFolders());
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : String(error));
+    } finally {
+      setScanning(false);
+    }
+  };
+
+  const handleCreatePrompt = async () => {
+    const name = newPromptName.trim();
+    if (!name) return;
+    try {
+      await createPrompt({ name, content: "", pinToSteer: true });
+      setNewPromptName("");
+      setCreatingPrompt(false);
+      await app.refreshDiscovery();
+      setNotice("");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  const handleImportPromptFiles = async () => {
+    const picked = await pickFiles(t("Import .md/.txt"));
+    if (!picked.length) return;
+    try {
+      for (const filePath of picked) {
+        await importPromptFileApi({ sourcePath: filePath, pinToSteer: true });
+      }
+      await app.refreshDiscovery();
+      setNotice("");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  const prompts = app.discovery?.prompts ?? [];
+
   return (
     <div className="set-panel">
-      <h2>{t("Skills")}</h2>
+      <h2>{t("Skills & Prompts")}</h2>
       <p className="sub">
-        {t("Skills provide reusable ways of working.")}
+        {t("Skills provide reusable procedures; prompts are saved text snippets you can send with one click.")}
       </p>
-      <SkillPrecedenceCard />
+
       <div className="set-card">
-        <div className="row2"><h4>{t("Skill folders")}</h4>
-          <button className="flat" disabled={!dirs} onClick={() => void pickDirectory(t("Add skill folder")).then((path) => {
-            if (path && dirs) void save([...dirs.extraSkillDirs, path]);
-          })}><i className="ph ph-plus" /> {t("Add skill folder")}</button>
+        <div className="row2">
+          <h4>{t("Prompts")}</h4>
+          <div style={{ display: "flex", gap: 6 }}>
+            <button className="flat" onClick={() => setCreatingPrompt((v) => !v)}>
+              <i className="ph ph-plus" /> {t("New prompt")}
+            </button>
+            <button className="flat" onClick={() => void handleImportPromptFiles()}>
+              <i className="ph ph-file-arrow-up" /> {t("Import .md/.txt")}
+            </button>
+          </div>
         </div>
-        {dirs?.extraSkillDirs.map((path) => <div className="folder-row" key={path}>
-          <i className="ph ph-folder" aria-hidden="true" />
-          <div className="grow"><div className="nm">{folderLabel(path)}</div><div className="path">{path}</div></div>
-          <button className="icon-x" aria-label={t("Remove")} onClick={() => void save(dirs.extraSkillDirs.filter((entry) => entry !== path))}><i className="ph ph-x" /></button>
-        </div>)}
+        {creatingPrompt ? (
+          <div className="row2" style={{ marginTop: 6 }}>
+            <input
+              type="text"
+              className="grow"
+              value={newPromptName}
+              placeholder={t("Prompt name (also its /command name)")}
+              onChange={(e) => setNewPromptName(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") void handleCreatePrompt(); }}
+            />
+            <button className="flat" onClick={() => void handleCreatePrompt()}>{t("Create")}</button>
+          </div>
+        ) : null}
+        {prompts.length === 0 ? (
+          <p className="sub">{t("No saved prompts yet. Save one from any message, bookmark, or drop a .md file onto the Steer bar.")}</p>
+        ) : (
+          prompts.map((prompt) => {
+            const pinned = app.presetButtons.includes(prompt.id);
+            return (
+              <div className="folder-row" key={prompt.path}>
+                <i className="ph ph-note" aria-hidden="true" />
+                <div className="grow">
+                  <div className="nm">{prompt.name}</div>
+                  <div className="path">{prompt.description || prompt.path}</div>
+                </div>
+                <button
+                  className="flat"
+                  onClick={() =>
+                    app.setPresetButtons(
+                      pinned
+                        ? app.presetButtons.filter((id) => id !== prompt.id)
+                        : [...app.presetButtons, prompt.id],
+                    )
+                  }
+                >
+                  {pinned ? t("Unpin from Steer") : t("Pin to Steer")}
+                </button>
+                {prompt.source === "user-prompts" ? (
+                  <button
+                    className="icon-x"
+                    aria-label={t("Move to Trash")}
+                    onClick={() =>
+                      void trashPromptApi(prompt.path)
+                        .then(() => app.refreshDiscovery())
+                        .catch((error) => setNotice(error instanceof Error ? error.message : String(error)))
+                    }
+                  >
+                    <i className="ph ph-trash" />
+                  </button>
+                ) : null}
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      <div className="set-card">
+        <div className="row2">
+          <h4>{t("Prompt folders")}</h4>
+          <button
+            className="flat"
+            disabled={!dirs}
+            onClick={() =>
+              void pickDirectory(t("Add prompt folder")).then((path) => {
+                if (path && dirs) void savePromptDirs([...(dirs.extraPromptDirs ?? []), path]);
+              })
+            }
+          >
+            <i className="ph ph-plus" /> {t("Add prompt folder")}
+          </button>
+        </div>
+        {dirs?.userPromptsDir ? (
+          <div className="folder-row">
+            <i className="ph ph-folder" aria-hidden="true" />
+            <div className="grow">
+              <div className="nm">{t("My prompts (default)")}</div>
+              <div className="path">{dirs.userPromptsDir}</div>
+            </div>
+            <button className="flat" onClick={() => void revealPath(dirs.userPromptsDir!)}>
+              {t("Reveal")}
+            </button>
+          </div>
+        ) : null}
+        {(dirs?.extraPromptDirs ?? []).map((path) => (
+          <div className="folder-row" key={path}>
+            <i className="ph ph-folder" aria-hidden="true" />
+            <div className="grow"><div className="nm">{folderLabel(path)}</div><div className="path">{path}</div></div>
+            <button
+              className="icon-x"
+              aria-label={t("Remove")}
+              onClick={() => void savePromptDirs((dirs?.extraPromptDirs ?? []).filter((entry) => entry !== path))}
+            >
+              <i className="ph ph-x" />
+            </button>
+          </div>
+        ))}
+      </div>
+
+      <SkillPrecedenceCard />
+
+      <div className="set-card">
+        <div className="row2">
+          <h4>{t("Skill folders")}</h4>
+          <div style={{ display: "flex", gap: 6 }}>
+            <button className="flat" disabled={scanning} onClick={() => void runScan()}>
+              <i className="ph ph-magnifying-glass" /> {scanning ? t("Scanning…") : t("Scan this computer")}
+            </button>
+            <button
+              className="flat"
+              disabled={!dirs}
+              onClick={() =>
+                void pickDirectory(t("Add skill folder")).then((path) => {
+                  if (path && dirs) void saveSkillDirs([...dirs.extraSkillDirs, path]);
+                })
+              }
+            >
+              <i className="ph ph-plus" /> {t("Add skill folder")}
+            </button>
+          </div>
+        </div>
+        {(dirs?.defaultSkillDirs ?? []).map((path) => (
+          <div className="folder-row" key={path}>
+            <i className="ph ph-folder" aria-hidden="true" />
+            <div className="grow">
+              <div className="nm">{folderLabel(path)} <span className="sub">({t("Default")})</span></div>
+              <div className="path">{path}</div>
+            </div>
+            <button className="flat" onClick={() => void revealPath(path)}>{t("Reveal")}</button>
+          </div>
+        ))}
+        {dirs?.extraSkillDirs.map((path) => (
+          <div className="folder-row" key={path}>
+            <i className="ph ph-folder" aria-hidden="true" />
+            <div className="grow"><div className="nm">{folderLabel(path)}</div><div className="path">{path}</div></div>
+            <button
+              className="icon-x"
+              aria-label={t("Remove")}
+              onClick={() => void saveSkillDirs(dirs.extraSkillDirs.filter((entry) => entry !== path))}
+            >
+              <i className="ph ph-x" />
+            </button>
+          </div>
+        ))}
+        {scanned !== null ? (
+          <div style={{ marginTop: 10 }}>
+            {scanned.length === 0 ? (
+              <p className="sub">{t("No additional skill folders found in common locations.")}</p>
+            ) : (
+              <>
+                <p className="sub">{t("Found skill folders on this computer — choose any you want to add:")}</p>
+                {scanned.map((cand) => (
+                  <div className="folder-row" key={cand.path}>
+                    <i className="ph ph-folder-plus" aria-hidden="true" />
+                    <div className="grow">
+                      <div className="nm">{cand.label} ({cand.skillCount})</div>
+                      <div className="path">{cand.sampleNames.join(", ")} · {cand.path}</div>
+                    </div>
+                    <button
+                      className="flat"
+                      disabled={!dirs}
+                      onClick={() => dirs && void saveSkillDirs([...dirs.extraSkillDirs, cand.path])}
+                    >
+                      {t("Add")}
+                    </button>
+                  </div>
+                ))}
+              </>
+            )}
+          </div>
+        ) : null}
         {notice ? <p className="sub danger">{notice}</p> : null}
       </div>
     </div>

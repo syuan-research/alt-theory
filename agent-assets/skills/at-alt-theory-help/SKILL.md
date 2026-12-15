@@ -37,7 +37,8 @@ resource folder in the desktop app (`ALT_THEORY_RESOURCE_ROOT`).
 ## Key paths (desktop app)
 
 - Data: `~/.alt-theory/data` (or `$ALT_THEORY_DATA_DIR`). Holds
-  `app-settings.json`, `subagents.json`, `role-presets/`, `instance.json`
+  `app-settings.json`, `subagents.json`, `role-presets/`, `prompts/` (saved user
+  prompts as `.md` files), `instance.json`
   (the local Agent API's address and token), `electron-gpu.json`
   (hardware-acceleration state), and `sessions/<Session ID>/`
   (`workspace/`, `history/`, `records/session.json`).
@@ -68,6 +69,7 @@ On Windows, `~` is `%USERPROFILE%`.
 | "How do I find that message again?", "bookmarks, tags, notes, important flag", "put my saved ideas into a note" | `docs/en/features/conversations.md` (Bookmarks) |
 | "Keep several files open and switch between them", "view my CSV as a table" | `docs/en/features/projects-folders-and-files.md` (Open files, tabular preview) |
 | "What is a skill / knowledge base?", "install a skill", "build a knowledge base from my papers" | `docs/en/features/skills-and-domain-knowledge.md`; formats in `docs/en/references/assets.md` |
+| "Refine / save a prompt", "add a prompt or skill to Steer", "organize / deduplicate my skills across harnesses" | `references/prompts-and-steer-procedure.md` |
 | "Can I configure roles?", "change how Alt talks", "what is the Soul" | `docs/en/features/system-prompt.md`; formats in `docs/en/references/assets.md` |
 | "Show this on the right", "open it in the app", "make a page I can read" | `docs/en/features/projects-folders-and-files.md` (right pane, opening pages and files) |
 | "Add a project", "let it read my papers folder", "AGENTS.md", "attach a file" | `docs/en/features/projects-folders-and-files.md`; paths in `docs/en/references/files.md` |

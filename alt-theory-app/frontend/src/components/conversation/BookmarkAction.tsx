@@ -7,6 +7,7 @@ import { NoteCard, noteCardAt } from "@/components/conversation/NoteCard";
 import { t } from "@/i18n";
 import { copyText } from "@/lib/clipboard";
 import { conversationAddress } from "@/lib/sessionDrag";
+import { openPromptQuickSave } from "@/lib/promptQuickSave";
 
 function BookmarkGlyph({ marked }: { marked: boolean }) {
   return (
@@ -92,6 +93,10 @@ export function BookmarkAction({ row }: { row: string }) {
           setBusy(true);
           try {
             const bookmark = (await loadAnnotations(sessionId)).bookmarks.find((item) => item.row === row);
+            const selected = window.getSelection()?.toString().trim() ?? "";
+            const bubbleEl = source.closest(".msg")?.querySelector<HTMLElement>(".bubble");
+            const bubbleText = bubbleEl?.innerText?.trim() ?? "";
+            const promptText = selected && bubbleText.includes(selected) ? selected : bubbleText;
             menu.openFor(source, [
               { label: t("Bookmark"), icon: "ph-bookmark-simple", onSelect: () => void openEditor(source) },
               ...(bookmark ? [{
@@ -101,6 +106,11 @@ export function BookmarkAction({ row }: { row: string }) {
                   setBusy(true);
                   void setBookmark(sessionId, row, null).catch(report).finally(() => setBusy(false));
                 },
+              }] : []),
+              ...(promptText ? [{
+                label: t("Save as prompt"),
+                icon: "ph-note-pencil",
+                onSelect: () => openPromptQuickSave({ body: promptText, fromChat: true, pinByDefault: true }),
               }] : []),
               // The model reads this back in one call (read_conversation).
               { label: t("Copy reference"), icon: "ph-link-simple", onSelect: () => void copyText(conversationAddress(sessionId, row)) },
