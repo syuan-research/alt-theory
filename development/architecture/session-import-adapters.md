@@ -139,8 +139,10 @@ The alias is
 The imported cwd uses the normal `workspace.primaryDir`. It must exist unless
 the caller supplies an existing replacement. Import resolves that folder to an
 existing project by exact main-folder match first, then exact secondary-folder
-match. Multiple secondary matches are ordered by the latest actual conversation
-activity within each project, using shared/session-recency.ts; preflight returns
+match. On Windows, ordinary and namespace-prefixed spellings of the same drive
+or network path match the same project. Multiple secondary matches are ordered
+by the latest actual conversation activity within each project, using
+shared/session-recency.ts; preflight returns
 the candidates and selected project. The dialog preselects the most recent and
 allows a change without another confirmation. The selected project's main folder
 becomes the imported conversation's main folder. With no match, successful import

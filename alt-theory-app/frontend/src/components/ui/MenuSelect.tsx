@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 export interface MenuSelectOption {
   value: string;
   label: string;
+  detail?: string;
 }
 
 /** 复用 .menu 模式的下拉选择，替换原生 <select>（OS 弹层不吃应用主题）。
@@ -68,7 +69,10 @@ export function MenuSelect(props: {
               if (option.value !== value) onChange(option.value);
             }}
           >
-            <span>{option.label}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block">{option.label}</span>
+              {option.detail && <span className="block text-xs text-text-muted" title={option.detail}>{option.detail}</span>}
+            </span>
             {option.value === value ? <i className="ph ph-check check" aria-hidden="true" /> : null}
           </button>
         ))}

@@ -583,7 +583,7 @@
   .ui-field::placeholder { color: var(--text-3); }
   .ui-field:focus { border-color: var(--ink-soft); }
   .ui-field:disabled { color: var(--text-3); cursor: not-allowed; }
-  .ui-listbox { min-height: 12.5rem; }
+  .ui-listbox { height: 12.5rem; overflow-y: auto; overscroll-behavior: contain; }
 
   .ui-dialog {
     background: var(--surface);

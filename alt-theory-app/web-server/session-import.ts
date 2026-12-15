@@ -13,6 +13,7 @@ import {
 import { homedir } from "os";
 import { basename, dirname, join, resolve } from "path";
 import { samePath } from "../core/path-verdict.js";
+import { stripWindowsPathNamespace } from "../shared/windows-path.js";
 import { sessionActivityTime } from "../shared/session-recency.js";
 import { readAppSettings, writeAppSettings, type ProjectFolderSettings } from "./app-settings.js";
 import { readDeletedSessionRecord } from "./session-deletion.js";
@@ -71,17 +72,25 @@ export {
   type ImportHarness,
 };
 
+function importFolderPath(path: string): string {
+  return process.platform === "win32" ? stripWindowsPathNamespace(path) : path;
+}
+
+function sameImportFolder(a: string, b: string): boolean {
+  return samePath(importFolderPath(a), importFolderPath(b));
+}
+
 /** Exact main-folder matches win; shared companions prefer recent project activity. */
 export function importProjectCandidates(
   folder: string,
   projects: ProjectFolderSettings[],
   sessions: Array<{ workspacePrimaryDir?: string | null; updatedAt?: string | null; createdAt?: string | null; deletedAt?: string | null }>,
 ): ProjectFolderSettings[] {
-  const primary = projects.find((project) => samePath(project.primaryDir, folder));
+  const primary = projects.find((project) => sameImportFolder(project.primaryDir, folder));
   if (primary) return [primary];
-  const candidates = projects.filter((project) => project.secondaryDirs.some((dir) => samePath(dir, folder)));
+  const candidates = projects.filter((project) => project.secondaryDirs.some((dir) => sameImportFolder(dir, folder)));
   const activity = new Map(candidates.map((project) => [project.id,
-    sessions.reduce((latest, session) => !session.deletedAt && session.workspacePrimaryDir && samePath(session.workspacePrimaryDir, project.primaryDir)
+    sessions.reduce((latest, session) => !session.deletedAt && session.workspacePrimaryDir && sameImportFolder(session.workspacePrimaryDir, project.primaryDir)
       ? Math.max(latest, sessionActivityTime(session)) : latest, 0),
   ]));
   return candidates.sort((a, b) => activity.get(b.id)! - activity.get(a.id)! || a.primaryDir.localeCompare(b.primaryDir));
@@ -453,7 +462,7 @@ export function importSelectedSession(
     let preflight = adapter.preflight(source);
     const settings = readAppSettings(dataDir);
     const projects = settings.workingFolders?.projects ?? [];
-    const folder = resolve(workspacePrimaryDir ?? source.cwd);
+    const folder = resolve(importFolderPath(workspacePrimaryDir ?? source.cwd));
     const candidates = importProjectCandidates(folder, projects, importSessions);
     const project = projectId ? candidates.find((item) => item.id === projectId) : candidates[0];
     if (projectId && !project) throw new Error("The selected project no longer matches the source folder. Check the conversation again.");

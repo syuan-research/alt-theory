@@ -20,6 +20,7 @@ import { flashInList, locateInList } from "@/lib/listLocate";
 import { notifyBackground } from "@/lib/notify";
 import { t } from "@/i18n";
 import { quickFindScore, quickFindTerms } from "../../../../shared/quick-find";
+import { stripWindowsPathNamespace } from "../../../../shared/windows-path";
 
 // Literals keep the i18n key extraction working; the served list decides
 // which entries appear.
@@ -96,11 +97,12 @@ type ImportJob = {
   | { status: "failed"; error: string; needsCheck?: boolean; needsModel?: boolean }
 );
 
-function ImportDetails({ items, compaction, fromCompaction, supplementSummary }: {
+function ImportDetails({ items, compaction, fromCompaction, supplementSummary, originalFolder }: {
   items: string[];
   compaction?: ImportResult["compaction"];
   fromCompaction: boolean;
   supplementSummary: boolean;
+  originalFolder: string;
 }) {
   const details = compaction ? [
     fromCompaction
@@ -121,7 +123,7 @@ function ImportDetails({ items, compaction, fromCompaction, supplementSummary }:
     return label ? [t(label)] : [];
   }));
   const unique = [...new Set(details)];
-  if (!unique.length) return null;
+  if (!unique.length && !originalFolder) return null;
   return (
     <details className="mt-2 text-text-secondary">
       <summary className="cursor-pointer">
@@ -129,6 +131,11 @@ function ImportDetails({ items, compaction, fromCompaction, supplementSummary }:
       </summary>
       <ul className="mt-2 list-disc space-y-1 pl-5">
         {unique.map((item) => <li key={item}>{item}</li>)}
+        {originalFolder && (
+          <li className="break-all text-xs text-text-muted">
+            {t("Original working folder: {path}", { path: originalFolder })}
+          </li>
+        )}
       </ul>
     </details>
   );
@@ -248,7 +255,7 @@ export function SessionImportDialog({
   const workspaceGroups = useMemo(() => {
     const groups = new Map<string, ImportSourceSession[]>();
     for (const session of visibleSessions) {
-      const key = session.projectDir || session.cwd || "";
+      const key = stripWindowsPathNamespace(session.projectDir || session.cwd || "");
       const group = groups.get(key) ?? [];
       group.push(session);
       groups.set(key, group);
@@ -278,6 +285,9 @@ export function SessionImportDialog({
     () => sessions.find((session) => session.sourceId === sourceId) ?? null,
     [sessions, sourceId],
   );
+  const originalFolder = selected?.cwd ? stripWindowsPathNamespace(selected.cwd) : "";
+  const groupFolder = selected?.projectDir ? stripWindowsPathNamespace(selected.projectDir) : originalFolder;
+  const distinctOriginalFolder = originalFolder !== groupFolder ? originalFolder : "";
 
   const checkImport = async () => {
     if (!sourceId) return;
@@ -487,7 +497,7 @@ export function SessionImportDialog({
           <input
             type="search"
             className="ui-field mt-1"
-            placeholder={t("Title, main folder, or conversation text")}
+            placeholder={t("Title, folder, or conversation text")}
             value={query}
             disabled={busy}
             onChange={(event) => setQuery(event.target.value)}
@@ -500,47 +510,57 @@ export function SessionImportDialog({
           />
         </label>
 
-        <label className="mt-3 block text-sm font-medium text-ink">
-          {t("Conversation")}
-          <select
-            className="ui-field ui-listbox mt-1"
-            size={8}
-            value={sourceId}
-            disabled={busy}
-            onChange={(event) => {
-              setSourceId(event.target.value);
-              setWorkspaceOverride("");
-              setResult(null);
-              setProjectOverride("");
-              setFromCompaction(false);
-              setSupplementSummary(false);
-            }}
-          >
+        <div className="mt-3 text-sm text-ink">
+          <div id="session-import-conversations" className="font-medium">{t("Conversation")}</div>
+          <div className="ui-field ui-listbox mt-1" role="radiogroup" aria-labelledby="session-import-conversations">
             {workspaceGroups.length === 0 ? (
-              <option value="">{t("No matching conversations")}</option>
-            ) : ( workspaceGroups.map((group) => (
-              <optgroup key={group.cwd || "no-folder"} label={group.label}>
-                {group.sessions.map((session) => (
-                  <option key={session.sourceId} value={session.sourceId}>
-                    {harness !== "codex" && session.messageCount !== null && `${session.messageCount} messages · `}
-                    {(session.name || session.preview || session.sourceSessionId).trim().replace(/\s+/g, " ").slice(0, 56)}
-                  </option>
-                ))}
-              </optgroup>
-            ))
-            )}
-          </select>
-        </label>
+              <p className="text-text-muted">{t("No matching conversations")}</p>
+            ) : workspaceGroups.map((group) => (
+              <div key={group.cwd} role="group" aria-label={group.label} className="pb-1">
+                <div className="flex items-baseline gap-2 px-2 py-1">
+                  <span className="max-w-[60%] shrink-0 truncate font-semibold" title={group.label}>{group.label}</span>
+                  {group.cwd && (
+                    <span className="min-w-0 truncate text-xs text-text-muted" title={group.cwd}>{group.cwd}</span>
+                  )}
+                </div>
+                {group.sessions.map((session) => {
+                  const title = (session.name || session.preview || session.sourceSessionId).trim().replace(/\s+/g, " ");
+                  return (
+                    <label key={session.sourceId} className="relative block">
+                      <input
+                        className="peer sr-only"
+                        type="radio"
+                        name="session-import-source"
+                        checked={sourceId === session.sourceId}
+                        disabled={busy}
+                        onChange={() => {
+                          setSourceId(session.sourceId);
+                          setWorkspaceOverride("");
+                          setResult(null);
+                          setProjectOverride("");
+                          setFromCompaction(false);
+                          setSupplementSummary(false);
+                        }}
+                      />
+                      <span
+                        className="block cursor-pointer truncate rounded-sm py-0.5 pl-6 pr-2 hover:bg-[var(--hover)] peer-checked:bg-[var(--row-active)] peer-focus-visible:outline-2 peer-focus-visible:-outline-offset-2 peer-focus-visible:outline-ink peer-disabled:cursor-default"
+                        title={title}
+                      >
+                        {harness !== "codex" && session.messageCount !== null && `${session.messageCount} messages · `}
+                        {title}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        </div>
 
         {selected ? (
-          <div className="mt-2 space-y-1 text-xs text-text-muted">
-            <p>
-              {t("Updated {date}", { date: new Date(selected.updatedAt).toLocaleString() })}
-            </p>
-            <p className="break-all" data-tip={selected.cwd}>
-              {t("Main folder: {cwd}", { cwd: selected.cwd || t("not recorded") })}
-            </p>
-          </div>
+          <p className="mt-2 text-xs text-text-muted">
+            {t("Updated {date}", { date: new Date(selected.updatedAt).toLocaleString() })}
+          </p>
         ) : null}
 
         {selected?.repeat === "changed" ? (
@@ -561,10 +581,15 @@ export function SessionImportDialog({
 
         {selected && !selected.cwdAvailable ? (
           <div className="mt-3 rounded-md border border-warning/30 bg-warning/5 p-3 text-sm text-text-secondary">
-            <p>{t("The original main folder is unavailable. Choose its current location to continue.")}</p>
+            <p>{t("The original working folder is unavailable. Choose a folder to continue the import.")}</p>
+            {!result && distinctOriginalFolder && (
+              <p className="mt-1 break-all text-xs text-text-muted">
+                {t("Original working folder: {path}", { path: distinctOriginalFolder })}
+              </p>
+            )}
             {workspaceOverride ? (
               <p className="mt-1 break-all text-xs text-text-muted">
-                {t("Replacement: {path}", { path: workspaceOverride })}
+                {t("Selected folder: {path}", { path: stripWindowsPathNamespace(workspaceOverride) })}
               </p>
             ) : null}
             <Button
@@ -573,16 +598,16 @@ export function SessionImportDialog({
               disabled={busy}
               onClick={async () => {
                 // The desktop's folder dialog; a path prompt in a browser.
-                const path = await pickDirectory(t("Full path of the replacement main folder:"));
+                const path = await pickDirectory(t("Full path of the folder to use for this import:"));
                 if (!path) return;
                 setWorkspaceOverride(path);
                 setResult(null);
                 setProjectOverride("");
-              setFromCompaction(false);
-              setSupplementSummary(false);
+                setFromCompaction(false);
+                setSupplementSummary(false);
               }}
             >
-              {workspaceOverride ? t("Change folder…") : t("Choose replacement folder…")}
+              {workspaceOverride ? t("Change folder…") : t("Choose working folder…")}
             </Button>
           </div>
         ) : null}
@@ -626,24 +651,28 @@ export function SessionImportDialog({
               compaction={compaction}
               fromCompaction={fromCompaction}
               supplementSummary={supplementSummary}
+              originalFolder={distinctOriginalFolder}
             />
             {(result.projectCandidates?.length ?? 0) > 1 ? (
               <div className="mt-3">
-                <div>{t("Destination project")}</div>
+                <div>{t("Import into project")}</div>
                 <MenuSelect
-                  ariaLabel={t("Destination project")}
+                  ariaLabel={t("Import into project")}
                   value={projectOverride || result.projectId || ""}
                   disabled={busy}
                   options={result.projectCandidates!.map((project) => ({
                     value: project.id,
-                    label: `${project.name || folderLabel(project.primaryDir)} · ${project.primaryDir}`,
+                    label: project.name || folderLabel(project.primaryDir),
+                    detail: stripWindowsPathNamespace(project.primaryDir),
                   }))}
                   onChange={setProjectOverride}
                 />
               </div>
             ) : result.workspacePrimaryDir ? (
-              <p className="mt-3 text-text-secondary" data-tip={result.workspacePrimaryDir}>
-                {t("Project: {name}", { name: result.projectCandidates?.[0]?.name || folderLabel(result.workspacePrimaryDir) })}
+              <p className="mt-3 text-text-secondary" data-tip={stripWindowsPathNamespace(result.workspacePrimaryDir)}>
+                {t(result.projectId ? "Import into project: {name}" : "Create project and import: {name}", {
+                  name: result.projectCandidates?.[0]?.name || folderLabel(result.workspacePrimaryDir),
+                })}
               </p>
             ) : null}
           </div>
