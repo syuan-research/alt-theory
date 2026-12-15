@@ -91,7 +91,6 @@ function configureHardwareAcceleration({ app, stateFile, log }) {
     if (CRASH_REASONS.has(reason)) scheduleFallback(detail);
   }
 
-  app.on("before-quit", finishStartup);
   app.on("child-process-gone", (_event, details) => {
     if (details.type === "GPU") processGone("GPU", details);
   });
@@ -131,7 +130,6 @@ function configureHardwareAcceleration({ app, stateFile, log }) {
       window.on("session-end", finishStartup);
       window.on("closed", () => {
         clearHang();
-        finishStartup();
       });
     },
     getPreference,

@@ -31,6 +31,23 @@ const { configureHardwareAcceleration } = require("./hardware-acceleration.cjs")
 // Existing workaround for Win11 25H2 Chromium sandbox startup crashes.
 app.commandLine.appendSwitch("no-sandbox");
 
+// Prevent two normal desktop launches from fighting over Chromium's userData
+// cache and the default local port (allow explicit port/data-dir overrides for
+// isolated headless/test instances).
+if (!process.env.ALT_THEORY_PORT && !process.env.ALT_THEORY_DATA_DIR) {
+  const gotLock = app.requestSingleInstanceLock();
+  if (!gotLock) {
+    app.quit();
+  } else {
+    app.on("second-instance", () => {
+      if (!mainWindow) return;
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+    });
+  }
+}
+
 const isMac = process.platform === "darwin";
 const isWindows = process.platform === "win32";
 
@@ -144,8 +161,34 @@ async function startBackend(codeRoot, resourceRoot) {
   }
 }
 
+let loadRetries = 0;
+let renderCrashCount = 0;
+
+function loadingSplashUrl() {
+  return (
+    "data:text/html;charset=utf-8," +
+    encodeURIComponent(
+      `<!doctype html><meta charset="utf-8"><body style="margin:0;height:100vh;display:grid;place-items:center;background:#f8f8f9;color:#55575c;font:14px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif;user-select:none;-webkit-app-region:drag"><div style="text-align:center"><div style="font-weight:500;color:#1f1e1a">Alt Theory</div><div style="margin-top:6px;font-size:13px">Starting… / 正在启动…</div></div></body>`
+    )
+  );
+}
+
+function recoveryPageUrl(title, detail, reloadHref) {
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  return (
+    "data:text/html;charset=utf-8," +
+    encodeURIComponent(
+      `<!doctype html><meta charset="utf-8"><body style="margin:0;padding:48px 36px;background:#f8f8f9;color:#1f1e1a;font:14px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">` +
+      `<h2 style="margin:0 0 10px;font-size:18px">${esc(title)}</h2>` +
+      `<p style="color:#55575c;margin:0 0 16px">${esc(detail)}</p>` +
+      (reloadHref ? `<p style="margin:0 0 18px"><a href="${esc(reloadHref)}" style="display:inline-block;padding:7px 14px;border-radius:8px;background:#2f6feb;color:#fff;text-decoration:none;font-weight:500">Reload / 重新加载</a></p>` : "") +
+      `<p style="font-size:12px;color:#8a8d94">Log: ${esc(LOCAL_LOG_PATH)}</p></body>`
+    )
+  );
+}
+
 function loadShell() {
-  if (!mainWindow) return;
+  if (!mainWindow || activePort === null) return;
   const url = `http://127.0.0.1:${activePort}/`;
   if (startup.loadStartedAt === null) startup.loadStartedAt = performance.now();
   log(`Loading ${url}`);
@@ -184,15 +227,60 @@ function createWindow() {
     },
   });
   hardwareAcceleration.watchWindow(mainWindow);
+  mainWindow.loadURL(loadingSplashUrl()).catch(() => {});
   mainWindow.on("focus", () => {
     if (loadedUrl) void checkForUpdatesInBackground();
   });
   mainWindow.webContents.on("did-finish-load", () => {
-    if (startup.pageLoadedAt === null && startup.loadStartedAt !== null) {
-      startup.pageLoadedAt = performance.now();
-      startup.pageLoadMs = Math.round(startup.pageLoadedAt - startup.loadStartedAt);
+    const currentUrl = mainWindow?.webContents.getURL() ?? "";
+    if (activePort !== null && currentUrl.startsWith(`http://127.0.0.1:${activePort}/`)) {
+      loadRetries = 0;
+      if (startup.pageLoadedAt === null && startup.loadStartedAt !== null) {
+        startup.pageLoadedAt = performance.now();
+        startup.pageLoadMs = Math.round(startup.pageLoadedAt - startup.loadStartedAt);
+      }
     }
     applyViewStop();
+  });
+  mainWindow.webContents.on("did-fail-load", (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+    if (!isMainFrame || errorCode === -3) return; // -3 = ERR_ABORTED (normal navigation cancel)
+    if (activePort === null || !validatedURL?.startsWith(`http://127.0.0.1:${activePort}/`)) return;
+    log(`did-fail-load (${errorCode} ${errorDescription}) on ${validatedURL} (attempt ${loadRetries + 1})`);
+    const delays = [400, 900, 1500];
+    if (loadRetries < delays.length) {
+      const wait = delays[loadRetries++];
+      setTimeout(() => {
+        if (mainWindow && !mainWindow.isDestroyed()) loadShell();
+      }, wait);
+      return;
+    }
+    const href = `http://127.0.0.1:${activePort}/`;
+    mainWindow?.loadURL(
+      recoveryPageUrl(
+        "Alt Theory could not load / 界面加载失败",
+        `${errorDescription || "Load error"} (${errorCode})`,
+        href,
+      ),
+    ).catch(() => {});
+  });
+  mainWindow.webContents.on("render-process-gone", (_event, details) => {
+    log(`render-process-gone: ${details.reason} (exit ${details.exitCode})`);
+    if (!mainWindow || mainWindow.isDestroyed() || activePort === null) return;
+    renderCrashCount += 1;
+    if (renderCrashCount <= 1) {
+      setTimeout(() => {
+        if (mainWindow && !mainWindow.isDestroyed()) loadShell();
+      }, 300);
+      return;
+    }
+    const href = `http://127.0.0.1:${activePort}/`;
+    mainWindow.loadURL(
+      recoveryPageUrl(
+        "The window stopped unexpectedly / 界面意外中断",
+        "Click Reload, or restart Alt Theory (the next launch will automatically switch to software rendering).",
+        href,
+      ),
+    ).catch(() => {});
   });
   // Zoom keys by physical code: the default menu roles are gone, and zoomIn's
   // "Plus" accelerator never matched Ctrl+= anyway (Electron treats Plus as the
@@ -801,9 +889,11 @@ app.on("before-quit", async () => {
   try {
     if (backendInstance && backendInstance.httpServer) {
       backendInstance.flushPendingAgentMailOnExit();
-      await new Promise((resolve) =>
-        backendInstance.httpServer.close(() => resolve())
-      );
+      const server = backendInstance.httpServer;
+      await new Promise((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections?.();
+      });
     }
   } catch {
     // ignore

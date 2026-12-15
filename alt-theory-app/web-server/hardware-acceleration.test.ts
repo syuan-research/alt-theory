@@ -38,6 +38,7 @@ test("clean startup and the desktop setting persist independently of Electron re
   const first = data.launch();
   assert.equal(first.disabled, false);
   assert.deepEqual(first.gpu.getPreference(), { enabled: true, autoFallback: false });
+  first.gpu.finishStartup();
   first.app.emit("before-quit");
   assert.deepEqual(data.read(), { mode: "auto" });
 
@@ -50,6 +51,14 @@ test("clean startup and the desktop setting persist independently of Electron re
   assert.deepEqual(data.read(), { mode: "disabled" });
   software.gpu.setPreference(true);
   assert.equal(data.launch().disabled, false);
+});
+
+test("closing a grey/unready window before finishStartup preserves startingPid for next-launch fallback", (t) => {
+  const data = profile(t);
+  const stuck = data.launch();
+  stuck.window.emit("closed");
+  stuck.app.emit("before-quit");
+  assert.equal(data.read().startingPid, process.pid);
 });
 
 test("GPU crash persists one fallback and a software launch can retry hardware", (t) => {
