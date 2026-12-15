@@ -1,6 +1,6 @@
 # Prompts, Steer Bar & Cross-Harness Skill Organizing
 
-Read this file together with the target prompt file (if named). Do not chain into additional reference files unless the user explicitly asks about another topic.
+Read this file and the target prompt file (if named) to answer directly.
 
 > **Future extension seam:** If the user later installs a personal language-editing or prompt-editing-rules skill, check and apply that skill's rules before using the default fallback rules below.
 
@@ -12,13 +12,12 @@ Read this file together with the target prompt file (if named). Do not chain int
 1. **User's explicit requirements always win.** If the user filled in additional notes/requirements (or states a preference in chat), follow them over any default below.
 2. **Default fallback (when the user gave no extra instructions):**
    - **Minimal-intervention cleanup only**: remove obvious repetition and smooth awkward phrasing.
-   - **Plain formatting**: do NOT add bold (`**`) or italic (`*`) decoration, avoid unnecessary headings, and keep the wording plain and direct.
-   - **Never unilaterally strip project- or domain-specific content.** You do not know whether the user wants a generic prompt or one tailored to their current project.
+   - **Plain formatting**: keep the wording plain and direct, with no added bold/italic emphasis and minimal headings.
    - **When there are contradictions or genuine ambiguity** (for example, keeping project context vs. generalizing, or unclear scope), present **2–3 concrete versions** and ask the user with clear options.
 
-### Hard Safety Rule — Never Mutate Without Explicit Confirmation
+### Safety Rule — Confirmation Before Writing
 - **Never** write/overwrite a `.md` file in `~/.alt-theory/data/prompts/` or edit `app-settings.json` (`steer.buttons`) without the user's explicit confirmation in the conversation.
-- After presenting your cleaned version(s), you may **offer** to write the chosen version back to the `.md` file and/or pin it to the Steer bar — then wait for the user to confirm.
+- After presenting your cleaned version(s), offer to write the chosen version back to the `.md` file and/or pin it to the Steer bar, then wait for confirmation. (Follow the general no-disclaimer rule: simply do not write until confirmed, without adding "Note: I have not modified your file" boilerplate.)
 
 ### Mechanics (once the user confirms)
 - **Prompt file**: `~/.alt-theory/data/prompts/<name>.md` (plain UTF-8 text; basename is the display name and `/name` trigger).
