@@ -37,14 +37,16 @@ export function Shell() {
   const { showCenter, setLeftCollapsed } = shell.layout;
   useEffect(() => () => dragCleanup.current?.(), []);
   // Whatever the left column opens shows in the center: a new conversation,
-  // surface or settings tab closes the left float and leaves right full.
-  useLayoutEffect(() => { showCenter(); }, [main.conversation.sessionId, shell.surface, shell.settingsPanel, showCenter]);
+  // surface, settings tab, or Assets category closes the left float and leaves right full.
+  useLayoutEffect(() => { showCenter(); }, [main.conversation.sessionId, shell.surface, shell.settingsPanel, shell.assetsCategory, showCenter]);
   useEffect(() => {
     if (!geometry.leftFloat) return;
     const outside = (event: PointerEvent) => {
       if (event.target instanceof Element && !event.target.closest("aside.left")) setLeftCollapsed(true);
     };
-    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") setLeftCollapsed(true); };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented && !event.isComposing) setLeftCollapsed(true);
+    };
     document.addEventListener("pointerdown", outside, true);
     document.addEventListener("keydown", escape);
     return () => {

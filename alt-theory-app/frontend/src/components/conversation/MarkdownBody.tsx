@@ -42,6 +42,7 @@ export function MarkdownBody({
   baseFolderPath,
   draftPrimaryDir,
   markRow,
+  onOpenLocalFile,
 }: {
   text: string;
   className?: string;
@@ -53,10 +54,12 @@ export function MarkdownBody({
   draftPrimaryDir?: string | null;
   /** Transcript row id: this text takes reader marks (lib/markAnchoring.ts). */
   markRow?: string;
+  /** Override local file link clicks (e.g. stay in Settings/Assets side editor). */
+  onOpenLocalFile?: (absolutePath: string) => void;
 }) {
   const conversation = useConversationContext();
   const fileSessionId = sessionId === undefined ? conversation.sessionId : sessionId;
-  const links = useContentLinks(fileSessionId, baseFile, baseFolderPath, draftPrimaryDir);
+  const links = useContentLinks(fileSessionId, baseFile, baseFolderPath, draftPrimaryDir, onOpenLocalFile);
   const { owner: fileOwner, resolve } = links;
   const rootRef = useRef<HTMLDivElement>(null);
   const finishedRef = useRef<HTMLDivElement>(null);

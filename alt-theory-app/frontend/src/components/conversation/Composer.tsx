@@ -585,6 +585,7 @@ export function Composer({ variant, placement = "center" }: {
                 e.preventDefault();
                 if (menu) setMenu(null);
                 else if (palette.open) palette.dismiss();
+                else if (steerDrawerOpen) setSteerDrawerOpen(false);
                 else if (conv.isRunning && !stopping) conv.abort();
                 return;
               }

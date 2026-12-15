@@ -40,8 +40,8 @@ All app data lives under `<data dir>`. The desktop default is `~/.alt-theory/dat
 | `sessions/<Session ID>/` | Everything a single conversation owns; see next section | the app |
 | `role-presets/` | Role files uploaded in settings; scanned at startup and at runtime | Settings → Roles & Knowledge |
 | `instance.json` | The local Agent API's actual address and token, written after the app starts listening; other local programs use it to connect | the app |
-| `prompts/`, `prompts-trash/` | User-saved prompts (`.md` / `.txt` files) and prompt Trash | Settings → Skills & Prompts; Assets Center; quick-save popover; Settings → Trash |
-| `record-index.json` | Matching keywords, regular expressions, extra scan folders, pinned files, and exclusions for Assets Center "Process & plan records" | Assets Center → Process & plan records → Matching rules |
+| `prompts/`, `prompts-trash/` | User-saved prompts (`.md` / `.txt` files) and prompt Trash | Settings → Skills & Prompts; quick-save popover; Settings → Trash |
+| `record-index.json` | Matching keywords, regular expressions, and ignored files/folders for Assets Center "Process & plan records" | Assets Center → Process & plan records → Matching rules |
 | `record-index-cache.json` | Cached scan snapshot for Process & plan records (enables instant opening) | the app (automatic) |
 | `electron-gpu.json` | Desktop hardware-acceleration state and preference (including automatic-fallback records) | Settings → General → Hardware acceleration |
 

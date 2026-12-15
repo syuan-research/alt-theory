@@ -16,6 +16,7 @@ import {
   getNavigationSettings,
   getSteerSettings,
   getWorkingFolders,
+  type GlobalFolderEntry,
   saveNavigationSettings,
   saveSteerSettings,
 } from "@/api/config";
@@ -117,8 +118,8 @@ export interface AppContextValue {
   projects: ProjectFolder[];
   /** O(1) project lookup by primaryDir. */
   projectsByDir: Map<string, ProjectFolder>;
-  /** Global working folders (settings): readable by every conversation. */
-  globalFolders: Array<{ path: string; writable: boolean }>;
+  /** Global working folders (settings): index-only, read, or read-write. */
+  globalFolders: GlobalFolderEntry[];
   /** True once a working-folders fetch answered (even with an empty list). */
   workingFoldersLoaded: boolean;
   /** Fetch projects + the derived workspace list again. */
@@ -184,9 +185,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const [knownWorkspaces, setKnownWorkspaces] = useState<string[]>([]);
   const [projects, setProjects] = useState<ProjectFolder[]>([]);
-  const [globalFolders, setGlobalFolders] = useState<
-    Array<{ path: string; writable: boolean }>
-  >([]);
+  const [globalFolders, setGlobalFolders] = useState<GlobalFolderEntry[]>([]);
   /** True once a working-folders fetch answered (even with an empty list). */
   const [workingFoldersLoaded, setWorkingFoldersLoaded] = useState(false);
   const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(

@@ -11,7 +11,13 @@ import { fileMenuItems } from "@/lib/fileMenu";
 import { desktopFiles, openExternal, openPath } from "@/lib/native";
 import { t } from "@/i18n";
 
-export function useContentLinks(sessionId: string | null, base?: FileRef, baseFolderPath?: string | null, draftPrimaryDir?: string | null) {
+export function useContentLinks(
+  sessionId: string | null,
+  base?: FileRef,
+  baseFolderPath?: string | null,
+  draftPrimaryDir?: string | null,
+  onOpenLocalFile?: (absolutePath: string) => void,
+) {
   const owner = useMemo(() => sessionId ?? (draftPrimaryDir !== undefined ? { primaryDir: draftPrimaryDir } : null),
     [sessionId, draftPrimaryDir]);
   const shell = useShellActions();
@@ -61,6 +67,10 @@ export function useContentLinks(sessionId: string | null, base?: FileRef, baseFo
     }
     if (link.kind === "file") {
       if (!externally && desktopFiles() && /^(?:[a-z]:[\\/]|\/)/i.test(link.address)) {
+        if (onOpenLocalFile) {
+          onOpenLocalFile(link.address);
+          return;
+        }
         if (sessionId && ref) {
           shell.openTarget({ kind: "file", sessionId, root: ref.root, path: ref.path, absolutePath: link.address });
         } else if (ref?.root === "working" && draftPrimaryDir !== undefined) {

@@ -111,7 +111,7 @@ function EmptyState() {
         <button
           type="button"
           className="import-link"
-          onClick={() => shell.openFiles()}
+          onClick={() => shell.openFiles("conversation-files")}
         >
           <i className="ph ph-folder-open" aria-hidden="true" />
           {t("Or browse conversation files…")}

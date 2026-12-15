@@ -87,11 +87,19 @@ export function SettingsRail({ runningCount }: { runningCount: number }) {
         <div className="left-foot">
           <button
             className="gear"
-            data-tip={collapsed ? t("Back to app") : undefined}
-            onClick={() => shell.openApp()}
+            data-tip={
+              collapsed
+                ? shell.settingsReturnSurface === "files"
+                  ? t("Back to Assets")
+                  : t("Back to app")
+                : undefined
+            }
+            onClick={() => shell.closeSettings()}
           >
             <i className="ph ph-arrow-left" />
-            <span className="lbl">{t("Back to app")}</span>
+            <span className="lbl">
+              {shell.settingsReturnSurface === "files" ? t("Back to Assets") : t("Back to app")}
+            </span>
           </button>
         </div>
       </div>

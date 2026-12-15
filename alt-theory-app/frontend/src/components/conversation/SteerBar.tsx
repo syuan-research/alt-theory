@@ -7,9 +7,13 @@ import { useMainView } from "@/context/MainView";
 import { useShell } from "@/context/ShellContext";
 import { useContextMenu } from "@/components/shell/ContextMenu";
 import { currentLang, t } from "@/i18n";
-import { NEW_DRAFT, updateDraft } from "@/lib/draft";
 import { pathsFromDroppedFiles } from "@/lib/native";
-import { buildRefinePromptText, openPromptQuickSave } from "@/lib/promptQuickSave";
+import {
+  buildRefinePromptText,
+  openPromptQuickSave,
+  prefillIndependentChat,
+} from "@/lib/promptQuickSave";
+import { useWheelScrollX } from "@/lib/useWheelScrollX";
 import { WORKSPACE_PATH_MIME } from "@/lib/workspace";
 
 type CatalogKind = "bundled" | "personal" | "prompt";
@@ -58,6 +62,10 @@ export function SteerBar({
   const [replaceQuery, setReplaceQuery] = useState("");
   const [dragOver, setDragOver] = useState(false);
   const replaceInputRef = useRef<HTMLInputElement>(null);
+  const promptChipsRef = useRef<HTMLDivElement>(null);
+  const twoRow = !right && app.steerLayout === "two-row";
+  useWheelScrollX(steerChipsRef, twoRow);
+  useWheelScrollX(promptChipsRef, twoRow);
 
   useEffect(() => {
     if (replacingIdx !== null) {
@@ -112,8 +120,14 @@ export function SteerBar({
   const refinePromptInIndependentChat = (prompt: PromptAsset) => {
     const isZh = currentLang().startsWith("zh");
     const prefill = buildRefinePromptText(prompt.name, prompt.path, isZh);
-    main.startNewSession(null);
-    updateDraft(NEW_DRAFT, (draft) => ({ ...draft, text: prefill }));
+    prefillIndependentChat(
+      {
+        openApp: shell.openApp,
+        startNewSession: main.startNewSession,
+        requestConfirm: app.requestConfirm,
+      },
+      prefill,
+    );
   };
 
   const applyReplace = (newId: string) => {
@@ -310,7 +324,6 @@ export function SteerBar({
     );
   }, [replacingIdx, replaceQuery, catalog]);
 
-  const twoRow = !right && app.steerLayout === "two-row";
   const skillEntries = pinnedItems.filter((e) => !(e.item?.kind === "prompt" || e.id.startsWith("prompt:")));
   const promptEntries = pinnedItems.filter((e) => e.item?.kind === "prompt" || e.id.startsWith("prompt:"));
 
@@ -350,52 +363,37 @@ export function SteerBar({
         </div>
       ) : null}
 
+      {!right ? (
+        <button
+          type="button"
+          className={`steer-gear-btn${drawerOpen ? " open" : ""}`}
+          data-tip={t("Manage Steer buttons")}
+          aria-label={t("Manage Steer buttons")}
+          aria-expanded={drawerOpen}
+          onClick={() => {
+            setReplacingIdx(null);
+            onToggleDrawer();
+          }}
+        >
+          <i className="ph ph-gear" aria-hidden="true" />
+        </button>
+      ) : null}
+
       {!twoRow ? (
-        <>
-          {!right ? (
-            <button
-              type="button"
-              className={`steer-gear-btn${drawerOpen ? " open" : ""}`}
-              data-tip={t("Manage Steer buttons")}
-              aria-label={t("Manage Steer buttons")}
-              aria-expanded={drawerOpen}
-              onClick={() => {
-                setReplacingIdx(null);
-                onToggleDrawer();
-              }}
-            >
-              <i className="ph ph-gear" aria-hidden="true" />
-            </button>
-          ) : null}
-          <div className="steer-chips" ref={steerChipsRef}>
-            {pinnedItems.map(renderChip)}
-          </div>
-        </>
+        <div className="steer-chips" ref={steerChipsRef}>
+          {pinnedItems.map(renderChip)}
+        </div>
       ) : (
         <div className="steer-two-rows">
           <div className="steer-subrow">
-            <button
-              type="button"
-              className={`steer-gear-btn${drawerOpen ? " open" : ""}`}
-              data-tip={t("Manage Steer buttons")}
-              aria-label={t("Manage Steer buttons")}
-              aria-expanded={drawerOpen}
-              onClick={() => {
-                setReplacingIdx(null);
-                onToggleDrawer();
-              }}
-            >
-              <i className="ph ph-gear" aria-hidden="true" />
-            </button>
-            <span className="steer-subrow-label">{t("Skills")}</span>
+            <i className="ph ph-sparkle steer-row-icon" data-tip={t("Skills")} aria-hidden="true" />
             <div className="steer-chips" ref={steerChipsRef}>
               {skillEntries.map(renderChip)}
             </div>
           </div>
           <div className="steer-subrow">
-            <span className="steer-subrow-spacer" aria-hidden="true" />
-            <span className="steer-subrow-label">{t("Prompts")}</span>
-            <div className="steer-chips">
+            <i className="ph ph-chat-teardrop-text steer-row-icon" data-tip={t("Prompts")} aria-hidden="true" />
+            <div className="steer-chips" ref={promptChipsRef}>
               {promptEntries.length > 0 ? (
                 promptEntries.map(renderChip)
               ) : (
@@ -432,6 +430,20 @@ export function SteerDrawer({
   const shell = useShell();
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<FilterTab>("all");
+
+  // Esc closes the drawer (placed before early return to keep hook order stable).
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      if (document.querySelector(".find-bar, .ctx-menu")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -561,6 +573,16 @@ export function SteerDrawer({
             onClick={() => app.setSteerLayout(app.steerLayout === "two-row" ? "single" : "two-row")}
           >
             {app.steerLayout === "two-row" ? t("Layout: Two rows") : t("Layout: Single row")}
+          </button>
+          <button
+            type="button"
+            className="flat"
+            onClick={() => {
+              onClose();
+              shell.openSettings("skills");
+            }}
+          >
+            <i className="ph ph-sliders-horizontal" aria-hidden="true" /> {t("Skills & Prompts settings…")}
           </button>
         </div>
         <button type="button" className="flat" onClick={onClose}>

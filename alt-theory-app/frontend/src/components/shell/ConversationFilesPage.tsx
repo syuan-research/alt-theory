@@ -6,13 +6,9 @@ import {
   type ConversationFile,
   type ConversationFilesGroup,
 } from "@/api/conversation-files";
-import {
-  fetchProcessRecords,
-  saveProcessRecordConfig,
-  trashPromptApi,
-} from "@/api/config";
+import { fetchProcessRecords, saveProcessRecordConfig } from "@/api/config";
 import type { ProcessRecordEntry, RecordIndexScanResult } from "@/api/types";
-import { t } from "@/i18n";
+import { currentLang, t } from "@/i18n";
 import { useApp } from "@/context/AppProvider";
 import { useMainView } from "@/context/MainView";
 import { useShell } from "@/context/ShellContext";
@@ -20,14 +16,13 @@ import { FolderHead, ListTools } from "@/components/inspector/FolderList";
 import { FilePreview } from "@/components/inspector/FilePreview";
 import { useContextMenu, type ContextMenuItem } from "@/components/shell/ContextMenu";
 import { fmtTime, relativeTimeLabel } from "@/lib/format";
-import { desktopFiles, openPath, pickDirectory, pickFiles, revealPath } from "@/lib/native";
+import { openPath, revealPath } from "@/lib/native";
 import { draggableWorkspacePath, fileMenuItems } from "@/lib/fileMenu";
-import { openPromptQuickSave } from "@/lib/promptQuickSave";
+import { buildRecordRulesHelpPromptText, prefillIndependentChat } from "@/lib/promptQuickSave";
 import { useFindTarget } from "@/lib/find";
 import type { FileRef, PreviewMode } from "@/lib/fileContent";
 import { fileQueryScore, parseFileQuery } from "../../../../shared/quick-find";
 
-type AssetCategory = "prompts" | "skills" | "records" | "conversation-files" | "roles-kb";
 type RecordSort = "project" | "modified" | "name";
 type RecordFilterTab = "records" | "ignored";
 
@@ -40,15 +35,11 @@ interface SelectedAssetFile {
   fileRef?: FileRef | null;
 }
 
-const PROMPT_PREFIX = "prompt:";
-
 /**
- * 3-pane Assets Center (`surface === "files"`):
- * - Left category strip: Prompts, Skills (multi-file expandable), Process & plan
- *   records, Conversation files, Roles & knowledge.
- * - Middle searchable list with category-specific actions.
- * - Right pane: reuses the standard `FilePreview` editor directly (zero bespoke
- *   prompt/asset editor).
+ * Assets Center (`surface === "files"`):
+ * Left category rail is hoisted into `<LeftNav>` (`AssetsRail`).
+ * Here we render pure work artifacts (`Process & plan records` + `Conversation files`)
+ * at full width by default, opening the standard `FilePreview` on the right on demand.
  */
 export function ConversationFilesPage() {
   const app = useApp();
@@ -56,15 +47,12 @@ export function ConversationFilesPage() {
   const shell = useShell();
   const menu = useContextMenu();
 
-  const [category, setCategory] = useState<AssetCategory>("prompts");
+  const category = shell.assetsCategory;
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<SelectedAssetFile | null>(null);
   const [previewMode, setPreviewMode] = useState<PreviewMode>("rendered");
   const [previewRevision, setPreviewRevision] = useState(0);
   const [notice, setNotice] = useState("");
-
-  // Skills expanded folders
-  const [expandedSkills, setExpandedSkills] = useState<Set<string>>(new Set());
 
   // Conversation files state
   const [groups, setGroups] = useState<ConversationFilesGroup[] | null>(null);
@@ -95,6 +83,11 @@ export function ConversationFilesPage() {
     },
   });
 
+  // Clear preview when switching between Records and Conversation files.
+  useEffect(() => {
+    setSelected(null);
+  }, [category]);
+
   const loadConversationFiles = useCallback(() => {
     fetchConversationFiles()
       .then((next) => {
@@ -122,20 +115,21 @@ export function ConversationFilesPage() {
     loadRecords(false);
   }, [loadConversationFiles, loadRecords]);
 
+  // Publish live counts to AssetsRail in LeftNav.
+  const recordsCount = recordsData?.records.length ?? null;
+  const convFilesCount = useMemo(
+    () => (groups ? groups.reduce((acc, g) => acc + g.files.length, 0) : null),
+    [groups],
+  );
+  const { setAssetsCounts } = shell;
+  useEffect(() => {
+    setAssetsCounts({ records: recordsCount, conversationFiles: convFilesCount });
+  }, [recordsCount, convFilesCount, setAssetsCounts]);
+
   const selectFile = useCallback((next: SelectedAssetFile) => {
     setSelected(next);
     setPreviewRevision((r) => r + 1);
   }, []);
-
-  // ---------- Steer pin toggle for prompts (via AppProvider) ----------
-  const togglePinPrompt = (promptName: string) => {
-    const id = `${PROMPT_PREFIX}${promptName}`;
-    const has = app.presetButtons.includes(id);
-    const nextButtons = has
-      ? app.presetButtons.filter((b) => b !== id)
-      : [...app.presetButtons, id];
-    app.setPresetButtons(nextButtons);
-  };
 
   // ---------- Process & plan records config helpers ----------
   const updateRecordsConfig = async (patch: Partial<RecordIndexScanResult["config"]>) => {
@@ -165,19 +159,30 @@ export function ConversationFilesPage() {
     void updateRecordsConfig({ keywords, regexes });
   };
 
-  // ---------- Counts for left nav ----------
-  const prompts = app.discovery?.prompts ?? [];
-  const skills = app.discovery?.skills ?? [];
-  const rolePresets = app.discovery?.rolePresets ?? [];
-  const kbDomains = app.discovery?.kbDomains ?? [];
-  const promptsCount = prompts.length;
-  const skillsCount = skills.length;
-  const recordsCount = recordsData?.records.length ?? 0;
-  const convFilesCount = useMemo(
-    () => (groups ?? []).reduce((acc, g) => acc + g.files.length, 0),
-    [groups],
-  );
-  const rolesKbCount = rolePresets.length + kbDomains.length;
+  const askAltToHelpWithRules = () => {
+    const keywords = keywordsDraft
+      .split(/[,，\n]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const regexes = regexesDraft
+      .split("\n")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const prefill = buildRecordRulesHelpPromptText(
+      keywords,
+      regexes,
+      currentLang().startsWith("zh"),
+    );
+    prefillIndependentChat(
+      {
+        openApp: shell.openApp,
+        startNewSession: main.startNewSession,
+        requestConfirm: app.requestConfirm,
+      },
+      prefill,
+    );
+  };
+
   const ignoredCount =
     (recordsData?.config.excludedPaths.length ?? 0) +
     (recordsData?.config.excludedDirs.length ?? 0);
@@ -185,37 +190,11 @@ export function ConversationFilesPage() {
   const normalizedQuery = query.trim();
   const lowered = normalizedQuery.toLowerCase();
 
-  // ---------- Prompts list ----------
-  const filteredPrompts = useMemo(() => {
-    if (!lowered) return prompts;
-    return prompts.filter(
-      (p) =>
-        p.name.toLowerCase().includes(lowered) ||
-        p.description.toLowerCase().includes(lowered) ||
-        p.path.toLowerCase().includes(lowered),
-    );
-  }, [prompts, lowered]);
-
-  // ---------- Skills list ----------
-  const filteredSkills = useMemo(() => {
-    if (!lowered) return skills;
-    return skills.filter((s) => {
-      if (
-        s.name.toLowerCase().includes(lowered) ||
-        (s.displayName ?? "").toLowerCase().includes(lowered) ||
-        (s.description ?? "").toLowerCase().includes(lowered)
-      ) {
-        return true;
-      }
-      return (s.files ?? []).some((f) => f.relativePath.toLowerCase().includes(lowered));
-    });
-  }, [skills, lowered]);
-
   // ---------- Records list ----------
   const recordProjectOptions = useMemo(() => {
     const seen = new Map<string, string>();
     for (const g of recordsData?.groups ?? []) {
-      const id = g.projectId ?? "__pinned__";
+      const id = g.projectId ?? "__other__";
       if (!seen.has(id)) seen.set(id, g.projectName);
     }
     return [...seen.entries()];
@@ -224,7 +203,7 @@ export function ConversationFilesPage() {
   const filteredRecords = useMemo(() => {
     const all = recordsData?.records ?? [];
     return all.filter((r) => {
-      const gKey = r.projectId ?? "__pinned__";
+      const gKey = r.projectId ?? "__other__";
       if (projectFilter !== "all" && gKey !== projectFilter) return false;
       if (!lowered) return true;
       return (
@@ -239,7 +218,7 @@ export function ConversationFilesPage() {
   const groupedRecords = useMemo(() => {
     const map = new Map<string, { id: string; name: string; items: ProcessRecordEntry[] }>();
     for (const r of filteredRecords) {
-      const id = r.projectId ?? "__pinned__";
+      const id = r.projectId ?? "__other__";
       let g = map.get(id);
       if (!g) {
         g = { id, name: r.projectName, items: [] };
@@ -298,382 +277,130 @@ export function ConversationFilesPage() {
       cancelLabel: t("Cancel"),
       onConfirm: () => {
         void deleteKeptFiles(group.sessionId)
-          .then(loadConversationFiles)
+          .then(() => {
+            setGroups((current) => current?.filter((item) => item.sessionId !== group.sessionId) ?? null);
+            setSelected((cur) => (cur?.key.startsWith(`conv:${group.sessionId}:`) ? null : cur));
+          })
           .catch((reason) => setConvError(reason instanceof Error ? reason.message : String(reason)));
       },
     });
   };
 
-  const fileQuery = parseFileQuery(normalizedQuery);
-  const shownConvGroups = (groups ?? [])
-    .filter((group) => !onlyPurged || group.state === "purged")
-    .map((group) => {
-      if (!normalizedQuery) return group;
-      if (titleOf(group).toLowerCase().includes(lowered) || group.folderPath.toLowerCase().includes(lowered)) {
-        return group;
-      }
-      return {
-        ...group,
-        files: group.files.filter(
-          (file) => fileQueryScore(fileQuery, file.path.split("/").at(-1) ?? "", fullPath(group, file)) > 0,
-        ),
-      };
-    })
-    .filter((group) => group.files.length > 0);
+  const parsedConvQuery = useMemo(() => parseFileQuery(query), [query]);
+  const shownConvGroups = useMemo(() => {
+    if (!groups) return [];
+    const byState = onlyPurged ? groups.filter((group) => group.state === "purged") : groups;
+    if (!normalizedQuery) return byState;
+    return byState.flatMap((group) => {
+      const titleHit = fileQueryScore(parsedConvQuery, titleOf(group), group.folderPath) > 0;
+      const files = titleHit
+        ? group.files
+        : group.files.filter((file) => fileQueryScore(parsedConvQuery, shownName(file), fullPath(group, file)) > 0);
+      return files.length ? [{ ...group, files }] : [];
+    });
+  }, [groups, onlyPurged, normalizedQuery, parsedConvQuery]);
 
-  const toggleConvGroup = (id: string) =>
+  const toggleConvGroup = (sessionId: string) =>
     setClosedGroups((current) => {
       const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+      if (next.has(sessionId)) next.delete(sessionId);
+      else next.add(sessionId);
       return next;
     });
 
-  const toggleSkillExpand = (key: string) =>
-    setExpandedSkills((current) => {
-      const next = new Set(current);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-
-  const toggleRecordGroup = (id: string) =>
+  const toggleRecordGroup = (groupId: string) =>
     setClosedRecordGroups((current) => {
       const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+      if (next.has(groupId)) next.delete(groupId);
+      else next.add(groupId);
       return next;
     });
 
-  const renderRecordRow = (rec: ProcessRecordEntry, showProject = false) => {
-    const isSelected = selected?.absolutePath === rec.path;
+  const recordContextMenu = (record: ProcessRecordEntry): ContextMenuItem[] => [
+    ...fileMenuItems(record.path),
+    {
+      label: t("Ignore this file"),
+      separator: true,
+      onSelect: () => {
+        if (!recordsData) return;
+        void updateRecordsConfig({
+          excludedPaths: [...recordsData.config.excludedPaths, record.path],
+        });
+        if (selected?.absolutePath === record.path) setSelected(null);
+      },
+    },
+    {
+      label: t("Ignore its folder"),
+      onSelect: () => {
+        if (!recordsData) return;
+        void updateRecordsConfig({
+          excludedDirs: [...recordsData.config.excludedDirs, record.folderPath],
+        });
+        if (selected?.absolutePath === record.path) setSelected(null);
+      },
+    },
+  ];
+
+  const renderRecordRow = (record: ProcessRecordEntry, showProject: boolean) => {
+    const isSelected = selected?.absolutePath === record.path;
     return (
-      <div
-        key={rec.path}
+      <button
+        key={record.path}
         className={`asset-row${isSelected ? " active" : ""}`}
         onClick={() =>
           selectFile({
-            key: `record:${rec.path}`,
-            title: rec.name,
-            displayPath: rec.name,
-            absolutePath: rec.path,
+            key: `record:${record.path}`,
+            title: record.name,
+            displayPath: record.relativePath,
+            absolutePath: record.path,
           })
         }
+        {...draggableWorkspacePath(record.path)}
+        {...menu.bind(() => recordContextMenu(record))}
       >
-        <i className={`ph ${rec.pinned ? "ph-push-pin" : "ph-file-text"}`} aria-hidden="true" />
+        <i className="ph ph-file-text" aria-hidden="true" />
         <div className="asset-row-main">
-          <div className="asset-row-title">{rec.name}</div>
+          <div className="asset-row-title">{record.name}</div>
           <div className="asset-row-sub">
-            {showProject ? `${rec.projectName} · ` : ""}
-            {rec.relativePath}
+            {showProject ? `${record.projectName} · ` : ""}
+            {record.relativePath}
           </div>
         </div>
-        <span className="asset-badge">{rec.matchedBy}</span>
-        <span className="delta">{relativeTimeLabel(rec.updatedAt)}</span>
-        <div className="asset-row-actions" onClick={(e) => e.stopPropagation()}>
-          {rec.pinned ? (
-            <button
-              className="icon-x on"
-              title={t("Unpin")}
-              aria-label={t("Unpin")}
-              onClick={() => {
-                const cur = recordsData?.config;
-                if (!cur) return;
-                void updateRecordsConfig({
-                  pinnedPaths: cur.pinnedPaths.filter((p) => p.toLowerCase() !== rec.path.toLowerCase()),
-                });
-              }}
-            >
-              <i className="ph ph-push-pin-slash" />
-            </button>
-          ) : null}
-          <button
-            className="icon-x"
-            title={t("Reveal")}
-            aria-label={t("Reveal")}
-            onClick={() => void revealPath(rec.path)}
-          >
-            <i className="ph ph-folder-open" />
-          </button>
-          <button
-            className="icon-x"
-            title={t("Exclude this file")}
-            aria-label={t("Exclude this file")}
-            onClick={() => {
-              const cur = recordsData?.config;
-              if (!cur) return;
-              void updateRecordsConfig({ excludedPaths: [...cur.excludedPaths, rec.path] });
-            }}
-          >
-            <i className="ph ph-eye-slash" />
-          </button>
-          <button
-            className="icon-x"
-            title={t("Ignore this folder")}
-            aria-label={t("Ignore this folder")}
-            onClick={() => {
-              const cur = recordsData?.config;
-              if (!cur) return;
-              void updateRecordsConfig({ excludedDirs: [...cur.excludedDirs, rec.folderPath] });
-            }}
-          >
-            <i className="ph ph-folder-minus" />
-          </button>
-        </div>
-      </div>
+        <span className="asset-row-time">{relativeTimeLabel(record.updatedAt)}</span>
+      </button>
     );
   };
 
-  // ---------- Middle pane body ----------
-  const renderMiddleBody = () => {
-    if (category === "prompts") {
-      if (filteredPrompts.length === 0) {
-        return (
-          <div className="rp-empty">
-            {normalizedQuery
-              ? t("No matching prompts.")
-              : t("No saved prompts yet. Click New prompt or save from any message.")}
-          </div>
-        );
-      }
-      return (
-        <div className="asset-list">
-          {filteredPrompts.map((prompt) => {
-            const pinned = app.presetButtons.includes(`${PROMPT_PREFIX}${prompt.name}`);
-            const isSelected = selected?.absolutePath === prompt.path;
-            return (
-              <div
-                key={prompt.path}
-                className={`asset-row${isSelected ? " active" : ""}`}
-                onClick={() =>
-                  selectFile({
-                    key: `prompt:${prompt.path}`,
-                    title: prompt.name,
-                    displayPath: `${prompt.name}.md`,
-                    absolutePath: prompt.path,
-                  })
-                }
-              >
-                <i className="ph ph-chat-teardrop-text" aria-hidden="true" />
-                <div className="asset-row-main">
-                  <div className="asset-row-title">{prompt.name}</div>
-                  <div className="asset-row-sub">
-                    {prompt.description || prompt.sourceLabel}
-                  </div>
-                </div>
-                <span className="delta">{relativeTimeLabel(prompt.updatedAt)}</span>
-                <div className="asset-row-actions" onClick={(e) => e.stopPropagation()}>
-                  <button
-                    className={`icon-x${pinned ? " on" : ""}`}
-                    title={pinned ? t("Unpin from Steer") : t("Pin to Steer")}
-                    aria-label={pinned ? t("Unpin from Steer") : t("Pin to Steer")}
-                    onClick={() => togglePinPrompt(prompt.name)}
-                  >
-                    <i className={`ph ${pinned ? "ph-push-pin-slash" : "ph-push-pin"}`} />
-                  </button>
-                  <button
-                    className="icon-x"
-                    title={t("Reveal")}
-                    aria-label={t("Reveal")}
-                    onClick={() => void revealPath(prompt.path)}
-                  >
-                    <i className="ph ph-folder-open" />
-                  </button>
-                  {prompt.source === "user-prompts" ? (
-                    <button
-                      className="icon-x"
-                      title={t("Move to Trash")}
-                      aria-label={t("Move to Trash")}
-                      onClick={() => {
-                        app.requestConfirm({
-                          message: t("Move this prompt to Trash?"),
-                          details: [prompt.name, prompt.path],
-                          confirmLabel: t("Move to Trash"),
-                          cancelLabel: t("Cancel"),
-                          onConfirm: () => {
-                            void trashPromptApi(prompt.path)
-                              .then(() => {
-                                if (selected?.absolutePath === prompt.path) setSelected(null);
-                                return app.refreshDiscovery();
-                              })
-                              .then(() => app.refreshSteerSettings())
-                              .catch((reason) => setNotice(reason instanceof Error ? reason.message : String(reason)));
-                          },
-                        });
-                      }}
-                    >
-                      <i className="ph ph-trash" />
-                    </button>
-                  ) : null}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      );
-    }
-
-    if (category === "skills") {
-      if (filteredSkills.length === 0) {
-        return (
-          <div className="rp-empty">
-            {normalizedQuery ? t("No matching skills.") : t("No skills scanned yet.")}
-          </div>
-        );
-      }
-      return (
-        <div className="asset-list">
-          {filteredSkills.map((skill) => {
-            const skillKey = `${skill.source ?? "s"}:${skill.path ?? skill.name}`;
-            const bundled = skill.source === "alt-theory";
-            const files = skill.files ?? (skill.path ? [{ relativePath: "SKILL.md", path: skill.path }] : []);
-            const hasMultiFiles = files.length > 1;
-            const expanded = Boolean(normalizedQuery) || expandedSkills.has(skillKey);
-            const mainPath = skill.path ?? "";
-            const isSelected = Boolean(mainPath && selected?.absolutePath === mainPath);
-            return (
-              <div key={skillKey} className="asset-skill-group">
-                <div
-                  className={`asset-row${isSelected ? " active" : ""}`}
-                  onClick={() => {
-                    if (mainPath) {
-                      selectFile({
-                        key: `skill:${mainPath}`,
-                        title: `${skill.displayName || skill.name} · SKILL.md`,
-                        displayPath: "SKILL.md",
-                        absolutePath: mainPath,
-                      });
-                    }
-                  }}
-                >
-                  {hasMultiFiles ? (
-                    <button
-                      className="asset-expand-btn"
-                      aria-label={expanded ? t("Collapse") : t("Expand")}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        toggleSkillExpand(skillKey);
-                      }}
-                    >
-                      <i className={`ph ${expanded ? "ph-caret-down" : "ph-caret-right"}`} />
-                    </button>
-                  ) : (
-                    <i className="ph ph-sparkle" aria-hidden="true" />
-                  )}
-                  <div className="asset-row-main">
-                    <div className="asset-row-title">
-                      {skill.displayName || skill.name}
-                      <span className="asset-badge">
-                        {bundled ? t("Built-in") : skill.sourceLabel || t("Personal")}
-                      </span>
-                      {hasMultiFiles ? (
-                        <span className="asset-badge">{t("{count} files", { count: files.length })}</span>
-                      ) : null}
-                    </div>
-                    {skill.description ? <div className="asset-row-sub">{skill.description}</div> : null}
-                  </div>
-                  <div className="asset-row-actions" onClick={(e) => e.stopPropagation()}>
-                    {(skill.folderPath || mainPath) ? (
-                      <button
-                        className="icon-x"
-                        title={t("Reveal")}
-                        aria-label={t("Reveal")}
-                        onClick={() => void revealPath(skill.folderPath || mainPath)}
-                      >
-                        <i className="ph ph-folder-open" />
-                      </button>
-                    ) : null}
-                    {!bundled && mainPath && desktopFiles()?.trashSkill ? (
-                      <button
-                        className="icon-x"
-                        title={t("Move to Trash")}
-                        aria-label={t("Move to Trash")}
-                        onClick={() => {
-                          const folderPath = skill.folderPath || mainPath;
-                          app.requestConfirm({
-                            message: t("Move this skill folder to Trash?"),
-                            details: [skill.displayName || skill.name, folderPath],
-                            confirmLabel: t("Move to Trash"),
-                            cancelLabel: t("Cancel"),
-                            onConfirm: () => {
-                              void desktopFiles()
-                                ?.trashSkill?.(mainPath)
-                                .then(() => {
-                                  if (selected?.absolutePath.toLowerCase().startsWith(folderPath.toLowerCase())) {
-                                    setSelected(null);
-                                  }
-                                  if (app.presetButtons.includes(skill.name)) {
-                                    app.setPresetButtons(app.presetButtons.filter((id) => id !== skill.name));
-                                  }
-                                  return app.refreshDiscovery();
-                                })
-                                .catch((reason) => setNotice(reason instanceof Error ? reason.message : String(reason)));
-                            },
-                          });
-                        }}
-                      >
-                        <i className="ph ph-trash" />
-                      </button>
-                    ) : null}
-                  </div>
-                </div>
-                {hasMultiFiles && expanded ? (
-                  <div className="asset-skill-children">
-                    {files.map((f) => {
-                      const childSelected = selected?.absolutePath === f.path;
-                      return (
-                        <button
-                          key={f.path}
-                          className={`asset-child-row${childSelected ? " active" : ""}`}
-                          onClick={() =>
-                            selectFile({
-                              key: `skillfile:${f.path}`,
-                              title: `${skill.displayName || skill.name} · ${f.relativePath}`,
-                              displayPath: f.relativePath,
-                              absolutePath: f.path,
-                            })
-                          }
-                        >
-                          <i className="ph ph-file-text" aria-hidden="true" />
-                          <span className="asset-child-name">{f.relativePath}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                ) : null}
-              </div>
-            );
-          })}
-        </div>
-      );
-    }
-
+  // ---------- Render list body ----------
+  const renderListBody = () => {
     if (category === "records") {
       if (recordsError) return <div className="rp-empty">{recordsError}</div>;
-      if (!recordsData && recordsLoading) return <div className="rp-empty">{t("Scanning…")}</div>;
+      if (!recordsData && recordsLoading) return <div className="rp-empty">{t("Scanning working folders…")}</div>;
 
       if (recordTab === "ignored") {
-        const exFiles = recordsData?.config.excludedPaths ?? [];
-        const exDirs = recordsData?.config.excludedDirs ?? [];
-        if (exFiles.length === 0 && exDirs.length === 0) {
-          return <div className="rp-empty">{t("No excluded files or ignored folders.")}</div>;
+        const excludedFiles = recordsData?.config.excludedPaths ?? [];
+        const excludedDirs = recordsData?.config.excludedDirs ?? [];
+        if (excludedFiles.length === 0 && excludedDirs.length === 0) {
+          return <div className="rp-empty">{t("No ignored files or folders.")}</div>;
         }
         return (
           <div className="asset-list">
-            {exDirs.length > 0 ? (
+            {excludedFiles.length > 0 ? (
               <>
-                <div className="files-section-title">{t("Ignored folders")}</div>
-                {exDirs.map((dir) => (
-                  <div className="asset-row" key={`dir:${dir}`}>
-                    <i className="ph ph-folder-minus" aria-hidden="true" />
+                <div className="files-section-title">{t("Ignored files")}</div>
+                {excludedFiles.map((filePath) => (
+                  <div className="asset-row" key={filePath}>
+                    <i className="ph ph-file-dashed" aria-hidden="true" />
                     <div className="asset-row-main">
-                      <div className="asset-row-title">{dir}</div>
+                      <div className="asset-row-title">{filePath.split(/[\\/]/).at(-1) || filePath}</div>
+                      <div className="asset-row-sub">{filePath}</div>
                     </div>
                     <button
                       className="flat"
                       onClick={() =>
+                        recordsData &&
                         void updateRecordsConfig({
-                          excludedDirs: exDirs.filter((d) => d !== dir),
+                          excludedPaths: recordsData.config.excludedPaths.filter((p) => p !== filePath),
                         })
                       }
                     >
@@ -683,20 +410,22 @@ export function ConversationFilesPage() {
                 ))}
               </>
             ) : null}
-            {exFiles.length > 0 ? (
+            {excludedDirs.length > 0 ? (
               <>
-                <div className="files-section-title">{t("Excluded files")}</div>
-                {exFiles.map((filePath) => (
-                  <div className="asset-row" key={`file:${filePath}`}>
-                    <i className="ph ph-eye-slash" aria-hidden="true" />
+                <div className="files-section-title">{t("Ignored folders")}</div>
+                {excludedDirs.map((dirPath) => (
+                  <div className="asset-row" key={dirPath}>
+                    <i className="ph ph-folder-dashed" aria-hidden="true" />
                     <div className="asset-row-main">
-                      <div className="asset-row-title">{filePath}</div>
+                      <div className="asset-row-title">{dirPath.split(/[\\/]/).at(-1) || dirPath}</div>
+                      <div className="asset-row-sub">{dirPath}</div>
                     </div>
                     <button
                       className="flat"
                       onClick={() =>
+                        recordsData &&
                         void updateRecordsConfig({
-                          excludedPaths: exFiles.filter((p) => p !== filePath),
+                          excludedDirs: recordsData.config.excludedDirs.filter((d) => d !== dirPath),
                         })
                       }
                     >
@@ -713,9 +442,20 @@ export function ConversationFilesPage() {
       if (filteredRecords.length === 0) {
         return (
           <div className="rp-empty">
-            {normalizedQuery || projectFilter !== "all"
-              ? t("No matching process or plan records.")
-              : t("No plan or process records found in your working folders yet.")}
+            <div>
+              {normalizedQuery || projectFilter !== "all"
+                ? t("No matching process or plan records.")
+                : t("No plan or process records found in your working folders yet.")}
+            </div>
+            {!normalizedQuery && projectFilter === "all" ? (
+              <button
+                className="flat"
+                style={{ marginTop: 8 }}
+                onClick={() => shell.openSettings("folders")}
+              >
+                {t("Configure scan folders…")}
+              </button>
+            ) : null}
           </div>
         );
       }
@@ -746,67 +486,6 @@ export function ConversationFilesPage() {
           : b.updatedAt.localeCompare(a.updatedAt),
       );
       return <div className="asset-list">{sorted.map((r) => renderRecordRow(r, true))}</div>;
-    }
-
-    if (category === "roles-kb") {
-      const roles = rolePresets.filter(
-        (r) =>
-          !lowered ||
-          r.displayName.toLowerCase().includes(lowered) ||
-          (r.description ?? "").toLowerCase().includes(lowered),
-      );
-      const kbs = kbDomains.filter(
-        (k) =>
-          !lowered ||
-          k.displayName.toLowerCase().includes(lowered) ||
-          (k.description ?? "").toLowerCase().includes(lowered),
-      );
-      return (
-        <div className="asset-list">
-          <div className="files-section-title">{t("Roles")} ({roles.length})</div>
-          {roles.length === 0 ? (
-            <div className="rp-empty">{t("No matching roles.")}</div>
-          ) : (
-            roles.map((r) => (
-              <div
-                key={`role:${r.slug}`}
-                className="asset-row"
-                onClick={() => shell.openSettings("rolekb")}
-              >
-                <i className="ph ph-user-circle" aria-hidden="true" />
-                <div className="asset-row-main">
-                  <div className="asset-row-title">
-                    {r.displayName}
-                    {r.source === "added" ? <span className="asset-badge">{t("Personal")}</span> : null}
-                  </div>
-                  {r.description ? <div className="asset-row-sub">{r.description}</div> : null}
-                </div>
-              </div>
-            ))
-          )}
-          <div className="files-section-title">{t("Knowledge bases")} ({kbs.length})</div>
-          {kbs.length === 0 ? (
-            <div className="rp-empty">{t("No matching knowledge bases.")}</div>
-          ) : (
-            kbs.map((k) => (
-              <div
-                key={`kb:${k.slug}`}
-                className="asset-row"
-                onClick={() => shell.openSettings("rolekb")}
-              >
-                <i className="ph ph-books" aria-hidden="true" />
-                <div className="asset-row-main">
-                  <div className="asset-row-title">
-                    {k.displayName}
-                    {k.source === "added" ? <span className="asset-badge">{t("Personal")}</span> : null}
-                  </div>
-                  {k.description ? <div className="asset-row-sub">{k.description}</div> : null}
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      );
     }
 
     // Conversation files (all original functionality preserved)
@@ -937,290 +616,165 @@ export function ConversationFilesPage() {
 
   return (
     <div className="settings">
-    <div className="set-body assets-center">
-      {/* Pane 1: Category navigation */}
-      <nav className="assets-nav" aria-label={t("Assets")}>
-        <div className="assets-nav-title">{t("Assets")}</div>
-        <button
-          className={`assets-nav-item${category === "prompts" ? " on" : ""}`}
-          onClick={() => setCategory("prompts")}
-        >
-          <i className="ph ph-chat-teardrop-text" aria-hidden="true" />
-          <span className="grow">{t("Prompts")}</span>
-          <span className="assets-nav-count">{promptsCount}</span>
-        </button>
-        <button
-          className={`assets-nav-item${category === "skills" ? " on" : ""}`}
-          onClick={() => setCategory("skills")}
-        >
-          <i className="ph ph-sparkle" aria-hidden="true" />
-          <span className="grow">{t("Skills")}</span>
-          <span className="assets-nav-count">{skillsCount}</span>
-        </button>
-        <button
-          className={`assets-nav-item${category === "records" ? " on" : ""}`}
-          onClick={() => setCategory("records")}
-        >
-          <i className="ph ph-notebook" aria-hidden="true" />
-          <span className="grow">{t("Process & plan records")}</span>
-          <span className="assets-nav-count">{recordsCount}</span>
-        </button>
-        <button
-          className={`assets-nav-item${category === "conversation-files" ? " on" : ""}`}
-          onClick={() => setCategory("conversation-files")}
-        >
-          <i className="ph ph-folder-open" aria-hidden="true" />
-          <span className="grow">{t("Conversation files")}</span>
-          <span className="assets-nav-count">{convFilesCount}</span>
-        </button>
-        <button
-          className={`assets-nav-item${category === "roles-kb" ? " on" : ""}`}
-          onClick={() => setCategory("roles-kb")}
-        >
-          <i className="ph ph-books" aria-hidden="true" />
-          <span className="grow">{t("Roles & knowledge")}</span>
-          <span className="assets-nav-count">{rolesKbCount}</span>
-        </button>
-      </nav>
-
-      {/* Pane 2: Searchable list */}
-      <div className="assets-list-pane">
-        <div className="assets-list-head">
-          <h2>
-            {category === "prompts"
-              ? t("Prompts")
-              : category === "skills"
-                ? t("Skills")
-                : category === "records"
-                  ? t("Process & plan records")
-                  : category === "roles-kb"
-                    ? t("Roles & knowledge")
-                    : t("Conversation files")}
-          </h2>
-          <div className="assets-head-actions">
-            {category === "prompts" ? (
-              <>
-                <button
-                  className="flat"
-                  onClick={() =>
-                    openPromptQuickSave({ name: "", body: "", fromChat: false, pinByDefault: true })
-                  }
-                >
-                  <i className="ph ph-plus" /> {t("New prompt")}
-                </button>
-                <button className="flat" onClick={() => shell.openSettings("skills")}>
-                  {t("Folders…")}
-                </button>
-              </>
-            ) : null}
-            {category === "skills" ? (
-              <button className="flat" onClick={() => shell.openSettings("skills")}>
-                {t("Skill folders…")}
-              </button>
-            ) : null}
-            {category === "records" ? (
-              <>
-                <button
-                  className={`flat${showRules ? " on" : ""}`}
-                  onClick={() => setShowRules((v) => !v)}
-                >
-                  <i className="ph ph-sliders-horizontal" /> {t("Matching rules")}
-                </button>
-                <button
-                  className="flat"
-                  disabled={recordsLoading}
-                  onClick={() => loadRecords(true)}
-                >
-                  <i className="ph ph-arrows-clockwise" /> {t("Refresh")}
-                </button>
-              </>
-            ) : null}
-            {category === "roles-kb" ? (
-              <button className="flat" onClick={() => shell.openSettings("rolekb")}>
-                {t("Configure…")}
-              </button>
-            ) : null}
-          </div>
-        </div>
-
-        {/* Category-specific toolbars */}
-        {category === "records" ? (
-          <>
-            <div className="assets-toolbar">
-              <button
-                className={`flat${recordTab === "records" ? " on" : ""}`}
-                onClick={() => setRecordTab("records")}
-              >
-                {t("Records")} ({recordsCount})
-              </button>
-              <button
-                className={`flat${recordTab === "ignored" ? " on" : ""}`}
-                onClick={() => setRecordTab("ignored")}
-              >
-                {t("Ignored")} ({ignoredCount})
-              </button>
-              {recordTab === "records" ? (
+      <div className={`set-body assets-center${selected ? " has-preview" : ""}`}>
+        {/* List pane (full width when no file is selected) */}
+        <div className="assets-list-pane">
+          <div className="assets-list-head">
+            <h2>
+              {category === "records" ? t("Process & plan records") : t("Conversation files")}
+            </h2>
+            <div className="assets-head-actions">
+              {category === "records" ? (
                 <>
-                  <select
-                    className="assets-select"
-                    value={projectFilter}
-                    onChange={(e) => setProjectFilter(e.target.value)}
-                    aria-label={t("Filter by project")}
+                  <button
+                    className={`flat${showRules ? " on" : ""}`}
+                    onClick={() => setShowRules((v) => !v)}
                   >
-                    <option value="all">{t("All projects")}</option>
-                    {recordProjectOptions.map(([id, name]) => (
-                      <option key={id} value={id}>
-                        {name}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    className="assets-select"
-                    value={recordSort}
-                    onChange={(e) => setRecordSort(e.target.value as RecordSort)}
-                    aria-label={t("Sort order")}
+                    <i className="ph ph-sliders-horizontal" /> {t("Matching rules")}
+                  </button>
+                  <button className="flat" onClick={() => shell.openSettings("folders")}>
+                    <i className="ph ph-folders" /> {t("Scan folders…")}
+                  </button>
+                  <button
+                    className="flat"
+                    disabled={recordsLoading}
+                    onClick={() => loadRecords(true)}
                   >
-                    <option value="project">{t("By project")}</option>
-                    <option value="modified">{t("Recently modified")}</option>
-                    <option value="name">{t("Name")}</option>
-                  </select>
+                    <i className="ph ph-arrows-clockwise" /> {t("Refresh")}
+                  </button>
                 </>
               ) : null}
             </div>
+          </div>
 
-            {showRules && recordsData ? (
-              <div className="assets-rules-card">
-                <div className="assets-rules-row">
-                  <label>{t("Filename keywords (comma-separated)")}</label>
-                  <textarea
-                    rows={2}
-                    value={keywordsDraft}
-                    onChange={(e) => setKeywordsDraft(e.target.value)}
-                  />
-                </div>
-                <div className="assets-rules-row">
-                  <label>{t("Regular expressions (one per line, optional)")}</label>
-                  <textarea
-                    rows={2}
-                    value={regexesDraft}
-                    onChange={(e) => setRegexesDraft(e.target.value)}
-                    placeholder="^2026\\d{4}-.*-notes$"
-                  />
-                </div>
-                <div className="assets-rules-actions">
-                  <button className="flat on" disabled={rulesSaving} onClick={saveRulesText}>
-                    {rulesSaving ? t("Saving…") : t("Save rules")}
-                  </button>
-                  <button
-                    className="flat"
-                    onClick={() =>
-                      void pickFiles(t("Pin file")).then((paths) => {
-                        if (!paths.length || !recordsData) return;
-                        void updateRecordsConfig({
-                          pinnedPaths: [...recordsData.config.pinnedPaths, ...paths],
-                        });
-                      })
-                    }
-                  >
-                    <i className="ph ph-push-pin" /> {t("Pin file")}
-                  </button>
-                  <button
-                    className="flat"
-                    onClick={() =>
-                      void pickDirectory(t("Add scan folder")).then((dir) => {
-                        if (!dir || !recordsData) return;
-                        void updateRecordsConfig({
-                          extraScanDirs: [...recordsData.config.extraScanDirs, dir],
-                        });
-                      })
-                    }
-                  >
-                    <i className="ph ph-folder-plus" /> {t("Add scan folder")}
-                  </button>
-                  <button className="flat" onClick={() => shell.openSettings("folders")}>
-                    {t("Manage working folders…")}
-                  </button>
-                </div>
-                {recordsData.config.extraScanDirs.length > 0 ? (
-                  <div className="assets-extra-dirs">
-                    <div className="sub">
-                      {t("Extra scan folders (indexed here only; does not change agent permissions):")}
-                    </div>
-                    {recordsData.config.extraScanDirs.map((dir) => (
-                      <div className="assets-extra-dir-row" key={dir}>
-                        <span className="grow">{dir}</span>
-                        <button
-                          className="icon-x"
-                          aria-label={t("Remove")}
-                          onClick={() =>
-                            void updateRecordsConfig({
-                              extraScanDirs: recordsData.config.extraScanDirs.filter((d) => d !== dir),
-                            })
-                          }
-                        >
-                          <i className="ph ph-x" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
+          {/* Category-specific toolbars */}
+          {category === "records" ? (
+            <>
+              <div className="assets-toolbar">
+                <button
+                  className={`flat${recordTab === "records" ? " on" : ""}`}
+                  onClick={() => setRecordTab("records")}
+                >
+                  {t("Records")} ({recordsCount ?? 0})
+                </button>
+                <button
+                  className={`flat${recordTab === "ignored" ? " on" : ""}`}
+                  onClick={() => setRecordTab("ignored")}
+                >
+                  {t("Ignored")} ({ignoredCount})
+                </button>
+                {recordTab === "records" ? (
+                  <>
+                    <select
+                      className="assets-select"
+                      value={projectFilter}
+                      onChange={(e) => setProjectFilter(e.target.value)}
+                      aria-label={t("Filter by project")}
+                    >
+                      <option value="all">{t("All projects")}</option>
+                      {recordProjectOptions.map(([id, name]) => (
+                        <option key={id} value={id}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      className="assets-select"
+                      value={recordSort}
+                      onChange={(e) => setRecordSort(e.target.value as RecordSort)}
+                      aria-label={t("Sort order")}
+                    >
+                      <option value="project">{t("By project")}</option>
+                      <option value="modified">{t("Recently modified")}</option>
+                      <option value="name">{t("Name")}</option>
+                    </select>
+                  </>
                 ) : null}
               </div>
-            ) : null}
-          </>
-        ) : null}
 
-        {category === "conversation-files" && groups?.length ? (
-          <div className="assets-toolbar">
-            <button className={`flat${byTime ? "" : " on"}`} onClick={() => setByTime(false)}>
-              {t("By conversation")}
-            </button>
-            <button className={`flat${byTime ? " on" : ""}`} onClick={() => setByTime(true)}>
-              {t("By time")}
-            </button>
-            <button
-              className={`flat${onlyPurged ? " on" : ""}`}
-              onClick={() => setOnlyPurged((value) => !value)}
-            >
-              {t("Only permanently deleted")}
-            </button>
+              {showRules && recordsData ? (
+                <div className="assets-rules-card">
+                  <div className="assets-rules-row">
+                    <label>{t("Filename keywords (comma-separated)")}</label>
+                    <textarea
+                      rows={2}
+                      value={keywordsDraft}
+                      onChange={(e) => setKeywordsDraft(e.target.value)}
+                    />
+                  </div>
+                  <div className="assets-rules-row">
+                    <label>{t("Regular expressions (one per line, optional)")}</label>
+                    <textarea
+                      rows={2}
+                      value={regexesDraft}
+                      onChange={(e) => setRegexesDraft(e.target.value)}
+                      placeholder="^2026\\d{4}-.*-notes$"
+                    />
+                  </div>
+                  <div className="assets-rules-actions">
+                    <button className="flat on" disabled={rulesSaving} onClick={saveRulesText}>
+                      {rulesSaving ? t("Saving…") : t("Save rules")}
+                    </button>
+                    <button className="flat" onClick={askAltToHelpWithRules}>
+                      <i className="ph ph-sparkle" aria-hidden="true" /> {t("Ask Alt to help with rules")}
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+            </>
+          ) : null}
+
+          {category === "conversation-files" && groups?.length ? (
+            <div className="assets-toolbar">
+              <button className={`flat${byTime ? "" : " on"}`} onClick={() => setByTime(false)}>
+                {t("By conversation")}
+              </button>
+              <button className={`flat${byTime ? " on" : ""}`} onClick={() => setByTime(true)}>
+                {t("By time")}
+              </button>
+              <button
+                className={`flat${onlyPurged ? " on" : ""}`}
+                onClick={() => setOnlyPurged((value) => !value)}
+              >
+                {t("Only permanently deleted")}
+              </button>
+            </div>
+          ) : null}
+
+          {/* Shared search filter */}
+          <div
+            className="assets-search-wrap"
+            onKeyDown={(event) => {
+              if (event.key !== "Escape" || event.nativeEvent.isComposing || !query.trim()) return;
+              event.preventDefault();
+              event.stopPropagation();
+              setQuery("");
+            }}
+          >
+            <ListTools
+              filterRef={filterRef}
+              query={query}
+              onQuery={setQuery}
+              onEscape={() => setQuery("")}
+              placeholder={t("Filter files")}
+              {...(category === "conversation-files" && !byTime
+                ? {
+                    onExpandAll: () => setClosedGroups(new Set()),
+                    onCollapseAll: () =>
+                      setClosedGroups(new Set(shownConvGroups.map((group) => group.sessionId))),
+                  }
+                : {})}
+            />
           </div>
-        ) : null}
 
-        {/* Shared search filter */}
-        <div
-          className="assets-search-wrap"
-          onKeyDown={(event) => {
-            if (event.key !== "Escape" || event.nativeEvent.isComposing || !query.trim()) return;
-            event.preventDefault();
-            event.stopPropagation();
-            setQuery("");
-          }}
-        >
-          <ListTools
-            filterRef={filterRef}
-            query={query}
-            onQuery={setQuery}
-            onEscape={() => setQuery("")}
-            placeholder={t("Filter files")}
-            {...(category === "conversation-files" && !byTime
-              ? {
-                  onExpandAll: () => setClosedGroups(new Set()),
-                  onCollapseAll: () =>
-                    setClosedGroups(new Set(shownConvGroups.map((group) => group.sessionId))),
-                }
-              : {})}
-          />
+          {notice ? <div className="assets-notice">{notice}</div> : null}
+
+          <div className="assets-list-scroll">{renderListBody()}</div>
         </div>
 
-        {notice ? <div className="assets-notice">{notice}</div> : null}
-
-        <div className="assets-list-scroll">{renderMiddleBody()}</div>
-      </div>
-
-      {/* Pane 3: Standard FilePreview editor */}
-      <div className="assets-preview-pane">
+        {/* On-demand preview & editor pane (hidden until a file is selected) */}
         {selected ? (
-          <>
+          <div className="assets-preview-pane">
             <div className="assets-preview-head">
               <div className="assets-preview-titles">
                 <div className="assets-preview-name">{selected.title}</div>
@@ -1235,36 +789,41 @@ export function ConversationFilesPage() {
                 <button className="flat" onClick={() => void openPath(selected.absolutePath)}>
                   {t("Open externally")}
                 </button>
+                <button
+                  className="icon-x"
+                  aria-label={t("Close")}
+                  data-tip={t("Close")}
+                  onClick={() => setSelected(null)}
+                >
+                  <i className="ph ph-x" aria-hidden="true" />
+                </button>
               </div>
             </div>
             <div className="assets-preview-body">
               <FilePreview
                 revision={previewRevision}
                 sessionId={selected.sessionId ?? null}
-                path={selected.displayPath}
+                path={selected.absolutePath}
                 fileRef={selected.fileRef ?? null}
                 absolutePath={selected.absolutePath}
                 mode={previewMode}
                 onModeChange={setPreviewMode}
-                onSaved={() => {
-                  if (selected.key.startsWith("prompt:") || selected.key.startsWith("skill")) {
-                    void app.refreshDiscovery();
-                  }
-                }}
+                onOpenLocalFile={(linkedPath) =>
+                  selectFile({
+                    key: `linked:${linkedPath}`,
+                    title: linkedPath.split(/[\\/]/).at(-1) || linkedPath,
+                    displayPath: linkedPath,
+                    absolutePath: linkedPath,
+                  })
+                }
                 visible
               />
             </div>
-          </>
-        ) : (
-          <div className="assets-preview-empty">
-            <i className="ph ph-file-text" aria-hidden="true" />
-            <div>{t("Select a file to read or edit it here.")}</div>
           </div>
-        )}
-      </div>
+        ) : null}
 
-      {menu.element}
-    </div>
+        {menu.element}
+      </div>
     </div>
   );
 }

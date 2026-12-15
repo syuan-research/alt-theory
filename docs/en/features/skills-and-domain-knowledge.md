@@ -64,7 +64,7 @@ Prompts live as plain `.md` files in `~/.alt-theory/data/prompts/` plus any extr
 
 - **Save from your work**: use "Save as prompt" from any user message menu, the composer draft, a Bookmark note, or a `.md` file menu in the right pane. The quick popover lets you edit, save, pin to Steer, or hand the draft to Alt (in a side or standalone chat) to refine into a reusable prompt.
 - **Drop onto Steer**: in the desktop app, drop a `.md` or `.txt` file onto the Steer bar to copy and pin it as a prompt.
-- **Manage in Assets**: open Assets → Prompts from the left rail to browse, search, pin to Steer, move to Trash, or edit directly in the right pane.
+- **Manage and edit in Settings**: open Settings → Skills & Prompts (or click "Skills & Prompts settings…" in the Steer gear drawer) to browse, pin to Steer, ask Alt to refine, move to Trash, or click any prompt to read and edit it in Settings' side editor. Right-clicking a prompt on Steer also opens it directly in the conversation's right pane.
 
 When you select a prompt from Steer, its text is sent verbatim with your message without wrapper instructions.
 
@@ -76,7 +76,7 @@ A skill is a folder containing `SKILL.md`, optionally accompanied by `references
 - `.agents/skills/<skill name>/` or `.pi/skills/<skill name>/` under a working folder: project skills, active in conversations using that folder.
 - Custom paths added under Settings → Skills & Prompts → Skill folders, or discovered on demand via "Scan this computer" with your confirmation.
 
-You can browse all scanned skills (and expand multi-file skills to inspect companion files), open their folders, or move personal skills to the OS Trash from Assets → Skills or the collapsible "Scanned skills" list in Settings → Skills & Prompts.
+You can browse and filter all scanned skills, expand multi-file skills to inspect companion files, click any personal skill file to edit it in Settings' side editor (built-in skills open read-only), open their folders, or move personal skills to the OS Trash from the collapsible "Scanned skills" section in Settings → Skills & Prompts.
 
 When your own skill and a bundled one both apply, the choice follows Settings → Skills & Prompts → "When two skills overlap" (prefer Alt Theory's, prefer yours, or ask each time). A skill you name explicitly in the conversation always wins; on a name clash, your version is used.
 

@@ -45,6 +45,8 @@ function realOrResolve(target: string): string {
   }
 }
 
+const MAX_SKILL_COMPANION_FILES = 60;
+
 export function listSkillDirectoryFiles(skillFilePath: string): SkillCompanionFile[] {
   const resolvedFile = resolve(skillFilePath);
   if (basename(resolvedFile).toLowerCase() !== "skill.md") {
@@ -55,14 +57,28 @@ export function listSkillDirectoryFiles(skillFilePath: string): SkillCompanionFi
   const dir = resolve(dirname(resolvedFile));
   if (!existsSync(dir)) return [];
   const files: SkillCompanionFile[] = [];
+  let truncated = false;
   const walk = (current: string, depth: number) => {
+    if (files.length >= MAX_SKILL_COMPANION_FILES) {
+      truncated = true;
+      return;
+    }
     let entries: Dirent[];
     try {
       entries = readdirSync(current, { withFileTypes: true });
     } catch {
       return;
     }
+    // Sort files before directories so SKILL.md and top-level docs are always kept first.
+    entries.sort((a, b) => {
+      if (a.isDirectory() !== b.isDirectory()) return a.isDirectory() ? 1 : -1;
+      return a.name.localeCompare(b.name);
+    });
     for (const entry of entries) {
+      if (files.length >= MAX_SKILL_COMPANION_FILES) {
+        truncated = true;
+        break;
+      }
       if (entry.name.startsWith(".")) continue;
       const full = resolve(join(current, entry.name));
       if (entry.isDirectory()) {
@@ -76,6 +92,9 @@ export function listSkillDirectoryFiles(skillFilePath: string): SkillCompanionFi
     }
   };
   walk(dir, 0);
+  if (truncated && !files.some((f) => f.relativePath.toLowerCase() === "skill.md")) {
+    files.unshift({ relativePath: basename(resolvedFile), path: resolvedFile });
+  }
   files.sort((a, b) => {
     if (a.relativePath.toLowerCase() === "skill.md") return -1;
     if (b.relativePath.toLowerCase() === "skill.md") return 1;

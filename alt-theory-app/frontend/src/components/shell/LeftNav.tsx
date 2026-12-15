@@ -21,6 +21,7 @@ import {
 } from "@/lib/sessionList";
 import { HelpMenu } from "@/components/shell/HelpMenu";
 import { SettingsRail } from "@/components/shell/SettingsRail";
+import { AssetsRail } from "@/components/shell/AssetsRail";
 import { useFoldOnBlankDoubleClick } from "@/lib/blankDoubleClick";
 import { VersionsEntry } from "@/components/shell/VersionsDialog";
 import { useContextMenu, type ContextMenuItem } from "@/components/shell/ContextMenu";
@@ -92,10 +93,13 @@ export function LeftNav() {
   }, []);
 
   const foldOnDoubleClick = useFoldOnBlankDoubleClick(!shell.leftCollapsed, () => shell.setLeftCollapsed(true));
-  // Settings surface: same persistent rail instance, content swapped for the
-  // settings nav (foot is only "Back to app"; collapsed strip is logo + ←).
+  // Settings & Assets surfaces: same persistent rail instance, content swapped
+  // for their respective navs (foot is "Back to app" / "Back to Assets").
   if (shell.surface === "settings") {
     return <SettingsRail runningCount={runningCount} />;
+  }
+  if (shell.surface === "files") {
+    return <AssetsRail runningCount={runningCount} />;
   }
 
   return (
@@ -136,7 +140,7 @@ export function LeftNav() {
           <i className="ph ph-magnifying-glass" />
         </button>
         <button
-          className={`mini-search${shell.surface === "files" ? " on" : ""}`}
+          className="mini-search"
           data-tip={t("Assets")}
           onClick={() => shell.openFiles()}
         >
@@ -742,10 +746,12 @@ function UserNav({ onImport }: { onImport: () => void }) {
     });
   };
 
+  const desksShown = visibleIds === null && main.workspaces.length > 0 && deskPlaces.includes("left");
+
   return (
     <div
       ref={navRef}
-      className={`user-nav${main.workspaces.length > 0 && deskPlaces.includes("left") ? ` joined${visibleIds === null ? " desks-in" : ""}` : ""}`}
+      className={`user-nav joined${desksShown ? " desks-in" : ""}`}
       style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0, }}
       onKeyDown={(event) => {
         // Escape closes the rail search from anywhere in the rail — the
@@ -799,18 +805,6 @@ function UserNav({ onImport }: { onImport: () => void }) {
               </span>
               <i className="ph ph-caret-down caret" />
             </button>
-            {/* One row for the pane's own tools (owner 2026-11-26): conversation
-                files joined search and new. */}
-            <button
-              type="button"
-              className={`btn-new split-search split-files${shell.surface === "files" ? " on" : ""}`}
-              aria-label={t("Assets")}
-              data-tip={t("Assets")}
-              aria-current={shell.surface === "files" || undefined}
-              onClick={() => shell.openFiles()}
-            >
-              <i className="ph ph-files" aria-hidden="true" />
-            </button>
             <button
               type="button"
               className={`btn-new split-search${shell.searchOpen ? " on" : ""}`}
@@ -857,9 +851,18 @@ function UserNav({ onImport }: { onImport: () => void }) {
             </select>
           </div>
         ) : null}
+        <button
+          type="button"
+          className={`assets-entry-row${shell.surface === "files" ? " on" : ""}`}
+          aria-current={shell.surface === "files" || undefined}
+          onClick={() => shell.openFiles()}
+        >
+          <i className="ph ph-files" aria-hidden="true" />
+          <span className="lbl">{t("Assets")}</span>
+        </button>
         {/* Desks sit above the scrolling list (owner 2026-11-27): always in
             view, and the list's scrollbar starts below them. */}
-        {visibleIds === null && main.workspaces.length > 0 && deskPlaces.includes("left") ? <DesksBlock /> : null}
+        {desksShown ? <DesksBlock /> : null}
       </div>
       <div
         className={`sessions${canDimHistory && historyDimmed ? " history-dimmed" : ""}`}

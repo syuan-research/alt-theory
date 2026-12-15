@@ -911,9 +911,24 @@ function assembleAltTheoryServer(
     const dir = (value: unknown): string | null =>
       typeof value === "string" && value.trim() && existsSync(resolve(value)) ? resolve(value) : null;
     const global = Array.isArray(body.global)
-      ? (body.global as Array<{ path?: unknown; writable?: unknown }>)
-          .map((entry) => ({ path: dir(entry?.path), writable: entry?.writable === true }))
-          .filter((entry): entry is { path: string; writable: boolean } => entry.path !== null)
+      ? (body.global as Array<{ path?: unknown; writable?: unknown; access?: unknown }>)
+          .map((entry) => {
+            const path = dir(entry?.path);
+            if (!path) return null;
+            const access: "index-only" | "read" | "read-write" =
+              entry?.access === "index-only" ||
+              entry?.access === "read" ||
+              entry?.access === "read-write"
+                ? entry.access
+                : entry?.writable === true
+                  ? "read-write"
+                  : "read";
+            return { path, writable: access === "read-write", access };
+          })
+          .filter(
+            (entry): entry is { path: string; writable: boolean; access: "index-only" | "read" | "read-write" } =>
+              entry !== null,
+          )
       : existing.global;
     const projects = Array.isArray(body.projects)
       ? body.projects

@@ -3,10 +3,10 @@ import { createPrompt } from "@/api/config";
 import { useApp } from "@/context/AppProvider";
 import { useMainView } from "@/context/MainView";
 import { useShell } from "@/context/ShellContext";
-import { NEW_DRAFT, updateDraft } from "@/lib/draft";
 import { currentLang, t } from "@/i18n";
 import {
   buildRefinePromptText,
+  prefillIndependentChat,
   subscribePromptQuickSave,
   type PromptQuickSaveRequest,
 } from "@/lib/promptQuickSave";
@@ -71,14 +71,20 @@ export function PromptQuickSavePopover() {
       if (andRefine) {
         const isZh = currentLang().startsWith("zh");
         const prefill = buildRefinePromptText(prompt.name, prompt.path, isZh);
-        shell.openApp();
         if (req.fromChat && conv.sessionId) {
+          shell.openApp();
           // Scenario 1: BTW following the original conversation, prefilled & NOT auto-sent.
           conv.fork("side", { text: prefill, autoSend: false });
         } else {
-          // Scenario 2: Fresh Independent draft (outside Projects), prefilled & NOT auto-sent.
-          main.startNewSession(null);
-          updateDraft(NEW_DRAFT, (draft) => ({ ...draft, text: prefill }));
+          // Scenario 2: Fresh Independent draft (outside Projects), guarded against clobbering existing work.
+          prefillIndependentChat(
+            {
+              openApp: shell.openApp,
+              startNewSession: main.startNewSession,
+              requestConfirm: app.requestConfirm,
+            },
+            prefill,
+          );
         }
       } else {
         // Offer standard right-pane editor only when creating an empty prompt from chat.

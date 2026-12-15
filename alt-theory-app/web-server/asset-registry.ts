@@ -15,6 +15,8 @@ export interface DiscoveredAsset {
   shortLabel?: string;
   userLabel?: string;
   description?: string;
+  /** Absolute file path when backed by a single .md file (e.g., role presets). */
+  path?: string;
   /** Present when the asset comes from a user-added location (alpha.5).
    *  Bundled assets carry no source. */
   source?: "added";
@@ -73,9 +75,10 @@ function scanMarkdownAssets(dir: string): Array<{ slug: string; path: string }> 
 }
 
 function listMarkdownAssets(dir: string): DiscoveredAsset[] {
-  return scanMarkdownAssets(dir).map(({ slug }) => ({
+  return scanMarkdownAssets(dir).map(({ slug, path }) => ({
     slug,
     displayName: displayName(slug),
+    path,
   }));
 }
 

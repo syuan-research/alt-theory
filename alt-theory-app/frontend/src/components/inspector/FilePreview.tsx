@@ -96,6 +96,8 @@ function TextFilePreview({
   mode,
   onModeChange,
   onSaved,
+  readOnly = false,
+  onOpenLocalFile,
   footer,
   visible,
 }: {
@@ -110,6 +112,10 @@ function TextFilePreview({
   mode: PreviewMode;
   onModeChange: (mode: PreviewMode) => void;
   onSaved?: (content: FileContent) => void;
+  /** Keep bundled/shipped assets inspectable without editing install resources. */
+  readOnly?: boolean;
+  /** Open relative local links inside the current surface's editor instead of the hidden conversation inspector. */
+  onOpenLocalFile?: (absolutePath: string) => void;
   footer?: ReactNode;
   visible: boolean;
 }) {
@@ -123,10 +129,11 @@ function TextFilePreview({
     ? draftKey(sessionId ?? `draft:${draftPrimaryDir}`, fileRef.root, fileRef.path) : absolutePath ?? "";
 
   const { file, draft, conflict } = useFileDraft(key);
+  const effectiveEditable = !readOnly && (file?.editable ?? false);
   const modes = previewModes(path, {
     hasDiff: Boolean(diff),
     hasFile,
-    editable: file?.editable ?? false,
+    editable: effectiveEditable,
   });
   const active: PreviewMode = modes.includes(mode) ? mode : (modes[0] ?? "source");
   const media = isImagePath(path) || isHtmlPath(path);
@@ -162,7 +169,7 @@ function TextFilePreview({
   const editText = active === "edit" && file ? (draft ?? file.content) : null;
   const mirrored = useFindBound(bodyRef) && editText !== null;
 
-  const canPersist = Boolean((owner !== null && fileRef) || (absolutePath && desktopFiles()));
+  const canPersist = !readOnly && Boolean((owner !== null && fileRef) || (absolutePath && desktopFiles()));
   const save = useCallback(
     async (options: SaveOptions = {}): Promise<void> => {
       window.clearTimeout(timer.current);
@@ -237,10 +244,14 @@ function TextFilePreview({
       window.clearTimeout(timer.current);
       // Leaving the file (another file, conversation, closing the pane)
       // saves at once; a failure keeps the draft for the next visit.
-      if (getFileView(loadKey)?.editable && !hasFileConflict(loadKey) && canPersist && getDraft(loadKey) !== null) {
+      if (!readOnly && getFileView(loadKey)?.editable && !hasFileConflict(loadKey) && canPersist && getDraft(loadKey) !== null) {
         persist(owner, fileRef, loadKey, {}, absolutePath)
           .then((done) => { if (done) onSavedRef.current?.(done.result); })
-          .catch(() => undefined);
+          .catch((e) => {
+            if (e instanceof ApiError && e.status === 409 && getDraft(loadKey) !== null) {
+              setFileConflict(loadKey);
+            }
+          });
       }
     };
   }, [key, absolutePath, media && active === "rendered"]);
@@ -340,7 +351,8 @@ function TextFilePreview({
       return (
         <MarkdownBody text={file.content} sessionId={sessionId} baseFile={absolutePath ? undefined : fileRef ?? undefined}
           baseFolderPath={absolutePath ? absolutePath.replace(/\\/g, "/").replace(/\/[^/]*$/, "") || "/" : file.folderPath}
-          draftPrimaryDir={draftPrimaryDir} />
+          draftPrimaryDir={draftPrimaryDir}
+          onOpenLocalFile={onOpenLocalFile} />
       );
     }
     return <SourcePre content={file.content} />;

@@ -14,6 +14,8 @@ export interface DiscoveredAsset {
   shortLabel?: string;
   userLabel?: string;
   description?: string;
+  /** Absolute file path when backed by a single .md file (e.g., role presets). */
+  path?: string;
   /** Present when the asset comes from a user-added location. */
   source?: "added";
 }

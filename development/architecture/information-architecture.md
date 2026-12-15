@@ -88,11 +88,24 @@ local bundle must work for non-technical social-science users.
   - The conversation, Settings, and Assets center (`surface === "files"`) share
     the left rail and its resizer. Settings and the Assets center replace the
     work area while the conversation stays mounted, preserving drafts, DOM
-    editing state, and undo. The Assets center is a three-pane surface (left
-    category strip for Prompts, Skills with multi-file expansion, Process & plan
-    records, Conversation files, and Roles & knowledge; middle searchable list
-    with project-grouped default records and rule/folder controls; right pane
-    reusing the standard `FilePreview` editor directly).
+    editing state, and undo.
+  - **Single-Home placement across Left / Settings / Assets / Right** (Owner 2026-12-16):
+    - **Left rail** hosts upstream entry and full-page workspaces: conversations/projects,
+      the top-left card (project picker + search + new chat, dedicated `Assets` row, and
+      Desks below a hairline), and Settings at the bottom.
+    - **Right pane** is the companion inspector anchored to the active conversation (even
+      when a tool like Bookmarks or Files widens scope to other conversations/global folders,
+      it exists to serve the active conversation in the center).
+    - **Settings** owns Alt's capability and instruction assets (`Skills & Prompts`,
+      `Role & knowledge`, `Projects & folders` with 3-tier global folder access:
+      `index-only`, `read`, `read-write`). Clicking a prompt, skill file (including
+      multi-file companions), or role `.md` opens an on-demand side `FilePreview` inside
+      Settings (read-only for built-in shipped resources; editable for personal files;
+      responsive overlay below 760px work-card width).
+    - **Assets center** (`surface === "files"`) owns pure work artifacts with `AssetsRail`
+      in the shared left rail: `Process & plan records` and `Conversation files`. The list
+      uses full width by default and opens `FilePreview` on the right on demand (`×` closes).
+      Opening Settings from Assets offers a contextual `Back to Assets` return button.
   - `lib/pane-layout.ts` owns every outer width (Owner 2026-11-01);
     `lib/usePaneLayout.ts` connects it to device preferences. `Shell`
     measures the actual root with a ResizeObserver and supplies resolved CSS

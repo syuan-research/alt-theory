@@ -42,6 +42,7 @@ import {
   type SubagentPreset,
   getWorkingFolders,
   saveWorkingFolders,
+  type GlobalFolderAccess,
   type ProjectFolder,
   type WorkingFoldersSettings,
 } from "@/api/config";
@@ -61,11 +62,14 @@ import {
 } from "@/components/shell/OAuthFlowPanel";
 import { MenuSelect } from "@/components/ui/MenuSelect";
 import { Button } from "@/components/ui/Button";
+import { FilePreview } from "@/components/inspector/FilePreview";
+import type { PreviewMode } from "@/lib/fileContent";
 import {
   applyTitlebarVar,
   getViewSize,
   hardwareAccelerationSettings,
   type HardwareAccelerationPreference,
+  openPath,
   pickDirectory,
   pickFiles,
   desktopFiles,
@@ -76,7 +80,7 @@ import {
 import { useMainView } from "@/context/MainView";
 import { useApp } from "@/context/AppProvider";
 import { useShell } from "@/context/ShellContext";
-import { t } from "@/i18n";
+import { currentLang, t } from "@/i18n";
 import {
   fetchTrashSessions,
   permanentlyDeleteSession,
@@ -85,6 +89,7 @@ import {
 } from "@/api/sessions";
 import { folderLabel, sessionTitle } from "@/lib/sessionList";
 import { NEW_DRAFT, updateDraft } from "@/lib/draft";
+import { buildRefinePromptText, prefillIndependentChat } from "@/lib/promptQuickSave";
 import { BUNDLED_SKILL_GUIDES, GENERAL_TIPS, TIP_CATEGORY_LABELS, productTipText } from "@/config/productTips";
 
 // Panel keys for the validity fallback below. The nav rows themselves render
@@ -101,8 +106,31 @@ const PANEL_KEYS = [
   "about",
 ];
 
+interface SettingsEditorFile {
+  key: string;
+  title: string;
+  absolutePath: string;
+  refreshDiscoveryOnSave?: boolean;
+  readOnly?: boolean;
+}
+
+function sameOrInsidePath(candidate: string, target: string, folderPrefix?: string): boolean {
+  const norm = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  const c = norm(candidate);
+  if (c === norm(target)) return true;
+  if (folderPrefix) {
+    const f = norm(folderPrefix);
+    if (c === f || c.startsWith(`${f}/`)) return true;
+  }
+  return false;
+}
+
 export function SettingsView() {
+  const app = useApp();
   const shell = useShell();
+  const [editorFile, setEditorFile] = useState<SettingsEditorFile | null>(null);
+  const [editorMode, setEditorMode] = useState<PreviewMode>("rendered");
+  const [editorRev, setEditorRev] = useState(0);
 
   // Retired or unknown panels return to General.
   useEffect(() => {
@@ -111,20 +139,106 @@ export function SettingsView() {
     }
   }, [shell.settingsPanel, shell.setSettingsPanel]);
 
+  // Close the on-demand side editor when switching Settings tabs.
+  useEffect(() => {
+    setEditorFile(null);
+  }, [shell.settingsPanel]);
+
+  const openEditorFile = useCallback((next: SettingsEditorFile, mode: PreviewMode = "rendered") => {
+    setEditorFile(next);
+    setEditorMode(next.readOnly && mode === "edit" ? "rendered" : mode);
+    setEditorRev((r) => r + 1);
+  }, []);
+
   return (
     <div className="settings">
-      <div className="set-body">
+      <div className={`set-body${editorFile ? " with-editor" : ""}`}>
         <div className="set-scroll">
           {shell.settingsPanel === "models" ? <ModelsPanel /> : null}
           {shell.settingsPanel === "agents" ? <AgentsPanel /> : null}
           {shell.settingsPanel === "general" ? <GeneralPanel /> : null}
           {shell.settingsPanel === "folders" ? <WorkingFoldersPanel /> : null}
-          {shell.settingsPanel === "rolekb" ? <RoleKbPanel /> : null}
-          {shell.settingsPanel === "skills" ? <SkillsPanel /> : null}
+          {shell.settingsPanel === "rolekb" ? (
+            <RoleKbPanel
+              onOpenFile={openEditorFile}
+              activeFilePath={editorFile?.absolutePath ?? null}
+            />
+          ) : null}
+          {shell.settingsPanel === "skills" ? (
+            <SkillsPanel
+              onOpenFile={openEditorFile}
+              activeFilePath={editorFile?.absolutePath ?? null}
+              onCloseFileIf={(path, folderPrefix) =>
+                setEditorFile((cur) =>
+                  cur && sameOrInsidePath(cur.absolutePath, path, folderPrefix) ? null : cur,
+                )
+              }
+            />
+          ) : null}
           {shell.settingsPanel === "features" ? <FeaturesPanel /> : null}
           {shell.settingsPanel === "trash" ? <TrashPanel /> : null}
           {shell.settingsPanel === "about" ? <AboutPanel /> : null}
         </div>
+        {editorFile ? (
+          <div className="assets-preview-pane settings-editor-pane">
+            <div className="assets-preview-head">
+              <div className="assets-preview-titles">
+                <div className="assets-preview-name">
+                  {editorFile.title}
+                  {editorFile.readOnly ? (
+                    <span className="asset-badge" style={{ marginLeft: 6 }}>{t("Built-in · read-only")}</span>
+                  ) : null}
+                </div>
+                <div className="assets-preview-path" title={editorFile.absolutePath}>
+                  {editorFile.absolutePath}
+                </div>
+              </div>
+              <div className="assets-preview-actions">
+                <button className="flat" onClick={() => void revealPath(editorFile.absolutePath)}>
+                  {t("Reveal")}
+                </button>
+                <button className="flat" onClick={() => void openPath(editorFile.absolutePath)}>
+                  {t("Open externally")}
+                </button>
+                <button
+                  className="icon-x"
+                  aria-label={t("Close")}
+                  data-tip={t("Close")}
+                  onClick={() => setEditorFile(null)}
+                >
+                  <i className="ph ph-x" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+            <div className="assets-preview-body">
+              <FilePreview
+                revision={editorRev}
+                sessionId={null}
+                path={editorFile.absolutePath}
+                fileRef={null}
+                absolutePath={editorFile.absolutePath}
+                mode={editorMode}
+                onModeChange={setEditorMode}
+                readOnly={editorFile.readOnly}
+                onOpenLocalFile={(linkedPath) =>
+                  openEditorFile({
+                    key: `linked:${linkedPath}`,
+                    title: linkedPath.split(/[\\/]/).at(-1) || linkedPath,
+                    absolutePath: linkedPath,
+                    readOnly: editorFile.readOnly,
+                    refreshDiscoveryOnSave: editorFile.refreshDiscoveryOnSave,
+                  })
+                }
+                onSaved={() => {
+                  if (editorFile.refreshDiscoveryOnSave) {
+                    void app.refreshDiscovery();
+                  }
+                }}
+                visible
+              />
+            </div>
+          </div>
+        ) : null}
       </div>
     </div>
   );
@@ -132,6 +246,7 @@ export function SettingsView() {
 
 function TrashPanel() {
   const app = useApp();
+  const shell = useShell();
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [trashedPrompts, setTrashedPrompts] = useState<TrashedPrompt[]>([]);
   const [names, setNames] = useState<Record<string, SessionDisplayName>>({});
@@ -301,8 +416,15 @@ function TrashPanel() {
 
   return (
     <div className="set-panel">
-      <h2>{t("Trash")}</h2>
-      <p className="sub">{t("Deleted conversations are kept for 30 days.")}</p>
+      <div className="row2" style={{ alignItems: "baseline" }}>
+        <div>
+          <h2>{t("Trash")}</h2>
+          <p className="sub">{t("Deleted conversations are kept for 30 days.")}</p>
+        </div>
+        <button className="flat" onClick={() => shell.openFiles("conversation-files")}>
+          <i className="ph ph-folder-open" aria-hidden="true" /> {t("Open conversation files…")}
+        </button>
+      </div>
       {error ? <p className="fine">{error}</p> : null}
       {sessions.length > 0 ? (
         <div className="trash-batch-bar">
@@ -1512,14 +1634,33 @@ function ApprovalReviewerCard() {
   );
 }
 
-function SkillsPanel() {
+function defaultSkillDirLabel(path: string): string {
+  const norm = path.replace(/\\/g, "/").toLowerCase();
+  if (norm.endsWith("/.agents/skills")) return t("Shared skills folder");
+  if (norm.includes("/pi-agent/skills")) return t("Alt Theory skills folder");
+  return folderLabel(path);
+}
+
+function SkillsPanel({
+  onOpenFile,
+  activeFilePath,
+  onCloseFileIf,
+}: {
+  onOpenFile: (file: SettingsEditorFile, mode?: PreviewMode) => void;
+  activeFilePath: string | null;
+  onCloseFileIf: (path: string, folderPrefix?: string) => void;
+}) {
   const app = useApp();
+  const main = useMainView();
+  const shell = useShell();
   const [dirs, setDirs] = useState<AssetDirs | null>(null);
   const [notice, setNotice] = useState("");
   const [scanning, setScanning] = useState(false);
   const [scanned, setScanned] = useState<ScannedSkillFolderCandidate[] | null>(null);
   const [newPromptName, setNewPromptName] = useState("");
   const [creatingPrompt, setCreatingPrompt] = useState(false);
+  const [skillFilter, setSkillFilter] = useState("");
+  const [expandedSkills, setExpandedSkills] = useState<Set<string>>(new Set());
 
   useEffect(() => { void getAssetDirs().then(setDirs).catch((error) => setNotice(String(error))); }, []);
 
@@ -1558,11 +1699,22 @@ function SkillsPanel() {
     const name = newPromptName.trim();
     if (!name) return;
     try {
-      await createPrompt({ name, content: "", pinToSteer: true });
+      const res = await createPrompt({ name, content: "", pinToSteer: true });
       setNewPromptName("");
       setCreatingPrompt(false);
-      await app.refreshDiscovery();
+      await Promise.all([app.refreshDiscovery(), app.refreshSteerSettings()]);
       setNotice("");
+      if (res.prompt?.path) {
+        onOpenFile(
+          {
+            key: `prompt:${res.prompt.path}`,
+            title: res.prompt.name,
+            absolutePath: res.prompt.path,
+            refreshDiscoveryOnSave: true,
+          },
+          "edit",
+        );
+      }
     } catch (error) {
       setNotice(error instanceof Error ? error.message : String(error));
     }
@@ -1575,7 +1727,7 @@ function SkillsPanel() {
       for (const filePath of picked) {
         await importPromptFileApi({ sourcePath: filePath, pinToSteer: true });
       }
-      await app.refreshDiscovery();
+      await Promise.all([app.refreshDiscovery(), app.refreshSteerSettings()]);
       setNotice("");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : String(error));
@@ -1583,6 +1735,30 @@ function SkillsPanel() {
   };
 
   const prompts = app.discovery?.prompts ?? [];
+  const skills = app.discovery?.skills ?? [];
+  const skillQuery = skillFilter.trim().toLowerCase();
+  const visibleSkills = useMemo(() => {
+    if (!skillQuery) return skills;
+    return skills.filter((skill) => {
+      if (
+        skill.name.toLowerCase().includes(skillQuery) ||
+        (skill.displayName ?? "").toLowerCase().includes(skillQuery) ||
+        (skill.description ?? "").toLowerCase().includes(skillQuery)
+      ) {
+        return true;
+      }
+      return (skill.files ?? []).some((f) => f.relativePath.toLowerCase().includes(skillQuery));
+    });
+  }, [skills, skillQuery]);
+
+  const toggleSkillExpand = (key: string) => {
+    setExpandedSkills((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
 
   return (
     <div className="set-panel">
@@ -1590,123 +1766,16 @@ function SkillsPanel() {
       <p className="sub">
         {t("Skills provide reusable procedures; prompts are saved text snippets you can send with one click.")}
       </p>
+      {notice ? <p className="sub danger">{notice}</p> : null}
 
+      {/* Card 1: Skills (folders + scanned list with click-to-edit + overlap rule) */}
       <div className="set-card">
         <div className="row2">
-          <h4>{t("Prompts")}</h4>
-          <div style={{ display: "flex", gap: 6 }}>
-            <button className="flat" onClick={() => setCreatingPrompt((v) => !v)}>
-              <i className="ph ph-plus" /> {t("New prompt")}
-            </button>
-            <button className="flat" onClick={() => void handleImportPromptFiles()}>
-              <i className="ph ph-file-arrow-up" /> {t("Import .md/.txt")}
-            </button>
+          <div>
+            <h4>{t("Skills")}</h4>
+            <p>{t("Skill folders scanned across your computer. Click any skill below to read or edit its files.")}</p>
           </div>
-        </div>
-        {creatingPrompt ? (
-          <div className="row2" style={{ marginTop: 6 }}>
-            <input
-              type="text"
-              className="grow"
-              value={newPromptName}
-              placeholder={t("Prompt name (also its /command name)")}
-              onChange={(e) => setNewPromptName(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter") void handleCreatePrompt(); }}
-            />
-            <button className="flat" onClick={() => void handleCreatePrompt()}>{t("Create")}</button>
-          </div>
-        ) : null}
-        {prompts.length === 0 ? (
-          <p className="sub">{t("No saved prompts yet. Save one from any message, bookmark, or drop a .md file onto the Steer bar.")}</p>
-        ) : (
-          prompts.map((prompt) => {
-            const pinned = app.presetButtons.includes(prompt.id);
-            return (
-              <div className="folder-row" key={prompt.path}>
-                <i className="ph ph-note" aria-hidden="true" />
-                <div className="grow">
-                  <div className="nm">{prompt.name}</div>
-                  <div className="path">{prompt.description || prompt.path}</div>
-                </div>
-                <button
-                  className="flat"
-                  onClick={() =>
-                    app.setPresetButtons(
-                      pinned
-                        ? app.presetButtons.filter((id) => id !== prompt.id)
-                        : [...app.presetButtons, prompt.id],
-                    )
-                  }
-                >
-                  {pinned ? t("Unpin from Steer") : t("Pin to Steer")}
-                </button>
-                {prompt.source === "user-prompts" ? (
-                  <button
-                    className="icon-x"
-                    aria-label={t("Move to Trash")}
-                    onClick={() =>
-                      void trashPromptApi(prompt.path)
-                        .then(() => app.refreshDiscovery())
-                        .catch((error) => setNotice(error instanceof Error ? error.message : String(error)))
-                    }
-                  >
-                    <i className="ph ph-trash" />
-                  </button>
-                ) : null}
-              </div>
-            );
-          })
-        )}
-      </div>
-
-      <div className="set-card">
-        <div className="row2">
-          <h4>{t("Prompt folders")}</h4>
-          <button
-            className="flat"
-            disabled={!dirs}
-            onClick={() =>
-              void pickDirectory(t("Add prompt folder")).then((path) => {
-                if (path && dirs) void savePromptDirs([...(dirs.extraPromptDirs ?? []), path]);
-              })
-            }
-          >
-            <i className="ph ph-plus" /> {t("Add prompt folder")}
-          </button>
-        </div>
-        {dirs?.userPromptsDir ? (
-          <div className="folder-row">
-            <i className="ph ph-folder" aria-hidden="true" />
-            <div className="grow">
-              <div className="nm">{t("My prompts (default)")}</div>
-              <div className="path">{dirs.userPromptsDir}</div>
-            </div>
-            <button className="flat" onClick={() => void revealPath(dirs.userPromptsDir!)}>
-              {t("Reveal")}
-            </button>
-          </div>
-        ) : null}
-        {(dirs?.extraPromptDirs ?? []).map((path) => (
-          <div className="folder-row" key={path}>
-            <i className="ph ph-folder" aria-hidden="true" />
-            <div className="grow"><div className="nm">{folderLabel(path)}</div><div className="path">{path}</div></div>
-            <button
-              className="icon-x"
-              aria-label={t("Remove")}
-              onClick={() => void savePromptDirs((dirs?.extraPromptDirs ?? []).filter((entry) => entry !== path))}
-            >
-              <i className="ph ph-x" />
-            </button>
-          </div>
-        ))}
-      </div>
-
-      <SkillPrecedenceCard />
-
-      <div className="set-card">
-        <div className="row2">
-          <h4>{t("Skill folders")}</h4>
-          <div style={{ display: "flex", gap: 6 }}>
+          <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
             <button className="flat" disabled={scanning} onClick={() => void runScan()}>
               <i className="ph ph-magnifying-glass" /> {scanning ? t("Scanning…") : t("Scan this computer")}
             </button>
@@ -1723,11 +1792,14 @@ function SkillsPanel() {
             </button>
           </div>
         </div>
+
         {(dirs?.defaultSkillDirs ?? []).map((path) => (
           <div className="folder-row" key={path}>
             <i className="ph ph-folder" aria-hidden="true" />
             <div className="grow">
-              <div className="nm">{folderLabel(path)} <span className="sub">({t("Default")})</span></div>
+              <div className="nm">
+                {defaultSkillDirLabel(path)} <span className="sub">({t("Default")})</span>
+              </div>
               <div className="path">{path}</div>
             </div>
             <button className="flat" onClick={() => void revealPath(path)}>{t("Reveal")}</button>
@@ -1747,12 +1819,12 @@ function SkillsPanel() {
           </div>
         ))}
         {scanned !== null ? (
-          <div style={{ marginTop: 10 }}>
+          <div className="set-card-sub">
             {scanned.length === 0 ? (
-              <p className="sub">{t("No additional skill folders found in common locations.")}</p>
+              <p className="fine">{t("No additional skill folders found in common locations.")}</p>
             ) : (
               <>
-                <p className="sub">{t("Found skill folders on this computer — choose any you want to add:")}</p>
+                <p className="fine">{t("Found skill folders on this computer — choose any you want to add:")}</p>
                 {scanned.map((cand) => (
                   <div className="folder-row" key={cand.path}>
                     <i className="ph ph-folder-plus" aria-hidden="true" />
@@ -1773,79 +1845,342 @@ function SkillsPanel() {
             )}
           </div>
         ) : null}
-        {notice ? <p className="sub danger">{notice}</p> : null}
-      </div>
 
-      <details className="set-card scanned-skills-details">
-        <summary className="scanned-skills-summary">
-          <span>{t("Scanned skills ({count})", { count: (app.discovery?.skills ?? []).length })}</span>
-          <span className="sub">{t("Browse, open folder, or remove personal skills")}</span>
-        </summary>
-        <div className="scanned-skills-list">
-          {(app.discovery?.skills ?? []).length === 0 ? (
-            <p className="sub">{t("No skills scanned yet.")}</p>
-          ) : (
-            (app.discovery?.skills ?? []).map((skill) => {
-              const bundled = skill.source === "alt-theory";
-              const targetFolder = skill.folderPath || skill.path || "";
-              const fileCount = skill.files?.length ?? 1;
-              return (
-                <div className="folder-row" key={`${skill.source ?? "s"}:${skill.path ?? skill.name}`}>
-                  <i className="ph ph-sparkle" aria-hidden="true" />
-                  <div className="grow">
-                    <div className="nm">
-                      {skill.displayName || skill.name}{" "}
-                      <span className="sub">
-                        ({bundled ? t("Built-in") : skill.sourceLabel || t("Personal")})
-                        {fileCount > 1 ? ` · ${t("{count} files", { count: fileCount })}` : ""}
-                      </span>
-                    </div>
-                    {skill.description ? <div className="path">{skill.description}</div> : null}
-                  </div>
-                  {targetFolder ? (
-                    <button className="flat" onClick={() => void revealPath(targetFolder)}>
-                      {t("Reveal")}
-                    </button>
-                  ) : null}
-                  {!bundled && skill.path && desktopFiles()?.trashSkill ? (
-                    <button
-                      className="flat danger"
+        <details className="set-card-sub scanned-skills-details">
+          <summary className="scanned-skills-summary">
+            <span className="scanned-skills-lead">
+              <i className="ph ph-caret-right scanned-caret" aria-hidden="true" />
+              <span>{t("Scanned skills ({count})", { count: skills.length })}</span>
+            </span>
+            <span className="fine">{t("Browse, open folder, or remove personal skills")}</span>
+          </summary>
+          <div className="scanned-skills-list">
+            {skills.length > 6 ? (
+              <input
+                type="text"
+                className="scanned-skills-filter"
+                value={skillFilter}
+                placeholder={t("Filter skills…")}
+                onChange={(e) => setSkillFilter(e.target.value)}
+              />
+            ) : null}
+            {visibleSkills.length === 0 ? (
+              <p className="fine">{skills.length === 0 ? t("No skills scanned yet.") : t("No matching skills.")}</p>
+            ) : (
+              visibleSkills.map((skill) => {
+                const skillKey = `${skill.source ?? "s"}:${skill.path ?? skill.name}`;
+                const bundled = skill.source === "alt-theory";
+                const targetFolder = skill.folderPath || skill.path || "";
+                const files = skill.files ?? [];
+                const multiFile = files.length > 1;
+                const expanded = expandedSkills.has(skillKey);
+                const isActive = Boolean(skill.path && activeFilePath === skill.path);
+                return (
+                  <div key={skillKey}>
+                    <div
+                      className={`folder-row settings-clickable-row${isActive ? " active" : ""}`}
+                      role="button"
+                      tabIndex={0}
                       onClick={() => {
-                        const skillPath = skill.path!;
-                        const folderPath = skill.folderPath || skillPath;
-                        app.requestConfirm({
-                          message: t("Move this skill folder to Trash?"),
-                          details: [skill.displayName || skill.name, folderPath],
-                          confirmLabel: t("Move to Trash"),
-                          cancelLabel: t("Cancel"),
-                          onConfirm: () => {
-                            void desktopFiles()
-                              ?.trashSkill?.(skillPath)
-                              .then(() => {
-                                if (app.presetButtons.includes(skill.name)) {
-                                  app.setPresetButtons(app.presetButtons.filter((id) => id !== skill.name));
-                                }
-                                return app.refreshDiscovery();
-                              })
-                              .catch((reason) => setNotice(reason instanceof Error ? reason.message : String(reason)));
-                          },
-                        });
+                        if (skill.path) {
+                          onOpenFile({
+                            key: `skill:${skill.path}`,
+                            title: skill.displayName || skill.name,
+                            absolutePath: skill.path,
+                            refreshDiscoveryOnSave: true,
+                            readOnly: bundled,
+                          });
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if ((e.key === "Enter" || e.key === " ") && skill.path) {
+                          e.preventDefault();
+                          onOpenFile({
+                            key: `skill:${skill.path}`,
+                            title: skill.displayName || skill.name,
+                            absolutePath: skill.path,
+                            refreshDiscoveryOnSave: true,
+                            readOnly: bundled,
+                          });
+                        }
                       }}
                     >
-                      {t("Move to Trash")}
-                    </button>
-                  ) : null}
-                </div>
-              );
-            })
-          )}
+                      {multiFile ? (
+                        <button
+                          type="button"
+                          className="icon-x"
+                          aria-label={expanded ? t("Collapse") : t("Expand")}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleSkillExpand(skillKey);
+                          }}
+                        >
+                          <i className={`ph ${expanded ? "ph-caret-down" : "ph-caret-right"}`} aria-hidden="true" />
+                        </button>
+                      ) : (
+                        <i className="ph ph-sparkle" aria-hidden="true" />
+                      )}
+                      <div className="grow">
+                        <div className="nm">
+                          {skill.displayName || skill.name}{" "}
+                          <span className="sub">
+                            ({bundled ? t("Built-in") : skill.sourceLabel || t("Personal")})
+                            {multiFile ? ` · ${t("{count} files", { count: files.length })}` : ""}
+                          </span>
+                        </div>
+                        {skill.description ? <div className="path">{skill.description}</div> : null}
+                      </div>
+                      {targetFolder ? (
+                        <button
+                          className="flat"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void revealPath(targetFolder);
+                          }}
+                        >
+                          {t("Reveal")}
+                        </button>
+                      ) : null}
+                      {!bundled && skill.path && desktopFiles()?.trashSkill ? (
+                        <button
+                          className="flat danger"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const skillPath = skill.path!;
+                            const folderPath = skill.folderPath || skillPath;
+                            app.requestConfirm({
+                              message: t("Move this skill folder to Trash?"),
+                              details: [skill.displayName || skill.name, folderPath],
+                              confirmLabel: t("Move to Trash"),
+                              cancelLabel: t("Cancel"),
+                              onConfirm: () => {
+                                void desktopFiles()
+                                  ?.trashSkill?.(skillPath)
+                                  .then(() => {
+                                    onCloseFileIf(skillPath, skill.folderPath);
+                                    if (app.presetButtons.includes(skill.name)) {
+                                      app.setPresetButtons(app.presetButtons.filter((id) => id !== skill.name));
+                                    }
+                                    return app.refreshDiscovery();
+                                  })
+                                  .catch((reason) => setNotice(reason instanceof Error ? reason.message : String(reason)));
+                              },
+                            });
+                          }}
+                        >
+                          {t("Move to Trash")}
+                        </button>
+                      ) : null}
+                    </div>
+                    {multiFile && expanded ? (
+                      <div className="settings-subfiles">
+                        {files.map((file) => (
+                          <button
+                            key={file.path}
+                            type="button"
+                            className={`settings-subfile-btn${activeFilePath === file.path ? " active" : ""}`}
+                            onClick={() =>
+                              onOpenFile({
+                                key: `skillfile:${file.path}`,
+                                title: `${skill.displayName || skill.name} / ${file.relativePath}`,
+                                absolutePath: file.path,
+                                refreshDiscoveryOnSave: true,
+                                readOnly: bundled,
+                              })
+                            }
+                          >
+                            <i className="ph ph-file-text" aria-hidden="true" />
+                            <span>{file.relativePath}</span>
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </details>
+
+        <SkillPrecedenceRow />
+      </div>
+
+      {/* Card 2: Prompts (default path + actions + collapsible saved prompts + extra prompt folders) */}
+      <div className="set-card">
+        <div className="row2">
+          <div>
+            <h4>{t("Prompts")}</h4>
+            {dirs?.userPromptsDir ? (
+              <p className="fine">
+                <code>{dirs.userPromptsDir}</code>{" "}
+                <button className="ghostbtn" onClick={() => void revealPath(dirs.userPromptsDir!)}>
+                  {t("Reveal")}
+                </button>
+              </p>
+            ) : null}
+          </div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
+            <button className="flat" onClick={() => setCreatingPrompt((v) => !v)}>
+              <i className="ph ph-plus" /> {t("New prompt")}
+            </button>
+            <button className="flat" onClick={() => void handleImportPromptFiles()}>
+              <i className="ph ph-file-arrow-up" /> {t("Import .md/.txt")}
+            </button>
+            <button
+              className="flat"
+              disabled={!dirs}
+              onClick={() =>
+                void pickDirectory(t("Add prompt folder")).then((path) => {
+                  if (path && dirs) void savePromptDirs([...(dirs.extraPromptDirs ?? []), path]);
+                })
+              }
+            >
+              <i className="ph ph-folder-plus" /> {t("Add prompt folder")}
+            </button>
+          </div>
         </div>
-      </details>
+
+        {creatingPrompt ? (
+          <div className="row2" style={{ marginTop: 8 }}>
+            <input
+              type="text"
+              className="grow"
+              value={newPromptName}
+              placeholder={t("Prompt name (also its /command name)")}
+              onChange={(e) => setNewPromptName(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") void handleCreatePrompt(); }}
+              autoFocus
+            />
+            <button className="flat" onClick={() => void handleCreatePrompt()}>{t("Create")}</button>
+          </div>
+        ) : null}
+
+        {prompts.length === 0 ? (
+          <p className="fine" style={{ marginTop: 10 }}>
+            {t("No saved prompts yet. Save one from any message, bookmark, or drop a .md file onto the Steer bar.")}
+          </p>
+        ) : (
+          <details className="set-card-sub scanned-skills-details" open>
+            <summary className="scanned-skills-summary">
+              <span className="scanned-skills-lead">
+                <i className="ph ph-caret-right scanned-caret" aria-hidden="true" />
+                <span>{t("Saved prompts ({count})", { count: prompts.length })}</span>
+              </span>
+              <span className="fine">{t("Click a prompt to read or edit")}</span>
+            </summary>
+            <div className="scanned-skills-list">
+              {prompts.map((prompt) => {
+                const pinned = app.presetButtons.includes(prompt.id);
+                const isActive = activeFilePath === prompt.path;
+                return (
+                  <div
+                    className={`folder-row settings-clickable-row${isActive ? " active" : ""}`}
+                    key={prompt.path}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() =>
+                      onOpenFile({
+                        key: `prompt:${prompt.path}`,
+                        title: prompt.name,
+                        absolutePath: prompt.path,
+                        refreshDiscoveryOnSave: true,
+                      })
+                    }
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        onOpenFile({
+                          key: `prompt:${prompt.path}`,
+                          title: prompt.name,
+                          absolutePath: prompt.path,
+                          refreshDiscoveryOnSave: true,
+                        });
+                      }
+                    }}
+                  >
+                    <i className="ph ph-note" aria-hidden="true" />
+                    <div className="grow">
+                      <div className="nm">{prompt.name}</div>
+                      <div className="path">{prompt.description || prompt.path}</div>
+                    </div>
+                    <button
+                      className="flat"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        app.setPresetButtons(
+                          pinned
+                            ? app.presetButtons.filter((id) => id !== prompt.id)
+                            : [...app.presetButtons, prompt.id],
+                        );
+                      }}
+                    >
+                      {pinned ? t("Unpin from Steer") : t("Pin to Steer")}
+                    </button>
+                    <button
+                      className="flat"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const prefill = buildRefinePromptText(prompt.name, prompt.path, currentLang().startsWith("zh"));
+                        prefillIndependentChat(
+                          {
+                            openApp: shell.openApp,
+                            startNewSession: main.startNewSession,
+                            requestConfirm: app.requestConfirm,
+                          },
+                          prefill,
+                        );
+                      }}
+                    >
+                      {t("Ask Alt to refine")}
+                    </button>
+                    {prompt.source === "user-prompts" ? (
+                      <button
+                        className="icon-x"
+                        aria-label={t("Move to Trash")}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void trashPromptApi(prompt.path)
+                            .then(() => {
+                              onCloseFileIf(prompt.path);
+                              return Promise.all([app.refreshDiscovery(), app.refreshSteerSettings()]);
+                            })
+                            .catch((error) => setNotice(error instanceof Error ? error.message : String(error)));
+                        }}
+                      >
+                        <i className="ph ph-trash" />
+                      </button>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          </details>
+        )}
+
+        {(dirs?.extraPromptDirs ?? []).length > 0 ? (
+          <div className="set-card-sub">
+            <p className="fine" style={{ marginBottom: 6 }}>{t("Additional prompt folders")}</p>
+            {(dirs?.extraPromptDirs ?? []).map((path) => (
+              <div className="folder-row" key={path}>
+                <i className="ph ph-folder" aria-hidden="true" />
+                <div className="grow"><div className="nm">{folderLabel(path)}</div><div className="path">{path}</div></div>
+                <button
+                  className="icon-x"
+                  aria-label={t("Remove")}
+                  onClick={() => void savePromptDirs((dirs?.extraPromptDirs ?? []).filter((entry) => entry !== path))}
+                >
+                  <i className="ph ph-x" />
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }
 
-function SkillPrecedenceCard() {
+function SkillPrecedenceRow() {
   const [value, setValue] = useState<SkillPrecedence>("prefer-bundled");
   const [loaded, setLoaded] = useState(false);
 
@@ -1865,7 +2200,7 @@ function SkillPrecedenceCard() {
   }, []);
 
   return (
-    <div className="set-card">
+    <div className="set-card-sub">
       <div className="row2">
         <div>
           <h4>{t("When two skills overlap")}</h4>
@@ -1889,7 +2224,13 @@ function SkillPrecedenceCard() {
   );
 }
 
-function RoleKbPanel() {
+function RoleKbPanel({
+  onOpenFile,
+  activeFilePath,
+}: {
+  onOpenFile: (file: SettingsEditorFile, mode?: PreviewMode) => void;
+  activeFilePath: string | null;
+}) {
   const app = useApp();
   const [dirs, setDirs] = useState<AssetDirs | null>(null);
   const [notice, setNotice] = useState("");
@@ -1988,13 +2329,48 @@ function RoleKbPanel() {
           </button>
         </div>
         <ul className="asset-list">
-          {roles.map((role) => (
-            <li key={role.slug}>
-              <i className="ph ph-user-circle" aria-hidden="true" />
-              {role.displayName}
-              {role.source === "added" ? <em>{t("· added by you")}</em> : null}
-            </li>
-          ))}
+          {roles.map((role) => {
+            const active = Boolean(role.path && activeFilePath === role.path);
+            const readOnly = role.source !== "added";
+            const openRole = () => {
+              if (!role.path) return;
+              onOpenFile({
+                key: `role:${role.path}`,
+                title: role.displayName,
+                absolutePath: role.path,
+                refreshDiscoveryOnSave: true,
+                readOnly,
+              });
+            };
+            return (
+              <li
+                key={role.slug}
+                className={role.path ? `asset-list-clickable${active ? " active" : ""}` : undefined}
+                role={role.path ? "button" : undefined}
+                tabIndex={role.path ? 0 : undefined}
+                onClick={role.path ? openRole : undefined}
+                onKeyDown={
+                  role.path
+                    ? (e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          openRole();
+                        }
+                      }
+                    : undefined
+                }
+              >
+                <i className="ph ph-user-circle" aria-hidden="true" />
+                <span>{role.displayName}</span>
+                {role.source === "added" ? <em>{t("· added by you")}</em> : null}
+                {role.path ? (
+                  <span className="asset-list-hint">
+                    <i className={`ph ${readOnly ? "ph-eye" : "ph-pencil-simple"}`} aria-hidden="true" />
+                  </span>
+                ) : null}
+              </li>
+            );
+          })}
           {roles.length === 0 ? <li>{t("No roles found.")}</li> : null}
         </ul>
       </div>
@@ -2357,12 +2733,16 @@ function WorkingFoldersPanel() {
   const addGlobal = () => {
     void pickDirectory(t("Full path of the folder to add:")).then((path) => {
       if (!path || !folders || folders.global.some((folder) => folder.path === path)) return;
-      void save({ global: [...folders.global, { path, writable: false }] });
+      void save({ global: [...folders.global, { path, writable: false, access: "read" }] });
     });
   };
-  const setWritable = (path: string, writable: boolean) => {
+  const setGlobalAccess = (path: string, access: GlobalFolderAccess) => {
     if (!folders) return;
-    void save({ global: folders.global.map((folder) => (folder.path === path ? { ...folder, writable } : folder)) });
+    void save({
+      global: folders.global.map((folder) =>
+        folder.path === path ? { ...folder, writable: access === "read-write", access } : folder,
+      ),
+    });
   };
   const removeGlobal = (path: string) => {
     if (!folders) return;
@@ -2482,35 +2862,45 @@ function WorkingFoldersPanel() {
         <div className="row2">
           <div>
             <h4>{t("Global folders")}</h4>
-            <p>{t("Readable by all conversations by default.")}</p>
+            <p>{t("Cross-project folders. Choose whether each folder is indexed in Assets only, read-only in chats, or readable and writable in chats.")}</p>
           </div>
           <button className="flat" onClick={addGlobal} disabled={!folders}>
             <i className="ph ph-plus" aria-hidden="true" /> {t("Add a folder")}
           </button>
         </div>
-        {folders?.global.map((folder) => (
-          <div className="folder-row" key={folder.path}>
-            <i className="ph ph-folder" aria-hidden="true" />
-            <div className="grow">
-              <div className="nm">{folderLabel(folder.path)}</div>
-              <div className="path">{folder.path}</div>
-            </div>
-            <label className={`folder-tick${folder.writable ? " on" : ""}`}>
-              <input
-                type="checkbox"
-                checked={folder.writable}
-                onChange={(event) => setWritable(folder.path, event.target.checked)}
+        {folders?.global.map((folder) => {
+          const access: GlobalFolderAccess =
+            folder.access === "index-only" || folder.access === "read" || folder.access === "read-write"
+              ? folder.access
+              : folder.writable
+                ? "read-write"
+                : "read";
+          return (
+            <div className="folder-row" key={folder.path}>
+              <i className="ph ph-folder" aria-hidden="true" />
+              <div className="grow">
+                <div className="nm">{folderLabel(folder.path)}</div>
+                <div className="path">{folder.path}</div>
+              </div>
+              <MenuSelect
+                ariaLabel={t("Global folder access")}
+                value={access}
+                options={[
+                  { value: "index-only", label: t("Assets index only") },
+                  { value: "read", label: t("Read-only in chats") },
+                  { value: "read-write", label: t("Read & write in chats") },
+                ]}
+                onChange={(next) => setGlobalAccess(folder.path, next as GlobalFolderAccess)}
               />
-              {t("Edit // writable")}
-            </label>
-            <button className="icon-x" data-tip={removeTip} aria-label={removeTip} onClick={() => removeGlobal(folder.path)}>
-              <i className="ph ph-x" aria-hidden="true" />
-            </button>
-          </div>
-        ))}
+              <button className="icon-x" data-tip={removeTip} aria-label={removeTip} onClick={() => removeGlobal(folder.path)}>
+                <i className="ph ph-x" aria-hidden="true" />
+              </button>
+            </div>
+          );
+        })}
         {folders && folders.global.length === 0 ? <p className="fine">{t("No folders on the list yet.")}</p> : null}
         {folders && folders.global.length > 0 ? (
-          <p className="fine">{t("In a read-only conversation, every change still asks first.")}</p>
+          <p className="fine">{t("Assets index only lets Assets scan process records without giving chats read or write access. In a read-only chat, every change still asks first.")}</p>
         ) : null}
       </div>
     </div>

@@ -69,15 +69,12 @@ The file tree also handles tidying directly: "New note" creates an empty Markdow
 
 ## Assets Center
 
-Click the Assets icon in the left rail (or "Or browse conversation files…" on a new chat) to open a three-pane view: categories on the left, a searchable list in the middle, and the standard file reader/editor on the right.
+Click **Assets** in the top-left card of the left rail (or "Or browse conversation files…" on a new chat) to switch into Assets. The left rail switches to Assets navigation, the work area opens at full width, and clicking any file opens the standard file reader/editor on the right on demand (close with `×` to return to the full-width list).
 
-Assets brings together reusable files that span conversations:
+Assets collects work artifacts that span conversations and projects:
 
-- **Prompts**: browse, search, edit, pin to Steer, or move to Trash.
-- **Skills**: inspect all built-in and personal skills, expand multi-file skills to read companion references or scripts, reveal folders, or move personal skills to the OS Trash.
-- **Process & plan records**: indexes `.md` and `.txt` plans, roadmaps, reconstructions, reflections, and handoffs across your projects, global folders, conversation workspaces, and optional read-only extra scan folders, grouped by project by default. Use "Matching rules" to adjust keywords, regular expressions, pinned files, or extra scan folders, and exclude individual files or ignore folders on demand.
+- **Process & plan records**: indexes `.md` and `.txt` plans, roadmaps, reconstructions, reflections, and handoffs across your projects, global folders (including "Assets index only" global folders), and conversation workspaces, grouped by project/folder by default. Use "Matching rules" to adjust keywords and regular expressions (or click "Ask Alt to help with rules"), configure scan folders under Settings → Projects & folders, and ignore individual files or folders on demand.
 - **Conversation files**: all products and attachments from live, trashed, or permanently deleted conversations.
-- **Roles & knowledge**: overview of loaded roles and knowledge bases with a shortcut to Settings.
 
 ## Having Alt put things in the right pane
 

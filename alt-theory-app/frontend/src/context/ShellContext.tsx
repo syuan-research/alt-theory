@@ -23,6 +23,11 @@ export type { OpenFile, RailKey, ViewTarget };
 
 /** Full-screen surface. `app` is the 3-pane shell; the others take over. */
 export type Surface = "app" | "settings" | "files";
+export type AssetsCategory = "records" | "conversation-files";
+export interface AssetsCounts {
+  records: number | null;
+  conversationFiles: number | null;
+}
 
 /** How wide the right rail should open for a related conversation. */
 
@@ -31,8 +36,15 @@ export interface ShellContextValue {
   surface: Surface;
   openApp: () => void;
   openSettings: (panel?: string) => void;
-  /** The Conversation files page (every conversation folder's files). */
-  openFiles: () => void;
+  /** Return from Settings to where it was opened (Assets or app). */
+  closeSettings: () => void;
+  settingsReturnSurface: "app" | "files";
+  /** The Assets center (process & plan records + conversation files). */
+  openFiles: (category?: AssetsCategory) => void;
+  assetsCategory: AssetsCategory;
+  setAssetsCategory: (category: AssetsCategory) => void;
+  assetsCounts: AssetsCounts;
+  setAssetsCounts: (counts: AssetsCounts) => void;
 
   settingsPanel: string;
   setSettingsPanel: (panel: string) => void;
@@ -145,6 +157,12 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     );
   }, [openModelsFromUrl]);
   const [settingsPanel, setSettingsPanel] = useState("models");
+  const [settingsReturnSurface, setSettingsReturnSurface] = useState<"app" | "files">("app");
+  const [assetsCategory, setAssetsCategory] = useState<AssetsCategory>("records");
+  const [assetsCounts, setAssetsCounts] = useState<AssetsCounts>({
+    records: null,
+    conversationFiles: null,
+  });
   const [externalAiSetupOpen, setExternalAiSetupOpen] = useState(false);
   const versions = useVersions();
   const [searchOpen, setSearchOpen] = useState(false);
@@ -160,15 +178,33 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   );
   const [darkMode, setDarkModeState] = useState(() => readFlag(DARK_MODE_KEY));
   const [importOpen, setImportOpen] = useState(false);
-  const openApp = useCallback(() => setSurface("app"), []);
+  const openApp = useCallback(() => {
+    setSettingsReturnSurface("app");
+    setSurface("app");
+  }, []);
   const openSettings = useCallback((panel?: string) => {
     if (panel) setSettingsPanel(panel);
-    setSurface("settings");
+    setSurface((prev) => {
+      if (prev === "files") setSettingsReturnSurface("files");
+      else if (prev === "app") setSettingsReturnSurface("app");
+      return "settings";
+    });
   }, []);
+  const closeSettings = useCallback(() => {
+    setSurface(settingsReturnSurface);
+    setSettingsReturnSurface("app");
+  }, [settingsReturnSurface]);
   // Second click on the rail entry closes it again (owner 2026-11-26): the
   // files page has no other way back, collapsed or expanded alike.
   const openFiles = useCallback(
-    () => setSurface((s) => (s === "files" ? "app" : "files")),
+    (category?: AssetsCategory) => {
+      if (category) {
+        setAssetsCategory(category);
+        setSurface("files");
+      } else {
+        setSurface((s) => (s === "files" ? "app" : "files"));
+      }
+    },
     [],
   );
   const openExternalAiSetup = useCallback(() => setExternalAiSetupOpen(true), []);
@@ -227,7 +263,13 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       surface,
       openApp,
       openSettings,
+      closeSettings,
+      settingsReturnSurface,
       openFiles,
+      assetsCategory,
+      setAssetsCategory,
+      assetsCounts,
+      setAssetsCounts,
       settingsPanel,
       setSettingsPanel,
       externalAiSetupOpen,
@@ -275,7 +317,13 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       surface,
       openApp,
       openSettings,
+      closeSettings,
+      settingsReturnSurface,
       openFiles,
+      assetsCategory,
+      setAssetsCategory,
+      assetsCounts,
+      setAssetsCounts,
       settingsPanel,
       setSettingsPanel,
       externalAiSetupOpen,

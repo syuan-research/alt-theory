@@ -246,10 +246,18 @@ export interface ProjectFolder {
   available?: boolean;
 }
 
+export type GlobalFolderAccess = "index-only" | "read" | "read-write";
+
+export interface GlobalFolderEntry {
+  path: string;
+  writable: boolean;
+  access?: GlobalFolderAccess;
+}
+
 /** Working folders page (v1.5 part 2; projects since v1.5.1). */
 export interface WorkingFoldersSettings {
   knownWorkspaces: string[];
-  global: Array<{ path: string; writable: boolean }>;
+  global: GlobalFolderEntry[];
   projects: ProjectFolder[];
 }
 

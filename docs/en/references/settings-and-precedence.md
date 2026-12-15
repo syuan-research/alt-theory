@@ -64,12 +64,10 @@ Assets → Process & plan records reads `<data dir>/record-index.json`. It is st
 | `schemaVersion` | Config version, always `1` | `1` |
 | `keywords` | Case-insensitive substring match against the filename without extension | A built-in set of English and Chinese plan/record keywords, e.g. `plan`, `plan-record`, `roadmap`, `复盘`, `交接` |
 | `regexes` | Extra regular expressions, one per line, case-insensitive; an invalid entry is ignored without affecting the rest | empty |
-| `extraScanDirs` | Extra folders scanned read-only; used only for this index and does not change agent permissions | empty |
-| `pinnedPaths` | Files always included, even outside scanned roots (unless also excluded) | empty |
-| `excludedPaths` | Excluded file paths | empty |
+| `excludedPaths` | Ignored file paths | empty |
 | `excludedDirs` | Ignored folders; neither they nor their subfolders are scanned | empty |
 
-Scanned roots are each project's main and companion folders, global folders, every conversation's `workspace/`, `extraScanDirs`, and pinned files. Only `.md` and `.txt` are indexed, up to six levels deep, skipping build, cache, and editor directories. Keywords, regexes, and paths are deduplicated and trimmed on save; paths resolve to absolute. Scan results are cached in `<data dir>/record-index-cache.json` and rescanned when the config or project folders change.
+Scanned roots are each project's main and companion folders, all global folders (across all three access tiers under Settings → Projects & folders: **Assets index only**, **Read-only in chats**, and **Read & write in chats**), and every conversation's `workspace/`. Global folders set to **Assets index only** are indexed here without granting conversations read or write access. Only `.md` and `.txt` are indexed, up to six levels deep, skipping build, cache, and editor directories. Keywords, regexes, and paths are deduplicated and trimmed on save; paths resolve to absolute. Scan results are cached in `<data dir>/record-index-cache.json` and rescanned when the config or working folders change.
 
 ## Conflicts and precedence
 

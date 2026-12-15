@@ -204,12 +204,19 @@ test("a corrupt file with no last good copy falls back to defaults with a warnin
 test("folderPolicyFor: the global list applies to every session; a project's second folders only to sessions in that main folder", () => {
   const settings = {
     workingFolders: {
-      global: [{ path: "/vault", writable: false }],
-      projects: [{ primaryDir: "/research/climate", secondaryDirs: ["/research/shared"] }],
+      global: [
+        { path: "/vault", writable: false, access: "read" as const },
+        { path: "/notes-index-only", writable: false, access: "index-only" as const },
+        { path: "/shared-rw", writable: true, access: "read-write" as const },
+      ],
+      projects: [{ id: "p1", primaryDir: "/research/climate", secondaryDirs: ["/research/shared"] }],
     },
   };
   assert.deepEqual(folderPolicyFor(settings, "/research/climate"), {
-    globalFolders: [{ path: "/vault", writable: false }],
+    globalFolders: [
+      { path: "/vault", writable: false },
+      { path: "/shared-rw", writable: true },
+    ],
     projectSecondaryDirs: ["/research/shared"],
   });
   assert.deepEqual(folderPolicyFor(settings, "/elsewhere").projectSecondaryDirs, []);

@@ -168,8 +168,31 @@ export interface ProjectFolderSettings {
   secondaryDirs: string[];
 }
 
+export type GlobalFolderAccess = "index-only" | "read" | "read-write";
+
+export interface GlobalFolderSettings {
+  path: string;
+  writable: boolean;
+  /** v2.3.0: 3-tier global folder access; absent falls back to `writable`. */
+  access?: GlobalFolderAccess;
+}
+
+export function globalFolderAccessOf(entry: {
+  writable?: boolean;
+  access?: GlobalFolderAccess;
+}): GlobalFolderAccess {
+  if (
+    entry.access === "index-only" ||
+    entry.access === "read" ||
+    entry.access === "read-write"
+  ) {
+    return entry.access;
+  }
+  return entry.writable === true ? "read-write" : "read";
+}
+
 export interface WorkingFoldersSettings {
-  global: Array<{ path: string; writable: boolean }>;
+  global: GlobalFolderSettings[];
   projects: ProjectFolderSettings[];
 }
 
@@ -193,7 +216,12 @@ export function folderPolicyFor(
       ? folders.projects.find((item) => samePath(item.primaryDir, primaryDir))
       : undefined;
   return {
-    globalFolders: folders?.global ?? [],
+    globalFolders: (folders?.global ?? [])
+      .filter((entry) => globalFolderAccessOf(entry) !== "index-only")
+      .map((entry) => ({
+        path: entry.path,
+        writable: globalFolderAccessOf(entry) === "read-write",
+      })),
     projectSecondaryDirs: project?.secondaryDirs ?? [],
   };
 }
@@ -371,7 +399,10 @@ export function readAppSettingsWithWarning(dataDir: string): {
             workingFolders: {
               global: (Array.isArray(parsed.workingFolders?.global) ? parsed.workingFolders.global : [])
                 .filter((entry) => entry && typeof entry.path === "string")
-                .map((entry) => ({ path: entry.path, writable: entry.writable === true })),
+                .map((entry) => {
+                  const access = globalFolderAccessOf(entry);
+                  return { path: entry.path, writable: access === "read-write", access };
+                }),
               projects: migrated ? migrated.projects : [],
             },
           }

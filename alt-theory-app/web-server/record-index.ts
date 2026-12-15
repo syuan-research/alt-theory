@@ -409,10 +409,12 @@ export async function scanProcessRecords(dataDir: string): Promise<RecordIndexSc
       }
     }
 
-    // 2. Global working folders
+    // 2. Global working folders (all three access tiers: index-only, read, read-write),
+    //    grouped individually by folder root name so separate vaults never collide.
     for (const globalEntry of globalDirs) {
       if (!globalEntry?.path) continue;
-      await walkRoot(globalEntry.path, "__global__", "Global folders");
+      const gName = basename(globalEntry.path) || globalEntry.path;
+      await walkRoot(globalEntry.path, `global:${normKey(globalEntry.path)}`, gName);
     }
 
     // 3. Conversation workspaces (`<dataDir>/sessions/<id>/workspace/`)
@@ -433,41 +435,8 @@ export async function scanProcessRecords(dataDir: string): Promise<RecordIndexSc
       }
     }
 
-    // 4. Read-only extra scan folders (Assets Center only; does not alter agent permissions)
-    for (const extraDir of config.extraScanDirs) {
-      await walkRoot(extraDir, `extra:${normKey(extraDir)}`, basename(extraDir) || extraDir);
-    }
-
-    // 5. Explicitly pinned files (even outside configured roots, unless excluded)
-    for (const pinnedPath of config.pinnedPaths) {
-      if (!isAbsolute(pinnedPath)) continue;
-      const key = normKey(pinnedPath);
-      if (seenPaths.has(key) || excludedFileKeys.has(key)) continue;
-      try {
-        const stats = await stat(pinnedPath);
-        if (!stats.isFile()) continue;
-        seenPaths.add(key);
-        records.push({
-          path: resolve(pinnedPath),
-          name: basename(pinnedPath),
-          relativePath: basename(pinnedPath),
-          folderPath: dirname(resolve(pinnedPath)),
-          projectId: null,
-          projectName: "Pinned files",
-          updatedAt: stats.mtime.toISOString(),
-          pinned: true,
-          matchedBy: "pinned",
-        });
-      } catch {
-        /* ignore missing pinned path */
-      }
-    }
-
     // Sort records newest-first overall
-    records.sort((a, b) => {
-      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-      return b.updatedAt.localeCompare(a.updatedAt);
-    });
+    records.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
     // Group by project (default display), ordering projects by their newest record
     const groupMap = new Map<string, ProjectRecordGroup>();

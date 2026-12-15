@@ -79,12 +79,12 @@ Bundled skills display without the `at-` prefix and with "(Alt Theory)", e.g. `a
 
 "Scan this computer" under Settings → Skills & Prompts → Skill folders reads common external-tool skill folders without changing anything: `~/.claude/skills`, `~/.codex/skills`, `~/.gemini/antigravity/skills`, `~/.gemini/skills`, `~/.cursor/skills`, `~/.opencode/skills`, and `~/.pi/agent/skills`. It lists only existing folders that hold at least one loadable skill and are not already added; a folder is written into `skills` in `<Pi dir>/settings.json` only after the user clicks "Add" for it.
 
-The collapsible "Scanned skills" list at the bottom of Settings → Skills & Prompts, and the Assets → Skills category on the left rail, list every scanned skill with its source and file count, can open its folder, and can move personal skills to the OS Trash. Bundled skills cannot be deleted, and only skills inside configured personal skill folders can be moved to Trash. In Assets, multi-file skills expand to show companion files.
+The collapsible "Scanned skills" section inside Settings → Skills & Prompts lists every scanned skill with its source and file count, expands multi-file skills to show companion files, opens any file in Settings' on-demand side editor (built-in skills are read-only), opens its folder, and moves personal skills to the OS Trash. Bundled skills cannot be deleted, and only skills inside configured personal skill folders can be moved to Trash.
 
 ### Confirming after adding
 
 - Open a new conversation and type `/`; already-open conversations must be reopened to discover new skills.
-- You can also check the "Scanned skills" list at the bottom of Settings → Skills & Prompts or Assets → Skills.
+- You can also check the "Scanned skills" section in Settings → Skills & Prompts.
 - If missing, check in order: does the folder contain `SKILL.md`; is the front matter intact; is the skill in a location this conversation reaches (project skills only inside that project); is the current permission Read-only while the skill needs a command line.
 
 ## Saved prompts
@@ -98,11 +98,11 @@ A saved prompt is a plain text file with no required front matter. Unlike a skil
 - The filename without its extension is the display name and the trigger name in the `/` menu and slash commands (`/<name>`). The first non-empty line (Markdown heading markers stripped) is the description, truncated at 90 characters.
 - On a duplicate name (case-insensitive), the first discovered wins: the default `prompts/` folder comes before extra folders, and extra folders follow their added order. The list is sorted by name.
 - Use Settings → Skills & Prompts → Prompts to create or import `.md`/`.txt` files. "Save as prompt" in any message menu, the composer draft, a bookmark entry, or a `.md` file menu in the right pane saves the content as a `.md` file under `prompts/`, optionally pinning it to Steer or handing it to Alt to refine. A `.md`/`.txt` file can also be dropped directly onto Steer.
-- Prompt files can be edited directly in the right-pane editor; the Assets → Prompts category lets you browse, search, pin to Steer, move to Trash, or edit in the right pane.
+- Click any prompt in Settings → Skills & Prompts to read or edit it in Settings' side editor, or right-click a prompt chip on Steer and choose "Open in right pane" to edit alongside your conversation.
 
 ### Trash
 
-Moving a prompt to Trash from Settings → Skills & Prompts, Assets, or Steer applies only to prompts in the default `prompts/` folder. The file and its metadata sit in `<data dir>/prompts-trash/`; restore or permanently delete them under Settings → Trash → "Deleted prompts". Moving a prompt to Trash also removes its button from Steer if it was pinned.
+Moving a prompt to Trash from Settings → Skills & Prompts or Steer applies only to prompts in the default `prompts/` folder. The file and its metadata sit in `<data dir>/prompts-trash/`; restore or permanently delete them under Settings → Trash → "Deleted prompts". Moving a prompt to Trash also removes its button from Steer if it was pinned.
 
 ## Roles
 

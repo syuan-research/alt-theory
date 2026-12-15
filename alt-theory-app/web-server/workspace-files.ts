@@ -18,7 +18,7 @@ import { resolveSessionRoot, resolveSessionsRoot } from "../core/data-dir.js";
 import { isAgentSensitivePath, isContainedInRoot, samePath } from "../core/path-verdict.js";
 import type { Root } from "../core/root-policy.js";
 import { readV4SessionHeader } from "./session-records.js";
-import { folderPolicyFor, readAppSettings } from "./app-settings.js";
+import { folderPolicyFor, globalFolderAccessOf, readAppSettings } from "./app-settings.js";
 import {
   FileConflictError,
   MAX_TEXT_VIEW_BYTES,
@@ -385,22 +385,34 @@ export function describeWorkingFolders(
   const project = primaryDir
     ? [primaryDir, ...policy.projectSecondaryDirs]
     : managedDir ? [managedDir] : [];
-  const globals = policy.globalFolders.map((folder) => folder.path);
-  const folders = [...project, ...globals].map((path, index): WorkingFolderDescriptor => {
-    const resolved = resolve(path);
-    const global = index >= project.length;
-    return {
-      id: global
-        ? `global-${index - project.length + 1}`
-        : index === 0
-          ? "primary"
-          : `secondary-${index}`,
-      path: resolved,
-      role: global ? "global" : index === 0 ? "primary" : "secondary",
-      managed: managedDir !== null && samePath(resolved, managedDir),
-      available: statSync(resolved, { throwIfNoEntry: false })?.isDirectory() ?? false,
-    };
-  });
+  // Keep each global folder's stable 1-based position from the unfiltered
+  // global list so toggling an earlier entry to `index-only` never renumbers
+  // open `global-N` references for later folders.
+  const visibleGlobals = (settings.workingFolders?.global ?? [])
+    .map((entry, idx) => ({ path: entry.path, originalIndex: idx + 1 }))
+    .filter((_, idx) => globalFolderAccessOf((settings.workingFolders?.global ?? [])[idx]) !== "index-only");
+  const folders: WorkingFolderDescriptor[] = [
+    ...project.map((path, index): WorkingFolderDescriptor => {
+      const resolved = resolve(path);
+      return {
+        id: index === 0 ? "primary" : `secondary-${index}`,
+        path: resolved,
+        role: index === 0 ? "primary" : "secondary",
+        managed: managedDir !== null && samePath(resolved, managedDir),
+        available: statSync(resolved, { throwIfNoEntry: false })?.isDirectory() ?? false,
+      };
+    }),
+    ...visibleGlobals.map(({ path, originalIndex }): WorkingFolderDescriptor => {
+      const resolved = resolve(path);
+      return {
+        id: `global-${originalIndex}`,
+        path: resolved,
+        role: "global",
+        managed: managedDir !== null && samePath(resolved, managedDir),
+        available: statSync(resolved, { throwIfNoEntry: false })?.isDirectory() ?? false,
+      };
+    }),
+  ];
   if (managedDir && !folders.some(folder => folder.managed)) folders.push({
     id: "managed", path: managedDir, role: "secondary", managed: true,
     available: statSync(managedDir, { throwIfNoEntry: false })?.isDirectory() ?? false,
