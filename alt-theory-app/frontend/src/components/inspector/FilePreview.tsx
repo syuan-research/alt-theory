@@ -48,14 +48,20 @@ const AUTOSAVE_MS = 1000;
 type SaveOptions = { force?: boolean; conflictCopy?: boolean };
 
 /** Write the file's draft, in order after any earlier write for it. */
-function persist(owner: FileOwner, ref: FileRef, key: string, options: SaveOptions = {}) {
+function persist(
+  owner: FileOwner | null,
+  ref: FileRef | null,
+  key: string,
+  options: SaveOptions = {},
+  absolutePath?: string,
+) {
   return flushDraft(key, async (text) => {
     const base = getFileBase(key);
     const saved = await saveFileContent(owner, ref, text, {
       expectedUpdatedAt: base?.updatedAt ?? undefined,
       expectedFolderPath: base?.folderPath ?? undefined,
       ...options,
-    });
+    }, absolutePath);
     // A conflict copy went to a sibling; this file's disk version is unchanged.
     if (!options.conflictCopy) setFileBase(key, { ...saved, content: text });
     return saved;
@@ -156,19 +162,20 @@ function TextFilePreview({
   const editText = active === "edit" && file ? (draft ?? file.content) : null;
   const mirrored = useFindBound(bodyRef) && editText !== null;
 
+  const canPersist = Boolean((owner !== null && fileRef) || (absolutePath && desktopFiles()));
   const save = useCallback(
     async (options: SaveOptions = {}): Promise<void> => {
       window.clearTimeout(timer.current);
-      if (owner === null || !fileRef || !getFileView(key)?.editable) return;
+      if (!canPersist || !getFileView(key)?.editable) return;
       const saveKey = key;
       try {
-        const done = await persist(owner, fileRef, saveKey, options);
+        const done = await persist(owner, fileRef, saveKey, options, absolutePath);
         if (!done || keyRef.current !== saveKey) return;
         if (options.conflictCopy) {
           // The text went to a sibling; this editor shows the original as it
           // now is on disk (callers that follow the copy navigate on onSaved).
           if (getDraft(saveKey) === null) discardRef.current();
-          const name = done.result.path.split("/").at(-1) ?? done.result.path;
+          const name = done.result.path.split(/[\\/]/).at(-1) ?? done.result.path;
           setStatus({ text: t("Saved as {name}.", { name }) });
           onSavedRef.current?.(done.result);
           return;
@@ -188,7 +195,7 @@ function TextFilePreview({
         setStatus({ text: e instanceof Error ? e.message : t("Could not save file."), failed: true });
       }
     },
-    [key]
+    [key, canPersist, absolutePath]
   );
   const saveRef = useRef(save);
   saveRef.current = save;
@@ -203,8 +210,8 @@ function TextFilePreview({
     const resumeDraft = !hasOpenFileEditor(loadKey);
     const unregisterPagehide = loadKey
       ? registerPagehideFlush(loadKey, () => {
-        if (getFileView(loadKey)?.editable && !hasFileConflict(loadKey) && owner !== null && fileRef && getDraft(loadKey) !== null) {
-          void persist(owner, fileRef, loadKey).catch(() => undefined);
+        if (getFileView(loadKey)?.editable && !hasFileConflict(loadKey) && canPersist && getDraft(loadKey) !== null) {
+          void persist(owner, fileRef, loadKey, {}, absolutePath).catch(() => undefined);
         }
       })
       : undefined;
@@ -230,8 +237,8 @@ function TextFilePreview({
       window.clearTimeout(timer.current);
       // Leaving the file (another file, conversation, closing the pane)
       // saves at once; a failure keeps the draft for the next visit.
-      if (getFileView(loadKey)?.editable && !hasFileConflict(loadKey) && owner !== null && fileRef && getDraft(loadKey) !== null) {
-        persist(owner, fileRef, loadKey).catch(() => undefined);
+      if (getFileView(loadKey)?.editable && !hasFileConflict(loadKey) && canPersist && getDraft(loadKey) !== null) {
+        persist(owner, fileRef, loadKey, {}, absolutePath).catch(() => undefined);
       }
     };
   }, [key, absolutePath, media && active === "rendered"]);
@@ -260,12 +267,12 @@ function TextFilePreview({
   const doDiscard = useCallback(() => {
     window.clearTimeout(timer.current);
     setStatus({ text: "" });
-    if (owner === null || !fileRef) return;
+    if (!canPersist) return;
     const clearKey = key;
     clearDraft(clearKey);
     void refreshFile(clearKey, () => loadFileContent(owner, fileRef, absolutePath),
       () => keyRef.current === clearKey).catch(() => undefined);
-  }, [key]);
+  }, [key, canPersist, absolutePath]);
 
   const discardRef = useRef(doDiscard);
   discardRef.current = doDiscard;
@@ -391,11 +398,11 @@ function TextFilePreview({
     else textarea.scrollTop = scrollSeen.current.card;
   }, [active, mirrored]);
 
-  const readOnlyMessage = fileReadOnlyMessage(file, fileRef);
+  const readOnlyMessage = fileReadOnlyMessage(file, fileRef, Boolean(absolutePath && desktopFiles()));
 
   const actionsBar = () => {
-    if (active !== "edit" || !file) return null;
-    if (conflict) {
+    if (!file) return null;
+    if (active === "edit" && conflict) {
       return (
         <div className="file-edit-actions">
           <span className="grow conflict-note">{t("This file was changed outside the editor.")}</span>
@@ -411,10 +418,15 @@ function TextFilePreview({
         </div>
       );
     }
+    const privateNote = file.agentHidden ? t("Private file — Alt cannot read or edit this file.") : "";
+    if (active !== "edit" && !privateNote) return null;
     // Autosave's only trace: a quiet line that says it happened (or why not).
     return (
       <div className="file-edit-actions">
-        <span className={status.failed ? "conflict-note danger" : "rp-note"}>{status.text}</span>
+        {active === "edit" && status.text ? (
+          <span className={status.failed ? "conflict-note danger" : "rp-note"}>{status.text}</span>
+        ) : null}
+        {privateNote ? <span className="rp-note">{privateNote}</span> : null}
       </div>
     );
   };

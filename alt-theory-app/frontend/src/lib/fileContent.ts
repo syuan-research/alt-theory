@@ -1,3 +1,4 @@
+import { ApiError } from "@/api/http";
 import { getSessionFileContent, putSessionFileContent, type FileOwner } from "@/api/session-files";
 import { desktopFiles } from "@/lib/native";
 import { isImagePath } from "../../../shared/artifact-types";
@@ -23,6 +24,8 @@ export interface FileContent {
   path: string;
   /** Working root only: the folder's resolved path at load time. */
   folderPath: string | null;
+  /** True when the agent's sensitive-path guard hides this file from AI tools. */
+  agentHidden?: boolean;
 }
 
 export type PreviewMode = "diff" | "rendered" | "source" | "edit";
@@ -42,9 +45,9 @@ export function isEditable(ref: FileRef | null | undefined): boolean {
   return ref?.root === "records" || ref?.root === "workspace" || ref?.root === "working";
 }
 
-export function fileReadOnlyMessage(file: FileContent | undefined, ref: FileRef | null) {
+export function fileReadOnlyMessage(file: FileContent | undefined, ref: FileRef | null, hasDesktopPath = false) {
   if (file?.readOnlyReason === "encoding") return "This file is view-only because it is not UTF-8.";
-  if (file?.readOnlyReason === "too_large" || (file?.size != null && isEditable(ref) && file.size > MAX_TEXT_EDIT_BYTES)) {
+  if (file?.readOnlyReason === "too_large" || (file?.size != null && (isEditable(ref) || hasDesktopPath) && file.size > MAX_TEXT_EDIT_BYTES)) {
     return "Files over 1 MiB are view-only.";
   }
   return null;
@@ -81,38 +84,62 @@ export async function loadFileContent(owner: FileOwner | null, ref: FileRef | nu
     : edit ? await getSessionFileContent(edit.owner, edit.root, edit.path) : null;
   const path = ref?.path ?? absolutePath;
   if (!data || !path) throw new Error("The current file is not available.");
+  const desktopDirect = Boolean(local && absolutePath);
   return {
     content: data.content,
     updatedAt: data.updatedAt,
     readOnlyReason: data.readOnlyReason,
-    editable: data.editable !== false && isEditable(ref) && data.size <= MAX_TEXT_EDIT_BYTES,
+    editable: data.editable !== false && (desktopDirect || isEditable(ref)) && data.size <= MAX_TEXT_EDIT_BYTES,
     size: data.size,
     path: "path" in data ? data.path : path,
     folderPath: data.folderPath ?? null,
+    agentHidden: data.agentHidden,
   };
 }
 
 export async function saveFileContent(
-  owner: FileOwner,
-  ref: FileRef,
+  owner: FileOwner | null,
+  ref: FileRef | null,
   content: string,
-  options: SaveFileOptions = {}
+  options: SaveFileOptions = {},
+  absolutePath?: string,
 ): Promise<FileContent> {
-  const data = await putSessionFileContent(owner, {
-    root: ref.root,
-    path: ref.path,
-    content,
+  if (owner !== null && ref) {
+    const data = await putSessionFileContent(owner, {
+      root: ref.root,
+      path: ref.path,
+      content,
+      ...(options.expectedUpdatedAt !== undefined ? { expectedUpdatedAt: options.expectedUpdatedAt } : {}),
+      ...(options.expectedFolderPath !== undefined ? { expectedFolderPath: options.expectedFolderPath } : {}),
+      ...(options.force ? { force: true } : {}),
+      ...(options.conflictCopy ? { conflictCopy: true } : {}),
+    });
+    return {
+      content: data.content ?? content,
+      updatedAt: data.updatedAt ?? null,
+      editable: isEditable(ref) && (data.size ?? 0) <= MAX_TEXT_EDIT_BYTES,
+      size: data.size ?? null,
+      path: data.path ?? ref.path,
+      folderPath: data.folderPath ?? null,
+      agentHidden: data.agentHidden,
+    };
+  }
+  const local = desktopFiles();
+  if (!local || !absolutePath) throw new Error("This file cannot be saved here.");
+  const res = await local.write(absolutePath, content, {
     ...(options.expectedUpdatedAt !== undefined ? { expectedUpdatedAt: options.expectedUpdatedAt } : {}),
-    ...(options.expectedFolderPath !== undefined ? { expectedFolderPath: options.expectedFolderPath } : {}),
     ...(options.force ? { force: true } : {}),
     ...(options.conflictCopy ? { conflictCopy: true } : {}),
   });
+  if (res.conflict) throw new ApiError(res.error, 409);
   return {
-    content: data.content ?? content,
-    updatedAt: data.updatedAt ?? null,
-    editable: isEditable(ref) && (data.size ?? 0) <= MAX_TEXT_EDIT_BYTES,
-    size: data.size ?? null,
-    path: data.path ?? ref.path,
-    folderPath: data.folderPath ?? null,
+    content: res.content,
+    updatedAt: res.updatedAt,
+    readOnlyReason: res.readOnlyReason,
+    editable: res.editable && res.size <= MAX_TEXT_EDIT_BYTES,
+    size: res.size,
+    path: res.path,
+    folderPath: res.folderPath,
+    agentHidden: res.agentHidden,
   };
 }

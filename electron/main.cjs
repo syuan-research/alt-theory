@@ -280,7 +280,7 @@ ipcMain.handle("alt:openPath", async (_event, target) => {
   if (error) throw new Error(error);
 });
 
-for (const method of ["locate", "read", "artifactUrl", "directory", "trashTarget"]) {
+for (const method of ["locate", "read", "write", "artifactUrl", "directory", "trashTarget"]) {
   ipcMain.handle(`alt:desktopFiles:${method}`, (event, ...args) => {
     const frame = event.senderFrame;
     const contents = mainWindow?.webContents;

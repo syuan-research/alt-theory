@@ -348,3 +348,18 @@ test("non-UTF-8 text previews remain readable and neither edit route can overwri
   assert.equal(large.editable, false);
   assert.equal(large.readOnlyReason, "too_large");
 });
+
+test("session-root user edits accept any UTF-8 text extension (no extension whitelist)", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "alt-theory-any-ext-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const session = createSession(dir, "any-ext");
+  const pyFile = join(session.writeDir, "helper.py");
+  writeFileSync(pyFile, "print('v1')\n");
+  const read = readSessionTextFile(dir, session.sessionId, "workspace", "helper.py");
+  assert.equal(read.editable, true);
+  const saved = writeSessionTextFile(dir, session.sessionId, "workspace", "helper.py", "print('v2')\n", {
+    expectedUpdatedAt: read.updatedAt!,
+  });
+  assert.equal(saved.content, "print('v2')\n");
+  assert.equal(readFileSync(pyFile, "utf-8"), "print('v2')\n");
+});

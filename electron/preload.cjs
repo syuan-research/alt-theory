@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld("altElectron", {
   desktopFiles: {
     locate: (paths) => ipcRenderer.invoke("alt:desktopFiles:locate", paths),
     read: (path, edit) => ipcRenderer.invoke("alt:desktopFiles:read", path, edit),
+    write: (path, content, options) => ipcRenderer.invoke("alt:desktopFiles:write", path, content, options),
     artifactUrl: (path, source) => ipcRenderer.invoke("alt:desktopFiles:artifactUrl", path, source),
     directory: (owner, folderId, path) => ipcRenderer.invoke("alt:desktopFiles:directory", owner, folderId, path),
     trash: (owner, root, path, expectedPath) => ipcRenderer.invoke("alt:desktopFiles:trashTarget", owner, root, path, expectedPath),

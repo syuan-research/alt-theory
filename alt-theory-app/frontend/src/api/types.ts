@@ -541,6 +541,8 @@ export interface SessionTextFileContent extends SessionTextFile {
    *  saves carry it back so a repointed folder refuses instead of writing
    *  the draft into the new folder. */
   folderPath?: string;
+  /** True when the agent's sensitive-path guard hides this file from AI tools. */
+  agentHidden?: boolean;
 }
 
 export interface WorkspaceFileEntry {

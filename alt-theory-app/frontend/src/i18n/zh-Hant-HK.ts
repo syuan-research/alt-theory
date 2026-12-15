@@ -1253,6 +1253,7 @@ const catalog: Record<string, string> = {
   "Disconnect failed": "中斷連線失敗",
   "Connected to {name}": "已連線至 {name}",
   "Needs sign-in.": "需要重新登入。",
+  "Private file — Alt cannot read or edit this file.": "私密檔案 — Alt 無法讀取或編輯此檔案。",
 };
 
 export default catalog;

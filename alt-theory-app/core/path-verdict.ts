@@ -42,6 +42,20 @@ const SENSITIVE_PATHS = [
   "/etc/sudoers",
 ];
 
+export function isAgentSensitivePath(path: string): boolean {
+  const resolvedPath = resolve(path);
+  const realTarget = realNearestExistingPath(resolvedPath);
+  return Boolean(findSensitiveRoot(resolvedPath, realTarget));
+}
+
+export function isContainedInRoot(path: string, root: Root): boolean {
+  const resolvedPath = resolve(path);
+  if (!isPathInside(root.path, resolvedPath)) return false;
+  const realTarget = realNearestExistingPath(resolvedPath);
+  const realRoot = realNearestExistingPath(root.path);
+  return realTarget !== null && realRoot !== null && isPathInside(realRoot, realTarget);
+}
+
 export function verdict(
   path: string,
   intent: PathIntent,

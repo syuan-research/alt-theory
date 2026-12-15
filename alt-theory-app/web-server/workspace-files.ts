@@ -15,20 +15,15 @@ import { readdir, stat } from "fs/promises";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "path";
 import { fileQueryScore, parseFileQuery } from "../shared/quick-find.js";
 import { resolveSessionRoot, resolveSessionsRoot } from "../core/data-dir.js";
-import { samePath, verdict } from "../core/path-verdict.js";
+import { isAgentSensitivePath, isContainedInRoot, samePath } from "../core/path-verdict.js";
 import type { Root } from "../core/root-policy.js";
 import { readV4SessionHeader } from "./session-records.js";
 import { folderPolicyFor, readAppSettings } from "./app-settings.js";
 import {
-  applyTextFlags,
-  checkStale,
-  conflictCopyPath,
   FileConflictError,
-  MAX_TEXT_EDIT_BYTES,
   MAX_TEXT_VIEW_BYTES,
   readTextPreview,
-  readTextFlags,
-  writeTextFilePreservingIdentity,
+  writeUserTextFile,
   type WriteTextFileOptions,
 } from "./text-file-policy.js";
 import {
@@ -432,12 +427,10 @@ export function listWorkingFolderChildren(
   }
   const stats = statSync(target, { throwIfNoEntry: false });
   if (!stats?.isDirectory()) throw new Error("Folder not found");
-  // One verdict for the whole app: a symlinked directory inside the folder
-  // (review card 4 case B) is outside, and credential paths are refused.
-  if (!desktop) {
-    const check = verdict(target, "browse", { readable: [workingFolderRoot(folder)] });
-    if (check.outcome === "sensitive") throw new Error(`Access to credential path denied: ${check.sensitiveRoot}`);
-    if (check.outcome !== "inside") throw new Error("File path must stay inside the selected folder");
+  // Human browsing keeps folder containment without applying the agent's
+  // sensitive-path block (owner 2026-12-15).
+  if (!desktop && !isContainedInRoot(target, workingFolderRoot(folder))) {
+    throw new Error("File path must stay inside the selected folder");
   }
 
   const entries = readdirSync(target, { withFileTypes: true })
@@ -615,17 +608,9 @@ export function resolveWorkingReadableFile(
   if (relative(folder.path, target) === "") {
     throw new Error("File path must stay inside the selected folder");
   }
-  // Same verdict as the listing: the preview cannot return a file the
-  // listing refuses (review card 4 case B, security item 1).
-  const check = verdict(target, "read", {
-    readable: [workingFolderRoot(folder)],
-  });
-  if (check.outcome === "sensitive") {
-    throw new Error(
-      `Access to credential path denied: ${check.sensitiveRoot}`
-    );
-  }
-  if (check.outcome !== "inside") {
+  // Human preview keeps folder containment without applying the agent's
+  // sensitive-path block (owner 2026-12-15); agent tools still use `verdict`.
+  if (!isContainedInRoot(target, workingFolderRoot(folder))) {
     throw new Error("File path must stay inside the selected folder");
   }
   const stats = statSync(target, { throwIfNoEntry: false });
@@ -646,6 +631,7 @@ export function readWorkingFolderTextFile(dataDir: string, owner: WorkingFileOwn
     size: stats.size,
     updatedAt: stats.mtime.toISOString(),
     ...readTextPreview(target, stats),
+    ...(isAgentSensitivePath(target) ? { agentHidden: true } : {}),
   };
 }
 
@@ -685,32 +671,14 @@ export function writeWorkingFolderTextFile(
   if (relative(folder.path, target) === "") {
     throw new Error("File path must stay inside the selected folder");
   }
-  // Same verdict as the read, intent write: containment plus credential
-  // paths, so a symlinked file inside the folder is still outside.
-  const check = verdict(target, "write", {
-    writable: [workingFolderRoot(folder)],
-  });
-  if (check.outcome === "sensitive") {
-    throw new Error(
-      `Access to credential path denied: ${check.sensitiveRoot}`
-    );
-  }
-  if (check.outcome !== "inside") {
+  // Human edits keep folder containment without applying the agent's
+  // sensitive-path block (owner 2026-12-15).
+  if (!isContainedInRoot(target, workingFolderRoot(folder))) {
     throw new Error("File path must stay inside the selected folder");
   }
   const stats = statSync(target, { throwIfNoEntry: false });
   if (!stats?.isFile()) throw new Error("File not found in this folder");
-  if (Buffer.byteLength(content, "utf-8") > MAX_TEXT_EDIT_BYTES) {
-    throw new Error(`File is too large to write: ${MAX_TEXT_EDIT_BYTES} byte limit`);
-  }
-  if (!options.force && !options.conflictCopy) {
-    checkStale(target, options.expectedUpdatedAt);
-  }
-  // Line endings and BOM follow the file on disk, not the textarea's
-  // LF-only value (see text-file-policy).
-  const out = applyTextFlags(content, readTextFlags(target));
-  const finalPath = options.conflictCopy ? conflictCopyPath(target) : target;
-  writeTextFilePreservingIdentity(finalPath, out);
+  const finalPath = writeUserTextFile(target, content, options);
   return readWorkingFolderTextFile(
     dataDir,
     owner,
@@ -729,12 +697,9 @@ function checkFileName(name: unknown): string {
 
 /** A folder of this owner and a path inside it that the user may write. */
 function writableInFolder(folder: WorkingFolderDescriptor, target: string): void {
-  if (relative(folder.path, target) === "" || !folder.available) {
+  if (relative(folder.path, target) === "" || !folder.available || !isContainedInRoot(target, workingFolderRoot(folder))) {
     throw new Error("File path must stay inside the selected folder");
   }
-  const check = verdict(target, "write", { writable: [workingFolderRoot(folder)] });
-  if (check.outcome === "sensitive") throw new Error(`Access to credential path denied: ${check.sensitiveRoot}`);
-  if (check.outcome !== "inside") throw new Error("File path must stay inside the selected folder");
 }
 
 /**

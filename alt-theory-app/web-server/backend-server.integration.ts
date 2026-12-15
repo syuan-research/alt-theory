@@ -2748,6 +2748,28 @@ test("draft and session routes save the same large edit, and desktop reads prese
   assert.equal(created.status, 201);
   assert.equal((await save("/api/sessions/" + sessionId + "/files/content")).status, 200);
   assert.equal(readFileSync(file, "utf8"), content);
+
+  // Desktop direct edit outside any working or session folder: editable, CRLF-preserving, conflict-aware.
+  const outside = join(root, "outside.py");
+  writeFileSync(outside, "a = 1\r\nb = 2\r\n");
+  const outsideRead = server.desktopFiles.read(outside);
+  assert.equal(outsideRead.editable, true);
+  assert.equal(outsideRead.folderPath, null);
+  const outsideSaved = server.desktopFiles.write(outside, "a = 1\nb = 3\n", {
+    expectedUpdatedAt: outsideRead.updatedAt,
+  });
+  assert.equal(outsideSaved.conflict, false);
+  assert.equal(readFileSync(outside, "utf8"), "a = 1\r\nb = 3\r\n");
+  const conflict = server.desktopFiles.write(outside, "stale", {
+    expectedUpdatedAt: "2000-01-01T00:00:00.000Z",
+  });
+  assert.equal(conflict.conflict, true);
+  const copy = server.desktopFiles.write(outside, "mine\n", { conflictCopy: true });
+  assert.equal(copy.conflict, false);
+  if (!copy.conflict) {
+    assert.notEqual(copy.path, outside);
+    assert.equal(readFileSync(copy.path, "utf8"), "mine\r\n");
+  }
 });
 
 test("import permission preserves Smart and downgrades Full, and a project write failure keeps the imported ID", async (t) => {

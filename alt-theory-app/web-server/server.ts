@@ -25,7 +25,7 @@ import {
   KB_DISABLED_DOMAIN,
 } from "../core/alt-theory-core.js";
 import { resolveDataDir, resolveSessionRoot } from "../core/data-dir.js";
-import { isPathInside, samePath } from "../core/path-verdict.js";
+import { isAgentSensitivePath, isPathInside, samePath } from "../core/path-verdict.js";
 import {
   resolveAgentAssetPaths,
   workspaceSkillDirectories,
@@ -60,7 +60,6 @@ import {
   permanentlyDeleteSession,
   restoreDeletedSession,
   readSessionTextFile,
-  resolveSessionTextFile,
   healFamilyInvariants,
   readSessionAccessSummary,
   readSessionDetail,
@@ -89,7 +88,7 @@ import {
   resolveWorkingTrashTarget,
   writeWorkingFolderTextFile,
 } from "./workspace-files.js";
-import { FileConflictError, readTextPreview, type WriteTextFileOptions } from "./text-file-policy.js";
+import { FileConflictError, readTextPreview, writeUserTextFile, type WriteTextFileOptions } from "./text-file-policy.js";
 import {
   SessionService,
   type SessionModelOverride,
@@ -3261,23 +3260,52 @@ function assembleAltTheoryServer(
         if (!isAbsolute(path)) throw new Error("Expected an absolute file path.");
         const stats = statSync(path);
         const preview = readTextPreview(path, stats);
-        let editable = false;
         let folderPath: string | null = null;
-        // Resolve the existing save address independently of the file read.
-        if (edit) {
+        if (edit?.root === "working") {
           try {
-            if (edit.root === "working") {
-              const { target, folder } = resolveWorkingReadableFile(dataDir, edit.owner, edit.path);
-              editable = samePath(path, target);
-              if (editable) folderPath = folder.path;
-            } else if (typeof edit.owner === "string") {
-              editable = samePath(path, resolveSessionTextFile(dataDir, edit.owner, edit.root, edit.path).path);
-            }
+            const { target, folder } = resolveWorkingReadableFile(dataDir, edit.owner, edit.path);
+            if (samePath(path, target)) folderPath = folder.path;
           } catch {
-            // A missing or moved save address leaves the opened file viewable.
+            // A missing or moved working address still leaves the opened file editable on desktop.
           }
         }
-        return { ...preview, size: stats.size, updatedAt: stats.mtime.toISOString(), editable: editable && preview.editable, folderPath };
+        return {
+          ...preview,
+          size: stats.size,
+          updatedAt: stats.mtime.toISOString(),
+          editable: preview.editable,
+          folderPath,
+          ...(isAgentSensitivePath(path) ? { agentHidden: true } : {}),
+        };
+      },
+      write(path: string, content: string, options: WriteTextFileOptions = {}) {
+        if (!isAbsolute(path)) throw new Error("Expected an absolute file path.");
+        const existing = statSync(path, { throwIfNoEntry: false });
+        if (!existing?.isFile()) throw new Error("File not found.");
+        try {
+          const finalPath = writeUserTextFile(path, content, options);
+          const stats = statSync(finalPath);
+          const preview = readTextPreview(finalPath, stats);
+          return {
+            conflict: false as const,
+            path: finalPath,
+            ...preview,
+            size: stats.size,
+            updatedAt: stats.mtime.toISOString(),
+            editable: preview.editable,
+            folderPath: null,
+            ...(isAgentSensitivePath(finalPath) ? { agentHidden: true } : {}),
+          };
+        } catch (error) {
+          if (error instanceof FileConflictError) {
+            return {
+              conflict: true as const,
+              error: error.message,
+              currentUpdatedAt: error.currentUpdatedAt,
+            };
+          }
+          throw error;
+        }
       },
       artifactUrl: artifactPreview.desktopUrl,
       directory(owner: WorkingFileOwner, folderId: string, path: string) {

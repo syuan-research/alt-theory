@@ -32,14 +32,9 @@ import { TOOL_INPUT_PREVIEW, TOOL_RESULT_HEAD, TOOL_RESULT_TAIL } from "./limits
 import type { Root } from "../core/root-policy.js";
 import { describeWorkingFolders } from "./workspace-files.js";
 import {
-  applyTextFlags,
-  checkStale,
-  conflictCopyPath,
-  MAX_TEXT_EDIT_BYTES,
   MAX_TEXT_VIEW_BYTES,
   readTextPreview,
-  readTextFlags,
-  writeTextFilePreservingIdentity,
+  writeUserTextFile,
   type WriteTextFileOptions,
 } from "./text-file-policy.js";
 import type { SessionEvent } from "./session-events.js";
@@ -1096,10 +1091,11 @@ export function readSessionTextFile(
     size: stats.size,
     updatedAt: stats.mtime.toISOString(),
     ...preview,
-    editable: preview.editable && isAllowedTextFile(target.relativePath),
   };
 }
 
+/** The user's own save from the editor: any file in the conversation's
+ *  records or workspace folder, whatever its extension. */
 export function writeSessionTextFile(
   dataDir: string,
   sessionId: string,
@@ -1108,18 +1104,8 @@ export function writeSessionTextFile(
   content: string,
   options: WriteTextFileOptions = {}
 ): SessionTextFileContent {
-  if (Buffer.byteLength(content, "utf-8") > MAX_TEXT_EDIT_BYTES) {
-    throw new Error(`File is too large to write: ${MAX_TEXT_EDIT_BYTES} byte limit`);
-  }
-  const target = resolveSessionTextFile(dataDir, sessionId, rootName, requestedPath);
-  if (!options.force && !options.conflictCopy) {
-    checkStale(target.path, options.expectedUpdatedAt);
-  }
-  // Line endings and BOM follow the file already on disk, not the
-  // textarea's LF-only value (see text-file-policy).
-  const out = applyTextFlags(content, readTextFlags(target.path));
-  const finalPath = options.conflictCopy ? conflictCopyPath(target.path) : target.path;
-  writeTextFilePreservingIdentity(finalPath, out);
+  const target = resolveSessionReadableFile(dataDir, sessionId, rootName, requestedPath);
+  const finalPath = writeUserTextFile(target.path, content, options);
   noteSessionCatalogRecordChange(finalPath);
   return readSessionTextFile(
     dataDir,
@@ -1595,16 +1581,8 @@ export function resolveSessionReadableFile(
   return { root, path: target, relativePath };
 }
 
-export function resolveSessionTextFile(dataDir: string, sessionId: string, rootName: string, requestedPath: string) {
-  const target = resolveSessionReadableFile(dataDir, sessionId, rootName, requestedPath);
-  if (!isAllowedTextFile(target.relativePath)) {
-    throw new Error(
-      "Only .md, .txt, .json, .csv, .tsv, and .html files are allowed"
-    );
-  }
-  return target;
-}
-
+/** The listing's filter only (which files the records list shows); the
+ *  user's own edits are not limited by extension. */
 function isAllowedTextFile(path: string): boolean {
   return ALLOWED_TEXT_FILE_EXTENSIONS.has(extname(path).toLowerCase());
 }

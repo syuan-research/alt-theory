@@ -37,7 +37,19 @@ interface AltElectron {
     read(path: string, edit?: FileRef & { owner: FileOwner }): Promise<{
       content: string; size: number; updatedAt: string; editable: boolean; folderPath: string | null;
       readOnlyReason?: "encoding" | "too_large";
+      agentHidden?: boolean;
     }>;
+    write(path: string, content: string, options?: {
+      expectedUpdatedAt?: string; force?: boolean; conflictCopy?: boolean;
+    }): Promise<
+      | { conflict: true; error: string; currentUpdatedAt: string | null }
+      | {
+          conflict: false; path: string; content: string; size: number; updatedAt: string;
+          editable: boolean; folderPath: string | null;
+          readOnlyReason?: "encoding" | "too_large";
+          agentHidden?: boolean;
+        }
+    >;
     artifactUrl(path: string, source?: FileRef & { owner: FileOwner }): Promise<string>;
     directory(owner: FileOwner, folderId: string, path: string): Promise<WorkingDirectoryResponse>;
     trash?(owner: FileOwner, root: "working" | "workspace", path: string, expectedPath: string): Promise<void>;

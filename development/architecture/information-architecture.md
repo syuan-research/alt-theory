@@ -462,9 +462,13 @@ local bundle must work for non-technical social-science users.
     (`components/inspector/FilePreview.tsx`): the control follows the file
     type (`lib/fileContent.ts` `previewModes`). Changes starts in Diff when
     available. Files and conversation links start in Rendered or Source.
-    HTML renders in a sandboxed iframe. A file may also have an Edit mode
-    through its scoped save address. Desktop viewing uses the chosen path
-    directly, including files outside project folders.
+    HTML renders in a sandboxed iframe. Any readable UTF-8 text file within the
+    1 MiB edit cap also has an Edit mode — on desktop through direct
+    `desktopFiles.write` regardless of folder location, and in browser mode
+    through its scoped save address. Human preview and edit do not inherit the
+    agent's sensitive-path block; when a file is hidden from AI tools, the
+    preview shows a calm informational note. Desktop viewing uses the chosen
+    path directly, including files outside project folders.
   - Markdown links resolve against their owning conversation and, in an open
     file, that file's directory. A desktop conversation link without a base
     tries the project folder, then the conversation workspace. In the desktop

@@ -112,9 +112,8 @@ export function conflictCopyPath(target: string): string {
 /**
  * Atomic text write that keeps the file's identity: plain tmp+rename would
  * replace a symlink with a regular file (instead of editing what it points
- * at) and drop the original mode bits. The path verdict has already proven
- * the real target stays inside the granted root, so writing the realpath
- * opens no escape. A not-yet-existing target (conflict copy) writes as-is.
+ * at) and drop the original mode bits. A not-yet-existing target (conflict
+ * copy) writes as-is.
  */
 export function writeTextFilePreservingIdentity(target: string, content: string): void {
   const stats = statSync(target, { throwIfNoEntry: false });
@@ -125,4 +124,23 @@ export function writeTextFilePreservingIdentity(target: string, content: string)
   writeFileSync(tempPath, content, "utf-8");
   if (mode !== undefined) chmodSync(tempPath, mode);
   renameSync(tempPath, writePath);
+}
+
+/**
+ * The user's own save of a text file from the right-pane editor, shared by
+ * every save address: edit-size cap, staleness check (skipped by force and
+ * conflictCopy), line endings and BOM kept from the file on disk, then the
+ * atomic write. Returns the path actually written (a conflict copy is a
+ * sibling). Where the file may live is the caller's business.
+ */
+export function writeUserTextFile(target: string, content: string, options: WriteTextFileOptions = {}): string {
+  if (Buffer.byteLength(content, "utf-8") > MAX_TEXT_EDIT_BYTES) {
+    throw new Error(`File is too large to write: ${MAX_TEXT_EDIT_BYTES} byte limit`);
+  }
+  if (!options.force && !options.conflictCopy) checkStale(target, options.expectedUpdatedAt);
+  // A textarea hands back LF-only text; see readTextFlags.
+  const out = applyTextFlags(content, readTextFlags(target));
+  const finalPath = options.conflictCopy ? conflictCopyPath(target) : target;
+  writeTextFilePreservingIdentity(finalPath, out);
+  return finalPath;
 }
