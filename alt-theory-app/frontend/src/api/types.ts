@@ -57,12 +57,51 @@ export interface DiscoveryLists {
     name: string;
     displayName?: string;
     description?: string;
+    path?: string;
+    folderPath?: string;
+    files?: Array<{ relativePath: string; path: string }>;
     /** "alt-theory" = bundled skill; anything else is user/external. */
     source?: string;
     sourceLabel?: string;
     enabled?: boolean;
   }>;
   prompts: PromptAsset[];
+}
+
+export interface RecordIndexConfig {
+  schemaVersion: 1;
+  keywords: string[];
+  regexes: string[];
+  extraScanDirs: string[];
+  pinnedPaths: string[];
+  excludedPaths: string[];
+  excludedDirs: string[];
+}
+
+export interface ProcessRecordEntry {
+  path: string;
+  name: string;
+  relativePath: string;
+  folderPath: string;
+  projectId: string | null;
+  projectName: string;
+  updatedAt: string;
+  pinned: boolean;
+  matchedBy: string;
+}
+
+export interface ProjectRecordGroup {
+  projectId: string | null;
+  projectName: string;
+  records: ProcessRecordEntry[];
+}
+
+export interface RecordIndexScanResult {
+  config: RecordIndexConfig;
+  records: ProcessRecordEntry[];
+  groups: ProjectRecordGroup[];
+  scannedAt: string;
+  fromCache?: boolean;
 }
 
 /**

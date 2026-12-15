@@ -163,7 +163,17 @@ import {
   trashUserPrompt,
   userPromptsDir,
 } from "./prompt-store.js";
-import { discoverSkillResources, scanCommonSkillFolders } from "./resource-discovery.js";
+import {
+  discoverSkillResources,
+  resolveTrashableSkillDir,
+  scanCommonSkillFolders,
+} from "./resource-discovery.js";
+import {
+  getProcessRecords,
+  saveRecordIndexConfig,
+  scanProcessRecords,
+  type RecordIndexConfig,
+} from "./record-index.js";
 import { stageAttachment } from "./attachment-staging.js";
 import { externalAgentRoutes } from "./external-agent-routes.js";
 import { ownLocalAgentInstance, type LocalAgentMode } from "./instance-discovery.js";
@@ -836,6 +846,23 @@ function assembleAltTheoryServer(
     try {
       permanentlyDeleteTrashedPrompt(dataDir, req.params.trashId);
       res.json({ ok: true });
+    } catch (error) {
+      sendFileApiError(res, error);
+    }
+  });
+  app.get("/api/records", async (req, res) => {
+    try {
+      const force = req.query.force === "1" || req.query.force === "true";
+      res.json(await getProcessRecords(dataDir, { force }));
+    } catch (error) {
+      sendFileApiError(res, error);
+    }
+  });
+  app.put("/api/records/config", async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Partial<RecordIndexConfig>;
+      saveRecordIndexConfig(dataDir, body);
+      res.json(await scanProcessRecords(dataDir));
     } catch (error) {
       sendFileApiError(res, error);
     }
@@ -3481,6 +3508,12 @@ function assembleAltTheoryServer(
       },
       trashTarget(owner: WorkingFileOwner, root: string, path: string, expectedPath: string) {
         return resolveWorkingTrashTarget(dataDir, owner, root, path, expectedPath);
+      },
+      trashSkillTarget(skillFilePath: string) {
+        return resolveTrashableSkillDir(skillFilePath, {
+          altSkillsDir: skillsDir,
+          agentDir: getAgentDir(),
+        });
       },
     },
     getCatalogStats: () => getSessionCatalogStats(dataDir),

@@ -68,6 +68,7 @@ import {
   type HardwareAccelerationPreference,
   pickDirectory,
   pickFiles,
+  desktopFiles,
   revealPath,
   setViewSize,
   ZOOM_STOPS,
@@ -1774,6 +1775,67 @@ function SkillsPanel() {
         ) : null}
         {notice ? <p className="sub danger">{notice}</p> : null}
       </div>
+
+      <details className="set-card scanned-skills-details">
+        <summary className="scanned-skills-summary">
+          <span>{t("Scanned skills ({count})", { count: (app.discovery?.skills ?? []).length })}</span>
+          <span className="sub">{t("Browse, open folder, or remove personal skills")}</span>
+        </summary>
+        <div className="scanned-skills-list">
+          {(app.discovery?.skills ?? []).length === 0 ? (
+            <p className="sub">{t("No skills scanned yet.")}</p>
+          ) : (
+            (app.discovery?.skills ?? []).map((skill) => {
+              const bundled = skill.source === "alt-theory";
+              const targetFolder = skill.folderPath || skill.path || "";
+              const fileCount = skill.files?.length ?? 1;
+              return (
+                <div className="folder-row" key={`${skill.source ?? "s"}:${skill.path ?? skill.name}`}>
+                  <i className="ph ph-sparkle" aria-hidden="true" />
+                  <div className="grow">
+                    <div className="nm">
+                      {skill.displayName || skill.name}{" "}
+                      <span className="sub">
+                        ({bundled ? t("Built-in") : skill.sourceLabel || t("Personal")})
+                        {fileCount > 1 ? ` · ${t("{count} files", { count: fileCount })}` : ""}
+                      </span>
+                    </div>
+                    {skill.description ? <div className="path">{skill.description}</div> : null}
+                  </div>
+                  {targetFolder ? (
+                    <button className="flat" onClick={() => void revealPath(targetFolder)}>
+                      {t("Reveal")}
+                    </button>
+                  ) : null}
+                  {!bundled && skill.path && desktopFiles()?.trashSkill ? (
+                    <button
+                      className="flat danger"
+                      onClick={() => {
+                        const skillPath = skill.path!;
+                        const folderPath = skill.folderPath || skillPath;
+                        app.requestConfirm({
+                          message: t("Move this skill folder to Trash?"),
+                          details: [skill.displayName || skill.name, folderPath],
+                          confirmLabel: t("Move to Trash"),
+                          cancelLabel: t("Cancel"),
+                          onConfirm: () => {
+                            void desktopFiles()
+                              ?.trashSkill?.(skillPath)
+                              .then(() => app.refreshDiscovery())
+                              .catch((reason) => setNotice(reason instanceof Error ? reason.message : String(reason)));
+                          },
+                        });
+                      }}
+                    >
+                      {t("Move to Trash")}
+                    </button>
+                  ) : null}
+                </div>
+              );
+            })
+          )}
+        </div>
+      </details>
     </div>
   );
 }

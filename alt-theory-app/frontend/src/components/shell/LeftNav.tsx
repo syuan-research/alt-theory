@@ -137,7 +137,7 @@ export function LeftNav() {
         </button>
         <button
           className={`mini-search${shell.surface === "files" ? " on" : ""}`}
-          data-tip={t("Conversation files")}
+          data-tip={t("Assets")}
           onClick={() => shell.openFiles()}
         >
           <i className="ph ph-files" />
@@ -804,8 +804,8 @@ function UserNav({ onImport }: { onImport: () => void }) {
             <button
               type="button"
               className={`btn-new split-search split-files${shell.surface === "files" ? " on" : ""}`}
-              aria-label={t("Conversation files")}
-              data-tip={t("Conversation files")}
+              aria-label={t("Assets")}
+              data-tip={t("Assets")}
               aria-current={shell.surface === "files" || undefined}
               onClick={() => shell.openFiles()}
             >

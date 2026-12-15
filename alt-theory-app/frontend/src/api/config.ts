@@ -308,6 +308,21 @@ export async function saveSteerSettings(next: {
   });
 }
 
+export async function fetchProcessRecords(force = false): Promise<import("@/api/types").RecordIndexScanResult> {
+  const qs = force ? "?force=1" : "";
+  return fetchJson(`/api/records${qs}`);
+}
+
+export async function saveProcessRecordConfig(
+  next: Partial<import("@/api/types").RecordIndexConfig>,
+): Promise<import("@/api/types").RecordIndexScanResult> {
+  return fetchJson("/api/records/config", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(next),
+  });
+}
+
 export async function createPrompt(input: {
   name: string;
   content: string;

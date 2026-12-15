@@ -7,22 +7,94 @@
  * Project-level locations (.pi/skills, .agents/skills under working
  * directories) join when Work/Native sessions use working directories.
  */
-import { existsSync } from "fs";
+import { existsSync, readdirSync, type Dirent } from "fs";
 import { homedir } from "os";
-import { basename, dirname, join, resolve } from "path";
+import { basename, dirname, join, relative, resolve } from "path";
 import { loadSkills, loadSkillsFromDir, SettingsManager } from "@earendil-works/pi-coding-agent";
-import { isPathInside } from "../core/path-verdict.js";
+import { isPathInside, samePath } from "../core/path-verdict.js";
 
 export type SkillSource = "alt-theory" | "pi-user" | "agents-global";
+
+export interface SkillCompanionFile {
+  relativePath: string;
+  path: string;
+}
 
 export interface DiscoveredSkill {
   name: string;
   displayName: string;
   description: string;
   path: string;
+  /** Parent folder of SKILL.md (for opening in file manager or trashing user skills). */
+  folderPath?: string;
+  /** Files inside the skill directory (SKILL.md first, plus references/scripts/etc.). */
+  files?: SkillCompanionFile[];
   source: SkillSource;
   /** Human-readable folder/origin label (e.g. "Alt Theory", ".agents/skills", ".claude/skills"). */
   sourceLabel?: string;
+}
+
+const SKIP_SKILL_SUBDIRS = new Set(["node_modules", ".git", "__pycache__", ".venv"]);
+
+export function listSkillDirectoryFiles(skillFilePath: string): SkillCompanionFile[] {
+  const dir = resolve(dirname(skillFilePath));
+  if (!existsSync(dir)) return [];
+  const files: SkillCompanionFile[] = [];
+  const walk = (current: string, depth: number) => {
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(current, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.name.startsWith(".")) continue;
+      const full = resolve(join(current, entry.name));
+      if (entry.isDirectory()) {
+        if (depth < 3 && !SKIP_SKILL_SUBDIRS.has(entry.name)) walk(full, depth + 1);
+      } else if (entry.isFile()) {
+        files.push({
+          relativePath: relative(dir, full).replace(/\\/g, "/"),
+          path: full,
+        });
+      }
+    }
+  };
+  walk(dir, 0);
+  files.sort((a, b) => {
+    if (a.relativePath.toLowerCase() === "skill.md") return -1;
+    if (b.relativePath.toLowerCase() === "skill.md") return 1;
+    return a.relativePath.localeCompare(b.relativePath);
+  });
+  return files;
+}
+
+/**
+ * Resolve a non-bundled skill's directory for moving to OS Trash.
+ * Refuses bundled Alt Theory skills and any path outside known user skill roots.
+ */
+export function resolveTrashableSkillDir(
+  skillFilePath: string,
+  options: { altSkillsDir?: string | null; agentDir: string },
+): string {
+  const resolvedFile = resolve(skillFilePath);
+  const skillDir = resolve(dirname(resolvedFile));
+  if (options.altSkillsDir && isPathInside(resolve(options.altSkillsDir), skillDir)) {
+    throw new Error("Built-in Alt Theory skills cannot be deleted.");
+  }
+  const allowedRoots = [
+    join(options.agentDir, "skills"),
+    join(homedir(), ".agents", "skills"),
+    ...SettingsManager.create(process.cwd(), options.agentDir).getSkillPaths(),
+  ].map((p) => resolve(p));
+  const insideUserRoot = allowedRoots.some(
+    (root) => isPathInside(root, skillDir) && !samePath(root, skillDir),
+  );
+  if (!insideUserRoot) {
+    throw new Error("Only personal skills inside configured skill folders can be moved to Trash.");
+  }
+  if (!existsSync(skillDir)) throw new Error("Skill folder not found.");
+  return skillDir;
 }
 
 function folderLabelForSkillDir(dir: string): string {
@@ -64,6 +136,8 @@ export function discoverSkillResources(options: {
         displayName: source === "alt-theory" ? `${skill.name.replace(/^at-/, "")} (Alt Theory)` : skill.name,
         description: skill.description,
         path: skill.filePath,
+        folderPath: resolve(dirname(skill.filePath)),
+        files: listSkillDirectoryFiles(skill.filePath),
         source,
         sourceLabel,
       });
@@ -87,6 +161,8 @@ export function discoverSkillResources(options: {
       displayName: skill.name,
       description: skill.description,
       path: skill.filePath,
+      folderPath: resolve(dirname(skill.filePath)),
+      files: listSkillDirectoryFiles(skill.filePath),
       source: "pi-user",
       sourceLabel,
     });
