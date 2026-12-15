@@ -882,20 +882,19 @@
     gap: var(--space-tight);
     width: 100%;
     height: 32px;
-    padding: 0 var(--space-control);
+    padding: 0 var(--space-tight);
     border: 0;
     border-radius: 0 0 var(--radius-composer-card) var(--radius-composer-card);
     background: var(--blue-25);
     color: var(--blue-700);
     font-size: var(--fs-primary);
-    font-weight: 500;
+    font-weight: 400;
     text-align: left;
     cursor: pointer;
   }
   .user-nav.joined.desks-in .assets-entry-row { border-radius: 0; }
   .user-nav.joined .assets-entry-row:hover,
   .user-nav.joined .assets-entry-row.on { background: var(--blue-100); }
-  .user-nav.joined .assets-entry-row i { flex: none; font-size: 1rem; }
   .user-nav.joined .workspaces-box { border-radius: 0 0 var(--radius-composer-card) var(--radius-composer-card); padding-top: 0; }
   .user-nav.joined .workspaces-box::before { content: ""; display: block; height: 1px; margin: 0 var(--space-tight) var(--space-hair); background: color-mix(in srgb, var(--blue-300) 35%, transparent); }
   /* Folded (owner 2026-11-26): a row of dots, one per desk, the current one drawn long; each opens its desk. */
@@ -1160,7 +1159,7 @@
   .split-new { flex: 1 0 var(--row-h); display: flex; align-items: stretch; min-width: 0; height: var(--row-h); border: 0; border-radius: var(--r-md); background: var(--step-on-panel); overflow: visible; }
   .split-new .ws-pick-btn { flex: 1; min-width: 0; width: 100%; height: 100%; padding: var(--space-tight) var(--space-tight); display: flex; align-items: center; gap: var(--space-tight); border: 0; border-radius: var(--r-md) 0 0 var(--r-md); background: transparent; font-size: var(--fs-primary); color: var(--ink-soft); cursor: pointer; text-align: left; }
   .split-new .ws-pick-btn:hover, .split-new .ws-pick-btn[aria-expanded="true"] { background: var(--hover); }
-  .left :is(.mini > button, .mini > .help-menu > summary, .ws-pick > summary, .split-new > button, .workspace-list-title, .desk-strip, .group-label.ws, .set-item, .left-foot .gear, .left-foot .icon-btn, .left-foot .help-menu > summary) > i:first-child {
+  .left :is(.mini > button, .mini > .help-menu > summary, .ws-pick > summary, .split-new > button, .assets-entry-row, .workspace-list-title, .desk-strip, .group-label.ws, .set-item, .left-foot .gear, .left-foot .icon-btn, .left-foot .help-menu > summary) > i:first-child {
     display: inline-flex; align-items: center; justify-content: center;
     flex: 0 0 var(--rail-icon-size); width: var(--rail-icon-size);
     font-size: var(--rail-icon-size); line-height: 1;
@@ -2453,11 +2452,16 @@
 .help-row:hover .help-learn-btn, .help-row:focus-within .help-learn-btn { opacity: 1; }
 
 /* Settings — internal card sections, collapsible lists, and on-demand side editor (v2.3.0) */
+.set-card .row2.set-card-head { align-items: flex-start; flex-wrap: wrap; row-gap: var(--space-tight); }
+.set-card .row2.set-card-head > :first-child { flex: 1 1 200px; min-width: 0; }
+.set-card-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; flex-shrink: 0; }
+.set-card .row2 + .folder-row { margin-top: var(--space-control); }
 .set-card-sub {
-  margin-top: var(--space-control);
+  margin-top: var(--space-tight);
   padding-top: var(--space-control);
   border-top: 1px solid var(--hairline);
 }
+.set-card-sub + .set-card-sub { margin-top: var(--space-control); }
 .scanned-skills-details { padding: 0; }
 .scanned-skills-summary {
   display: flex;
@@ -2614,8 +2618,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 14px 16px 10px;
-  border-bottom: 1px solid var(--color-hairline);
+  padding: 14px 16px 6px;
 }
 .assets-list-head h2 {
   margin: 0;
@@ -2633,18 +2636,40 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-  padding: 8px 16px 4px;
+  padding: 2px 16px 8px;
+}
+.assets-toolbar-filters {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 .assets-select {
   height: 26px;
-  padding: 0 8px;
+  max-width: 120px;
+  padding: 0 6px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--color-hairline);
   background: var(--color-surface);
   color: var(--color-ink);
   font-size: var(--fs-secondary);
+  text-overflow: ellipsis;
 }
-.assets-search-wrap { padding: 6px 16px 8px; border-bottom: 1px solid var(--color-hairline); }
+.assets-search-wrap {
+  padding: 0 16px 10px;
+  position: relative;
+}
+.assets-search-wrap::after {
+  content: "";
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 0;
+  height: 1px;
+  background: var(--color-hairline);
+}
+.assets-search-wrap .files-tree-toolbar { margin: 0; }
 .assets-notice {
   margin: 8px 16px 0;
   padding: 8px 10px;
@@ -2831,9 +2856,18 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--color-hairline);
+  padding: 12px 16px 10px;
+  position: relative;
   background: var(--color-canvas);
+}
+.assets-preview-head::after {
+  content: "";
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 0;
+  height: 1px;
+  background: var(--color-hairline);
 }
 .assets-preview-titles { flex: 1; min-width: 0; }
 .assets-preview-name {
@@ -2858,6 +2892,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  padding: 8px 16px 12px;
 }
 .assets-preview-body > .preview {
   display: flex;
@@ -2873,6 +2908,8 @@
   overflow: auto;
   display: flex;
   flex-direction: column;
+  padding: var(--space-control);
+  border-radius: var(--radius-md);
 }
 .assets-preview-body > .preview .file-edit {
   flex: 1 1 0;

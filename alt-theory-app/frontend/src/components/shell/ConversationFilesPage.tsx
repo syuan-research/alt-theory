@@ -664,7 +664,7 @@ export function ConversationFilesPage() {
                   {t("Ignored")} ({ignoredCount})
                 </button>
                 {recordTab === "records" ? (
-                  <>
+                  <div className="assets-toolbar-filters">
                     <select
                       className="assets-select"
                       value={projectFilter}
@@ -688,7 +688,7 @@ export function ConversationFilesPage() {
                       <option value="modified">{t("Recently modified")}</option>
                       <option value="name">{t("Name")}</option>
                     </select>
-                  </>
+                  </div>
                 ) : null}
               </div>
 

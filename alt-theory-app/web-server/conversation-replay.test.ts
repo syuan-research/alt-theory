@@ -456,3 +456,95 @@ test("replay: a send whose answer is lost with the socket is settled by the reop
     await service.disposeAll();
   }
 });
+
+test("replay: opening a running session mid-turn after Pi flushes intermediate rows does not duplicate prompt or steps", async () => {
+  const { service, sessionId, managed, internal } = await setup();
+  const lateWindow = new Window(service);
+  try {
+    let release!: () => void;
+    managed.session.prompt = async (text: string) => {
+      // Simulate real Pi behavior: flush the turn's user entry, first tool-calling
+      // assistant step, and tool result to the JSONL session file *before* the
+      // turn completes.
+      managed.session.sessionManager.appendMessage({
+        role: "user",
+        content: [{ type: "text", text }],
+        timestamp: Date.now(),
+      });
+      managed.session.sessionManager.appendMessage({
+        role: "assistant",
+        content: [
+          { type: "thinking", thinking: "checking files" },
+          { type: "toolCall", id: "tc-1", name: "bash", arguments: { command: "ls" } },
+        ],
+        timestamp: Date.now(),
+      });
+      managed.session.sessionManager.appendMessage({
+        role: "toolResult",
+        toolCallId: "tc-1",
+        toolName: "bash",
+        content: [{ type: "text", text: "ok" }],
+        isError: false,
+        timestamp: Date.now(),
+      });
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      managed.session.sessionManager.appendMessage({
+        role: "assistant",
+        content: [{ type: "text", text: "final answer" }],
+        timestamp: Date.now(),
+      });
+    };
+
+    service.runPrompt(sessionId, "first prompt");
+    // Emit the live events matching that in-flight tool step.
+    internal.handleAgentEvent(managed, {
+      type: "message_update",
+      assistantMessageEvent: { type: "thinking_delta", delta: "checking files" },
+    });
+    internal.handleAgentEvent(managed, {
+      type: "tool_execution_start",
+      toolCallId: "tc-1",
+      toolName: "bash",
+      args: { command: "ls" },
+    });
+    internal.handleAgentEvent(managed, {
+      type: "tool_execution_end",
+      toolCallId: "tc-1",
+      toolName: "bash",
+      result: { content: [{ type: "text", text: "ok" }] },
+      isError: false,
+    });
+
+    // User opens the running child/branch conversation for the first time mid-turn.
+    lateWindow.open(sessionId);
+    assert.equal(isRunning(lateWindow.state), true);
+    assert.deepEqual(
+      displayMessages(lateWindow.state).map((row) => [row.role, row.text]),
+      [["user", "first prompt"]],
+      "mid-run transcript must show only the single pending user prompt above the live stream",
+    );
+    assert.equal(
+      lateWindow.state.turn.parts.some((part) => part.kind === "tool" && part.tool.toolName === "bash"),
+      true,
+      "the in-flight tool step replays once in the live stream",
+    );
+
+    release();
+    await managed.runSettlement;
+    assert.equal(isRunning(lateWindow.state), false);
+    assert.deepEqual(
+      displayMessages(lateWindow.state).map((row) => [row.role, row.text]),
+      [
+        ["user", "first prompt"],
+        ["assistant", ""],
+        ["tool", "ok"],
+        ["assistant", "final answer"],
+      ],
+      "after settlement, the persisted turn rows replace the live stream once",
+    );
+  } finally {
+    await service.disposeAll();
+  }
+});

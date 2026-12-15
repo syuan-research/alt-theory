@@ -18,7 +18,7 @@ Managed under Settings → Projects & Folders, or from a project's menu in the l
 - **Rename**: the project name defaults to the main folder's name and can be changed.
 - **Change the main folder**: every conversation in the project moves to the new main folder. If any of them is running, the change is refused and nothing is written.
 - **Companion folders**: e.g. a reference library or data directory; once added, every conversation in the project can read and write them.
-- **Global folders**: readable by every conversation. With "Edit" ticked, Alt can write too.
+- **Global folders**: set per folder to one of three access levels: "Assets index only" (scanned by Assets → Process & plan records only, not visible to agents), "Read only" (default; readable by every conversation), or "Read & write" (readable and editable by every conversation).
 
 Changes to these folders apply to already-open conversations immediately.
 

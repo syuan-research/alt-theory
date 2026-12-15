@@ -1770,12 +1770,12 @@ function SkillsPanel({
 
       {/* Card 1: Skills (folders + scanned list with click-to-edit + overlap rule) */}
       <div className="set-card">
-        <div className="row2">
+        <div className="row2 set-card-head">
           <div>
             <h4>{t("Skills")}</h4>
-            <p>{t("Skill folders scanned across your computer. Click any skill below to read or edit its files.")}</p>
+            <p>{t("Click any scanned skill below to view or edit it on the right.")}</p>
           </div>
-          <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+          <div className="set-card-actions">
             <button className="flat" disabled={scanning} onClick={() => void runScan()}>
               <i className="ph ph-magnifying-glass" /> {scanning ? t("Scanning…") : t("Scan this computer")}
             </button>
@@ -2005,21 +2005,14 @@ function SkillsPanel({
         <SkillPrecedenceRow />
       </div>
 
-      {/* Card 2: Prompts (default path + actions + collapsible saved prompts + extra prompt folders) */}
+      {/* Card 2: Prompts (actions + prompt folders + collapsible saved prompts) */}
       <div className="set-card">
-        <div className="row2">
+        <div className="row2 set-card-head">
           <div>
             <h4>{t("Prompts")}</h4>
-            {dirs?.userPromptsDir ? (
-              <p className="fine">
-                <code>{dirs.userPromptsDir}</code>{" "}
-                <button className="ghostbtn" onClick={() => void revealPath(dirs.userPromptsDir!)}>
-                  {t("Reveal")}
-                </button>
-              </p>
-            ) : null}
+            <p>{t("Saved text snippets you can send from Steer or with /name.")}</p>
           </div>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
+          <div className="set-card-actions">
             <button className="flat" onClick={() => setCreatingPrompt((v) => !v)}>
               <i className="ph ph-plus" /> {t("New prompt")}
             </button>
@@ -2055,8 +2048,34 @@ function SkillsPanel({
           </div>
         ) : null}
 
+        {dirs?.userPromptsDir ? (
+          <div className="folder-row">
+            <i className="ph ph-folder" aria-hidden="true" />
+            <div className="grow">
+              <div className="nm">{t("My prompts (default)")}</div>
+              <div className="path">{dirs.userPromptsDir}</div>
+            </div>
+            <button className="flat" onClick={() => void revealPath(dirs.userPromptsDir!)}>
+              {t("Reveal")}
+            </button>
+          </div>
+        ) : null}
+        {(dirs?.extraPromptDirs ?? []).map((path) => (
+          <div className="folder-row" key={path}>
+            <i className="ph ph-folder" aria-hidden="true" />
+            <div className="grow"><div className="nm">{folderLabel(path)}</div><div className="path">{path}</div></div>
+            <button
+              className="icon-x"
+              aria-label={t("Remove")}
+              onClick={() => void savePromptDirs((dirs?.extraPromptDirs ?? []).filter((entry) => entry !== path))}
+            >
+              <i className="ph ph-x" />
+            </button>
+          </div>
+        ))}
+
         {prompts.length === 0 ? (
-          <p className="fine" style={{ marginTop: 10 }}>
+          <p className="fine set-card-sub">
             {t("No saved prompts yet. Save one from any message, bookmark, or drop a .md file onto the Steer bar.")}
           </p>
         ) : (
@@ -2156,25 +2175,6 @@ function SkillsPanel({
             </div>
           </details>
         )}
-
-        {(dirs?.extraPromptDirs ?? []).length > 0 ? (
-          <div className="set-card-sub">
-            <p className="fine" style={{ marginBottom: 6 }}>{t("Additional prompt folders")}</p>
-            {(dirs?.extraPromptDirs ?? []).map((path) => (
-              <div className="folder-row" key={path}>
-                <i className="ph ph-folder" aria-hidden="true" />
-                <div className="grow"><div className="nm">{folderLabel(path)}</div><div className="path">{path}</div></div>
-                <button
-                  className="icon-x"
-                  aria-label={t("Remove")}
-                  onClick={() => void savePromptDirs((dirs?.extraPromptDirs ?? []).filter((entry) => entry !== path))}
-                >
-                  <i className="ph ph-x" />
-                </button>
-              </div>
-            ))}
-          </div>
-        ) : null}
       </div>
     </div>
   );

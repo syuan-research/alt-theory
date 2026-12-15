@@ -11,9 +11,10 @@ Read this file and the target prompt file (if named) to answer directly.
 ### Authority & Priority
 1. **User's explicit requirements always win.** If the user filled in additional notes/requirements (or states a preference in chat), follow them over any default below.
 2. **Default fallback (when the user gave no extra instructions):**
-   - **Minimal-intervention cleanup only**: remove obvious repetition and smooth awkward phrasing.
+   - **Short and human-manageable**: a saved prompt is a quick reusable instruction a person can read and edit in a few seconds — not a multi-section SOP. Trim verbose elaboration aggressively (aim for roughly half to two-thirds of a typical detailed draft; if a workflow truly needs long multi-step technical rules and edge-case checklists, tell the user it fits better as a Skill instead of stuffing it into a prompt).
+   - **Minimal-intervention cleanup**: remove obvious repetition and smooth awkward phrasing without inventing extra rules, pitfall lists, or boilerplate the user did not ask for.
    - **Plain formatting**: keep the wording plain and direct, with no added bold/italic emphasis and minimal headings.
-   - **When there are contradictions or genuine ambiguity** (for example, keeping project context vs. generalizing, or unclear scope), present **2–3 concrete versions** and ask the user with clear options.
+   - **Include a short variation when helpful**: whenever the cleaned prompt is more than a few sentences (or when there are contradictions/ambiguity such as keeping project context vs. generalizing), provide a concise **2–4 sentence short variation** alongside the standard version (or 2–3 concrete options) so the user can pick in one turn instead of going back and forth.
 
 ### Safety Rule — Confirmation Before Writing
 - **Never** write/overwrite a `.md` file in `~/.alt-theory/data/prompts/` or edit `app-settings.json` (`steer.buttons`) without the user's explicit confirmation in the conversation.

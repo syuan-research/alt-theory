@@ -85,7 +85,7 @@ By default, switching to a conversation in another project separates it onto its
 - **Delete entire family**: moves a conversation with all its branches, BTW conversations, and subagents to the Trash as one item. Deleting one alone never affects the others.
 - **Permanent delete**: under Settings → Trash. This removes the conversation's records but not its attachments or generated files.
 
-The left rail's Assets → Conversation files lists attachments and outputs from all conversation folders, including files left by deleted conversations. It does not include project folders outside the app. Assets also holds Prompts, Skills, Process & plan records, and Roles & knowledge.
+The left rail's Assets → Conversation files lists attachments and outputs from all conversation folders, including files left by deleted conversations. It does not include project folders outside the app. Assets also includes Process & plan records across projects and folders; Prompts, Skills, and Roles are managed and edited in Settings.
 
 ## Background notifications
 

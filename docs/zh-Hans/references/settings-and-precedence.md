@@ -43,7 +43,7 @@ description: app-settings.json 中各项设置的作用、默认值与界面入�
 | `extraKbDirs` | 额外扫描的自定义知识库文件夹路径 | 无 | 设置 → 角色与知识 |
 | `extraPromptDirs` | 额外扫描的常用提示词文件夹路径（其中的 `.md`/`.txt` 文件会被发现为提示词） | 无 | 设置 → 技能与提示词 → 提示词文件夹 |
 | `steer` | 引导栏（Steer）固定按钮与布局：`{"buttons": [...], "layout": "single" 或 "two-row"}`。`buttons` 按显示顺序保存技能名和 `prompt:<名字>` 形式的提示词项 | 首次使用时固定 4 个自带技能按钮（`at-adaptive-aligning`、`at-show-working-understanding`、`at-clear-misunderstanding`、`at-guided-next-steps`）；`layout` 缺省为 `single` | 输入框上方「引导」的齿轮（管理引导栏按钮） |
-| `workingFolders` | 包含 `projects`（每个项目的 `id`、`name`、主文件夹 `primaryDir`、配套文件夹 `secondaryDirs`）和 `global`（`path` 与 `writable`，对应界面上的「编辑」勾选框） | 无 | 设置 → 项目与文件夹 |
+| `workingFolders` | 包含 `projects`（每个项目的 `id`、`name`、主文件夹 `primaryDir`、配套文件夹 `secondaryDirs`）和 `global`（`path` 与三档 `access`：`index-only`、`read` 或 `read-write`，同时向下兼容旧的 `writable` 字段） | 无 | 设置 → 项目与文件夹 |
 | `pinnedSessions` | 置顶的对话列表，按置顶顺序排列 | 无 | 对话行菜单「置顶」 |
 | `autoWorkspace` | 点击列表中的对话时，若它已在某个工作位打开，就转到该工作位。否则按设置决定是否另用工作位：`always`（每个对话）、`family`（跨对话家族时）、`project`（跨项目时，默认）、`never`（不自动另用）。⌘/Ctrl 点击可为尚未打开的对话新开工作位 | `project` | 设置 → 通用 → 新工作位 |
 

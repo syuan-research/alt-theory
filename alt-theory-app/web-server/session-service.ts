@@ -2387,7 +2387,14 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       );
     }
     managed.pendingInterruptionCause = null;
-    managed.liveRun = { userText: displayUserTextFromPrompt(text), events: [] };
+    const beforeEntryIds = new Set(
+      managed.session.sessionManager.getEntries().map((entry) => entry.id),
+    );
+    managed.liveRun = {
+      userText: displayUserTextFromPrompt(text),
+      events: [],
+      beforeEntryIds,
+    };
     this.beginRun(managed);
     managed.counters.messageCount++;
     const turnId =
@@ -2399,9 +2406,6 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       : undefined;
     managed.unattendedRun = unattendedRun;
     const acceptedAt = new Date().toISOString();
-    const beforeEntryIds = new Set(
-      managed.session.sessionManager.getEntries().map((entry) => entry.id),
-    );
 
     const active = this.activeSubagentDispatches.get(sessionId);
     const dispatch = active && (
@@ -3199,7 +3203,22 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     managed: ManagedSession,
     pendingUserText: string | null = managed.liveRun?.userText ?? null,
   ): TranscriptMessage[] {
-    const messages = [...managed.transcript];
+    const beforeEntryIds = managed.liveRun?.beforeEntryIds;
+    // While a run is in flight, Pi incrementally flushes the turn's user and
+    // intermediate tool/assistant entries to disk. Excluding entries written
+    // after the run started prevents them from appearing above the live replay
+    // (and prevents `live-user` from being appended a second time after an
+    // intermediate assistant row).
+    const messages = beforeEntryIds
+      ? managed.transcript.filter((row) => {
+          const entryId =
+            row.entryId ??
+            (row.rowId && !row.rowId.startsWith("row-") && row.rowId.includes(":")
+              ? row.rowId.slice(0, row.rowId.indexOf(":"))
+              : null);
+          return !entryId || beforeEntryIds.has(entryId);
+        })
+      : [...managed.transcript];
     const last = messages.at(-1);
     if (
       pendingUserText &&

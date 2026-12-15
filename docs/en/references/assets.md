@@ -171,7 +171,7 @@ Removing a folder in settings stops scanning it; the folder itself is not delete
 ### Choosing, reading, writing
 
 - Each conversation picks one knowledge base in the "Role / Knowledge" menu, or "All", or "No knowledge base". New conversations default to none.
-- The selected base is read-only for the agent. For Alt to write summaries into it, the folder must also be in a writable location: the project's main or companion folders, or a global folder with the Edit tick.
+- The selected base is read-only for the agent. For Alt to write summaries into it, the folder must also be in a writable location: the project's main or companion folders, or a global folder set to "Read & write".
 - A base the app has not listed yet can be added to `extraKbDirs` by the agent (the folder, or a parent holding several).
 
 ### Confirming after adding

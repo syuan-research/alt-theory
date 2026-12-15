@@ -9,6 +9,13 @@ export interface LiveRun {
   /** User-facing prompt text — internal skill wrappers/commands are omitted. */
   userText: string | null;
   events: SessionServiceEvent[];
+  /**
+   * Entry IDs already in the session when this run started. While the turn is
+   * in flight, Pi flushes its user and intermediate assistant/tool entries to
+   * disk before completion; late-joining windows exclude those entries so they
+   * do not render above the live replay (or duplicate `live-user`).
+   */
+  beforeEntryIds?: ReadonlySet<string>;
 }
 
 const REPLAYED = new Set<SessionServiceEvent["type"]>([
