@@ -2571,13 +2571,17 @@ function assembleAltTheoryServer(
         if (!project) throw new AgentRequestError(404, "PROJECT_NOT_FOUND", "Alt Theory project not found.");
         return project.primaryDir;
       },
-      describe(workspaceDir) {
+      describe(workspaceDir, include) {
         const settings = readAppSettings(dataDir);
         const runtime = resolveLocalRuntimeModelConfig();
         const provider = modelProvider ?? runtime.modelProvider;
         const model = modelId ?? runtime.modelId;
         const workingDir = workspaceDir ? resolve(workspaceDir) : undefined;
-        const projectSkills = workingDir && resourceDiscovery !== "clean"
+        const includeAll = !include || include.has("all");
+        const minimalOnly = Boolean(include && include.has("minimal") && include.size === 1);
+        const wants = (section: "roles" | "kb" | "souls" | "instructions" | "skills" | "prompts" | "projectSkills" | "steer" | "reviewer") =>
+          !minimalOnly && (includeAll || Boolean(include?.has(section)));
+        const projectSkills = wants("projectSkills") && workingDir && resourceDiscovery !== "clean"
           ? workspaceSkillDirectories(workingDir, folderPolicyFor(settings, workingDir).projectSecondaryDirs)
             .filter((path) => existsSync(path))
             .flatMap((dir) => loadSkillsFromDir({ dir, source: "workspace" }).skills)
@@ -2606,25 +2610,34 @@ function assembleAltTheoryServer(
           projects: (settings.workingFolders?.projects ?? []).map((project) => ({
             ...project, projectId: project.id, name: project.name ?? basename(project.primaryDir),
           })),
-          roles: listRolePresets(rolePresetsDir),
-          kbDomains: discoverDomains(),
-          souls: listSouls(soulDir, legacySoulPath),
-          instructions: listInstructionAssets(instructionsDir),
-          skills: discoverSkillChoices().filter(({ enabled }) => enabled)
-            .map(({ name, displayName, description, path, folderPath, files, source, sourceLabel }) => ({
-              name,
-              displayName,
-              description,
-              path,
-              folderPath,
-              files,
-              source,
-              sourceLabel,
-            })),
-          prompts: discoverPrompts(dataDir, settings.extraPromptDirs ?? []),
-          steer: settings.steer ?? null,
-          projectSkills,
-          reviewer: settings.approvalReviewer ?? null,
+          ...(wants("roles") ? { roles: listRolePresets(rolePresetsDir) } : {}),
+          ...(wants("kb") ? { kbDomains: discoverDomains() } : {}),
+          ...(wants("souls") ? { souls: listSouls(soulDir, legacySoulPath) } : {}),
+          ...(wants("instructions") ? { instructions: listInstructionAssets(instructionsDir) } : {}),
+          ...(wants("skills")
+            ? {
+                // External API never serializes companion file trees (`files`) to avoid
+                // multi-hundred-KB payloads for large multi-file skills.
+                skills: discoverSkillChoices().filter(({ enabled }) => enabled)
+                  .map(({ name, displayName, description, source, sourceLabel }) => ({
+                    name,
+                    displayName,
+                    description,
+                    source,
+                    sourceLabel,
+                  })),
+              }
+            : {}),
+          ...(wants("prompts")
+            ? {
+                prompts: discoverPrompts(dataDir, settings.extraPromptDirs ?? []).map(
+                  ({ id, name, description, source, sourceLabel }) => ({ id, name, description, source, sourceLabel }),
+                ),
+              }
+            : {}),
+          ...(wants("steer") ? { steer: settings.steer ?? null } : {}),
+          ...(wants("projectSkills") ? { projectSkills } : {}),
+          ...(wants("reviewer") ? { reviewer: settings.approvalReviewer ?? null } : {}),
           capabilities: {
             midRunSteer: true,
             replay: "snapshot+cursor",

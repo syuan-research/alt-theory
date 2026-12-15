@@ -24,10 +24,10 @@ Paths below are relative to `/api/external/v1`.
 
 | Operation | Method and path | Request or result |
 |---|---|---|
-| Discover options | `GET /describe` | Defaults, models and thinking levels, permissions, projects, roles, knowledge bases, Souls, instructions, and Skills. Projects include their ID, name, main folder and secondary folders. Pass `projectId` or `workspaceDir` for workspace Skill candidates. The open conversation reports its loaded Skills. |
+| Discover options | `GET /describe` | Defaults, models and thinking levels, permissions, projects, roles, knowledge bases, Souls, instructions, and Skills (summaries only; companion file trees and prompt bodies are omitted). Pass `include=minimal` for routing fields only, or comma-separated sections (`roles,kb,souls,instructions,skills,prompts,projectSkills,steer,reviewer`). Pass `projectId` or `workspaceDir` for workspace Skill candidates. |
 | Find conversations | `GET /sessions` | Returns `sessions`, excluding Trash. Filter by `client`, `externalRef`, or `listVisibility`. `limit` accepts 1–200. |
 | Create | `POST /sessions` | Send `settings` and optionally `externalOrigin`. Save the returned `sessionId`. |
-| Reopen and read | `GET /sessions/:sessionId` | Returns `snapshot`, loaded `skills`, latest `run`, `pending` requests, a `transcript` window, and the `live` buffer. |
+| Reopen and read | `GET /sessions/:sessionId` | Returns `snapshot`, loaded `skills`, latest `run`, `pending` requests, a `transcript` window, and the `live` buffer. Optional query parameters: `tail` (1–200), `includeSkills=false`, `includeLive=false`. |
 | Read older messages | `GET /sessions/:sessionId/timeline` | Send `before` with a transcript row ID and optionally `limit` (1–200). If the row is unavailable, read the latest window again. |
 | Change configuration | `PATCH /sessions/:sessionId/config` | Send one change described below. The response includes the current session snapshot. |
 | Upload a file | `POST /attachments` | Upload multipart field `file`. Put the returned `attachment` value in the prompt's `attachments` array. |

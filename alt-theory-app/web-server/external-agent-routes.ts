@@ -118,10 +118,62 @@ function sendError(res: Response, error: unknown) {
   res.status(400).json({ error: message, code: "REQUEST_REFUSED" });
 }
 
+export type ExternalDescribeInclude =
+  | "minimal"
+  | "all"
+  | "roles"
+  | "kb"
+  | "souls"
+  | "instructions"
+  | "skills"
+  | "prompts"
+  | "projectSkills"
+  | "steer"
+  | "reviewer";
+
+const DESCRIBE_INCLUDE_TOKENS = new Set<ExternalDescribeInclude>([
+  "minimal",
+  "all",
+  "roles",
+  "kb",
+  "souls",
+  "instructions",
+  "skills",
+  "prompts",
+  "projectSkills",
+  "steer",
+  "reviewer",
+]);
+
+function parseDescribeInclude(value: unknown): ReadonlySet<ExternalDescribeInclude> | undefined {
+  if (value === undefined) return undefined;
+  const raw = text(value, "include");
+  const tokens = raw
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (!tokens.length) invalid("include must name at least one section or minimal.");
+  const result = new Set<ExternalDescribeInclude>();
+  for (const token of tokens) {
+    if (!DESCRIBE_INCLUDE_TOKENS.has(token as ExternalDescribeInclude)) {
+      invalid(`Unknown include section: ${token}.`);
+    }
+    result.add(token as ExternalDescribeInclude);
+  }
+  return result;
+}
+
+function optionalBoolFlag(value: unknown, name: string): boolean | undefined {
+  if (value === undefined) return undefined;
+  if (value === "true" || value === "1") return true;
+  if (value === "false" || value === "0") return false;
+  invalid(`${name} must be true or false.`);
+}
+
 export function externalAgentRoutes(args: {
   facade: LocalAgentFacade;
   instance: ReturnType<typeof ownLocalAgentInstance>;
-  describe: (workspaceDir?: string) => unknown;
+  describe: (workspaceDir?: string, include?: ReadonlySet<ExternalDescribeInclude>) => unknown;
   projectDirectory: (projectId: string) => string;
   listSessions: (req: Request) => SessionSummary[];
   dataDir: string;
@@ -170,7 +222,12 @@ export function externalAgentRoutes(args: {
   }
 
   routes.get("/describe", raw((req, res) =>
-    res.json(args.describe(projectDirectory(req.query) ?? optionalText(req.query.workspaceDir, "workspaceDir")))));
+    res.json(
+      args.describe(
+        projectDirectory(req.query) ?? optionalText(req.query.workspaceDir, "workspaceDir"),
+        parseDescribeInclude(req.query.include),
+      ),
+    )));
   routes.get("/sessions", raw((req, res) => {
     const client = optionalText(req.query.client, "client");
     const externalRef = optionalText(req.query.externalRef, "externalRef");
@@ -205,9 +262,39 @@ export function externalAgentRoutes(args: {
       ...draft(settings),
       ...(projectDir === undefined ? {} : { workspacePrimaryDir: projectDir }),
     }, externalOrigin);
-    res.status(201).json({ sessionId: snapshot.sessionId, externalOrigin, ...facade.current(snapshot.sessionId) });
+    const includeSkills = optionalBoolFlag(req.query.includeSkills, "includeSkills") ?? true;
+    const state = facade.current(snapshot.sessionId);
+    const payload = includeSkills
+      ? state
+      : { snapshot: state.snapshot, run: state.run, pending: state.pending };
+    res.status(201).json({ sessionId: snapshot.sessionId, externalOrigin, ...payload });
   }));
-  routes.get("/sessions/:sessionId", session((id, _req, res) => res.json(facade.read(id))));
+  routes.get("/sessions/:sessionId", session((id, req, res) => {
+    const tail = req.query.tail === undefined ? undefined : Number(req.query.tail);
+    if (tail !== undefined && (!Number.isInteger(tail) || tail < 1 || tail > 200)) {
+      invalid("Use a tail between 1 and 200.");
+    }
+    const includeSkills = optionalBoolFlag(req.query.includeSkills, "includeSkills") ?? true;
+    const includeLive = optionalBoolFlag(req.query.includeLive, "includeLive") ?? true;
+    const full = facade.read(id);
+    const messages = full.transcript.messages;
+    const transcript =
+      tail !== undefined && messages.length > tail
+        ? {
+            ...full.transcript,
+            messages: messages.slice(-tail),
+            hasMore: true,
+          }
+        : full.transcript;
+    res.json({
+      snapshot: full.snapshot,
+      ...(includeSkills ? { skills: full.skills } : {}),
+      run: full.run,
+      pending: full.pending,
+      transcript,
+      ...(includeLive ? { live: full.live } : {}),
+    });
+  }));
   routes.get("/sessions/:sessionId/timeline", session((id, req, res) => {
     const before = optionalText(req.query.before, "before");
     const limit = req.query.limit === undefined ? undefined : Number(req.query.limit);

@@ -2536,6 +2536,15 @@ test("a local Agent client starts, approves, and reopens the same Alt Theory con
     assert.deepEqual(description.projects, [{
       id: "research", projectId: "research", name: "Research notes", primaryDir: project, secondaryDirs: [secondary],
     }]);
+    assert.equal(description.skills.every((skill: Record<string, unknown>) => !("files" in skill)), true);
+    const minimalDescription = await (await request("/describe?include=minimal")).json();
+    assert.ok(Array.isArray(minimalDescription.models));
+    assert.ok(Array.isArray(minimalDescription.projects));
+    assert.equal("skills" in minimalDescription, false);
+    assert.equal("roles" in minimalDescription, false);
+    const skillsOnlyDescription = await (await request("/describe?include=skills")).json();
+    assert.ok(Array.isArray(skillsOnlyDescription.skills));
+    assert.equal("roles" in skillsOnlyDescription, false);
     assert.equal((await request("/describe?projectId=research")).status, 200);
     assert.equal((await request("/sessions", { settings: { projectId: "missing" } })).status, 404);
     assert.equal((await request("/sessions", { settings: { projectId: "research", workspacePrimaryDir: project } })).status, 400);
@@ -2607,6 +2616,10 @@ test("a local Agent client starts, approves, and reopens the same Alt Theory con
     const recovered = await (await request(sessionPath)).json();
     assert.equal(recovered.run.runId, first.runId);
     assert.equal(recovered.pending[0].approvalId, approval.approvalId);
+    const compactRead = await (await request(sessionPath + "?tail=1&includeSkills=false&includeLive=false")).json();
+    assert.equal("skills" in compactRead, false);
+    assert.equal("live" in compactRead, false);
+    assert.ok(Array.isArray(compactRead.transcript.messages) && compactRead.transcript.messages.length <= 1);
     const stale = await request(sessionPath + "/prompts", {
       text: "This was meant for another turn.", expectedTurnId: "turn-stale",
     });
