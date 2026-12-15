@@ -1,153 +1,131 @@
 # Alt Theory
 
-[![Release（發佈版本）](https://img.shields.io/github/v/release/syuan-research/alt-theory?include_prereleases&label=Release)](https://github.com/syuan-research/alt-theory/releases)
-[![License（授權條款）](https://img.shields.io/badge/License-MIT%20%2B%20CC%20BY%204.0-59636e)](LICENSE.md)
-[![Windows x64（Windows 64 位元）](https://img.shields.io/badge/Windows-x64-59636e?logo=windows11&logoColor=white)](https://github.com/syuan-research/alt-theory/releases)
+[![Release](https://img.shields.io/github/v/release/syuan-research/alt-theory?include_prereleases&label=Release)](https://github.com/syuan-research/alt-theory/releases)
+[![License](https://img.shields.io/badge/License-MIT%20%2B%20CC%20BY%204.0-59636e)](LICENSE.md)
+[![Windows x64](https://img.shields.io/badge/Windows-x64-59636e?logo=windows11&logoColor=white)](https://github.com/syuan-research/alt-theory/releases)
 [![macOS Apple Silicon](https://img.shields.io/badge/macOS-Apple%20Silicon-59636e?logo=apple&logoColor=white)](https://github.com/syuan-research/alt-theory/releases)
 
 [English](README.md) · [简体中文](README.zh-Hans.md) · **繁體中文（香港）**
 
-> 「Efficiency（效率）是把事情做對；effectiveness（有效性）是做對的事情。」
+> 「效率是把事情做對，有效性是做對的事情。」
 > — Peter Drucker
 
-隨着 AI 變得更 autonomous（自主）、proactive（主動），亦更善於給出 plausible answers（看似合理的答案），研究中仍有一些關鍵時刻需要你主導方向，或需要 AI 真正理解並跟隨你正在做的事。
+**Alt Theory 是一款面向社會科學研究與嚴肅知識工作的免費桌面 AI 工作台。**
 
-**Alt Theory 幫助你有效地思考，並完成嚴肅的研究工作。**
+隨着 AI 代理的執行速度愈來愈快、成文愈來愈流暢，真正的難點已經不在速度，而在如何把研究者自己的理解和判斷留在中心，分清哪些不確定性需要靠證據核實，哪些要隨項目階段持續跟進，哪些又恰恰是新問題與新理論的起點。
 
-Uncertainty（不確定性）是嚴肅研究的正常部分：有些需要用 evidence（證據）解決，有些需要隨項目發展而管理，還有一些值得探索，因為新的問題與理論正從中產生。Alt Theory 旨在區分這些情況，理解用戶真正想完成甚麼，並支援社會科學及更廣泛學術研究所需的 meta-level thinking（元層次思考）。
+Alt Theory 建基於 [Pi 編碼代理運行環境](https://pi.dev)，可以同時連接多家廠商的模型，直接讀寫本機項目資料夾中的文獻、數據腳本與文稿。在代理能力之外，它內置了面向研究協作的系統原則、可複用的提示詞與技能、可供人直接閱讀的本地知識庫，以及專門為分叉比較、批註改稿和跨周延續設計的桌面介面。
 
-Alt Theory 可以識別不確定性、證據和相互競爭的解釋；使用你的檔案與研究工具；並行推進多個方向，而不把它們壓縮成單一答案。你可以選擇協作方式、知識來源和具體方法，亦可以比較替代方案、探索支線問題，或向 Subagent（子代理）給出邊界清楚的方向。
+![Alt Theory 主介面](docs/assets/readme/alt-theory-main.png)
 
-Alt Theory 建基於 [Pi coding-agent runtime（Pi 編碼代理運行環境）](https://pi.dev)，並加入自己的 agent behavior（代理行為）、research assets（研究資產）、conversation architecture（對話架構）和 desktop interface（桌面介面）。目前 Public Beta（公開測試版）可用於真實工作，但介面、設定與兼容性仍可能在版本之間改變。
+## 解決哪些實際問題
 
-![Alt Theory 主對話](docs/assets/readme/alt-theory-main.png)
+Alt Theory 針對的是研究者長期使用 AI 時反覆碰到的幾處瓶頸：
+
+- **單一模型容易過早收斂**：守着一個模型討論，開放性問題很快會被收窄成一個單薄結論。在 Alt Theory 中，可以隨時切換模型、把原訊息編輯成對照版本並列運行、分叉探索多條路線，或者用 `/btw` 單獨追問支線問題而不打斷主線。
+- **聊天與本地檔案脫節**：不必在網頁中反覆上傳檔案、下載結果和重述背景。應用直接面向本機項目資料夾工作，右欄集中了檔案樹、多分頁閱讀器、互動式 HTML 與 CSV/TSV 表格預覽，支援在 Markdown 草稿中直接寫行內括號批註後交由代理修改。
+- **隱含約束容易遺失，上下文愈聊愈偏**：透過內置原則（Soul）、整場常駐的「角色」、按需載入的「技能」以及輸入框上方的「引導」欄，先對齊目標和假設再推進，減少模型照着字面意思一路跑偏的情況。
+- **壓縮之後或隔周回來容易從頭開始**：把高噪音的文獻檢索和腳本運行分派給子代理，推遲主對話觸發上下文壓縮。壓縮前的原始訊息可隨時回讀，「收藏夾」留住關鍵解釋與取捨，「產物中心」跨項目彙總計畫與過程記錄，新開對話也能迅速銜接原有脈絡。
+- **防範理解債**：產出愈快、匯報愈窄，人愈容易說不清結論背後的依據與前提。Alt Theory 降低了核對證據、用可讀文獻總結篩選核心原文以及在 `/btw` 中隨時質疑追問的門檻。
+
+## 核心能力
+
+### 多線探索與多模型配合
+
+| 功能 | 用途 |
+|---|---|
+| **編輯並比較 / 分叉** | 保留原有回覆不動，換一種提問角度或換一個模型並列對照 |
+| **子代理（低 / 中 / 高三檔）** | 獨立審稿、並行查資料或運行 R/Python 腳本，不佔滿主對話上下文 |
+| **跨對話交流與拖入** | 把另一條對話中有價值的要點送回主線、交接前序工作，或把專職對話拖進目前輸入框請教 |
+| **工作位與 `/btw`** | 把正在推進的幾條對話留在左欄頂部，其餘清單自動變淡，臨時插曲在旁側解決不佔清單 |
+
+![切換模型、分叉比較與跨對話交流流程](docs/zh-Hans/assets/multi-model-actions.png)
+
+### 項目檔案、右欄工作區與可見權限
+
+- **命名項目與全域資料夾**：每個項目綁定一個主資料夾與若干配套資料夾。跨項目資料可在「全域資料夾」中按需設為「僅產物中心索引」、「對話只讀」或「對話可讀寫」。
+- **右欄工作區**：集中管理「檔案」、「打開的檔案」多分頁、按代理歸類的「更改」、「相關對話」與「收藏夾」。你在右欄親自編輯任意文字檔案，不受代理側權限邊界限制。
+- **四檔權限與刪除保護**：輸入框旁可隨時切換「只讀」、「用戶批准」、「智能審批」（預設）與「完全存取」，並對主目錄、桌面、文件及項目根目錄等關鍵路徑提供程式級刪除保護。
+
+### 固定常用做法：提示詞、技能、角色與知識庫
+
+- **常用提示詞與引導欄**：從任意已發訊息、收藏夾條目或右欄 `.md` 檔案點擊「存為提示詞」（也可請 Alt 精簡為通用版本），或直接將 `.md` / `.txt` 檔案拖到輸入框上方的單行或兩行「引導」欄，點擊即可原樣隨本輪訊息發出。
+- **內置與個人技能**：內置面向研究協作與對齊的技能（`adaptive-aligning`、`show-working-understanding`、`clear-misunderstanding`、`adaptive-planning`、`precise-edit`、`knowledge-base`、`doc-convert`、`alt-theory-help` 等）。支援只讀掃描本機其他工具的技能目錄，並在設定頁右側直接檢視和編輯個人技能。
+- **角色（Role）**：當整條對話都需要保持統一的互動立場、輸出解釋習慣或預設技能搭配時，可按對話選用或自訂角色。
+- **可讀的本地知識庫**：透過內置的 `knowledge-base` 技能，將論文整理為保留核心發現、方法細節、省略說明與原文連結的 Markdown 總結（篇幅約壓縮至原文八分之一），存放在便於分享的普通資料夾中。
+
+### 跨天累積與跨工具延續
+
+- **產物中心**：集中檢視按項目分組的「計畫與過程記錄」（彙總 `.md` / `.txt` 計畫、路線圖、復盤與重構記錄，支援自訂匹配規則與讓代理協助編寫規則）和全部「對話檔案」，點選即可在右側展開預覽與編輯。
+- **收藏夾與閱讀標註**：收藏關鍵訊息或劃選文字加上備註和多選標籤，可直接把單條或整組收藏拖進新對話引用、匯成附有原文連結的 Markdown 筆記，或讓代理以低上下文開銷直接讀取。
+- **跨工具匯入**：支援從 Codex、Claude Code、Antigravity、OpenCode、MiniMax Code、Pi Coding Agent、Grok Build 與 DeepSeek Harness 只讀匯入已有對話，包括受支援的歷史記錄、壓縮斷點、圖片與工具調用記錄。
+
+![產物中心的計畫與過程記錄清單及右側預覽](docs/zh-Hans/assets/assets-center.png)
+
+## 適用人群
+
+Alt Theory 首先面向社會科學領域的學生與研究者，涵蓋選題構思、理論與方法討論、文獻整理、R/Python 數據分析、文稿修改和審稿回覆，同樣適用於需要結合大量材料並反覆判斷的其他知識工作。
+
+不需要具備 Agent 工具經驗。如果初期只想圍繞問題討論和做記錄，把權限設為「只讀」即可。熟悉 Agent 工具的用戶可以直接接入現有項目目錄、掃描本機技能資料夾，並匯入其他工具中尚未結束的對話繼續推進。
 
 ## 一個隨 AI 演進的研究產品
 
-Alt Theory 從社會科學研究者的角度出發，並隨 AI 能力改變而演進。它長期關心的是：當 AI 承擔愈來愈多研究執行與探索工作時，研究者如何繼續塑造問題、運用判斷、發展理論，並保存各自領域的知識傳統。
+Alt Theory 從社會科學研究者的視角出發，並隨着 AI 能力的變化持續演進。它長期關注的問題一直沒有變，那就是當 AI 承擔愈來愈多研究執行甚至部分探索工作時，研究者如何繼續主導問題、運用判斷、發展理論，並保存各自領域的知識傳統。
 
-它在 2025 年始於一個 environmental psychology knowledge base（環境心理學知識庫）和 theory innovation（理論創新）的思考夥伴。隨着 Agent（代理）開始能夠操作檔案和工具，2026 年版本支援一個連續的研究循環：理解問題、處理證據與檔案、探索替代方向，並在不失去探究連續性的情況下返回主線。它的行為、知識、方法與對話結構可以因應不同研究問題、理論興趣和 Agent 使用經驗繼續擴展。
+這種連續性也體現在產品自身的演進路徑上。2025 年，它最初只是一個環境心理學知識庫，以及用於理論創新討論的思考夥伴。2026 年，隨着代理開始能夠直接操作本地檔案與研究工具，Alt Theory 擴展為支援連續研究循環的桌面工作台，讓研究者可以在同一個視窗裡理解問題、處理證據與檔案、分叉探索不同方向，並在不遺失脈絡的前提下回到主線。
 
-## Alt Theory 如何運作
+到了近期，隨着模型與多代理執行愈來愈快、自主性愈來愈強，產品的重心又往前推了一步，轉向幫助研究者在壓縮和跨周工作後保住已經對齊的判斷，把日常規範整理為可複用的提示詞、技能與可讀知識庫，並防範順滑產出背後的理解債。介面與具體做法還會隨模型能力繼續調整，但背後關心的問題始終未變。
 
-### Alt 自動完成的部分
+## 下載與啟動
 
-- System behavior（系統行為）與 **Soul（靈魂）**——一份可閱讀的穩定原則檔案——提供關於證據、不確定性、節奏與用戶選擇的持續立場。
-- 所選 **Role（角色）**——一份規定 Alt 如何理解和溝通的可閱讀指令——塑造持續性的研究關係或任務方式。
-- **Skill（技能）**會在具體情況需要某種方法時自動啟動，例如在方向性工作前對齊目標，或恢復匯入對話中已經改變的上下文。
+Alt Theory 是面向 Windows x64 和 macOS Apple Silicon 的免費桌面應用，無需安裝 Node.js 或指令列工具。模型費用由你所連接的服務商按其訂閱或 API 規則直接結算。
 
-### 用戶控制的部分
-
-- 為對話選擇、更換或清除 Role（角色）。
-- 選擇或停用 knowledge base（知識庫）：它是服務於某一領域或研究目的的策展材料，而非臨時搜尋結果。
-- 在需要特定工作方式時明確調用 Skill（技能）。
-- 選擇對話可用的工作邊界、permissions（權限）和研究工具。
-- 建立、比較、保留或捨棄不同的探究路線。
-
-Knowledge base（知識庫）可以保留一個領域的範圍、provenance（來源脈絡）與內部傳統，同時讓 Alt 考慮更廣泛或更主流的知識。更容易的知識庫製作和 community knowledge bases（社群知識庫）是未來方向。
-
-### 部分 Skills（技能）
-
-| Skill（技能） | 適用情況 | 啟動方式 |
-|---|---|---|
-| `adaptive-aligning` | 對情況、目標或方向尚未形成共同理解 | 自動或明確調用 |
-| `adaptive-planning` | 持續工作需要可修訂的地圖、完整階段和用戶檢查點 | 自動或明確調用 |
-| `search-policy` | 論斷需要即時核實和清楚的來源標記 | 自動 |
-| `precise-edit` | 接近定稿的文字需要克制、精確的編輯 | 自動或明確調用 |
-| `imported-session-context` | 匯入的對話需要恢復上下文 | 自動 |
-| `alt-theory-help` | 設定或產品使用需要協助 | 在普通對話中調用 |
-
-目前可以透過 commands（指令）或輸入區上方可切換的 [Steer card](docs/zh-Hans/features/skills-and-domain-knowledge.md) 明確調用 Skill（技能）。
-
-## 探索不止一條路線
-
-相比 Codex、Claude Code、OpenCode 和 ZCode，Alt Theory 在 Agent 工作之上加入更靈活、由用戶主導的探索介面。Message（訊息）可以編輯成對照實驗；問題可以進入 BTW（順帶問）對話；不同方向可以形成 Branch（分支）；有價值的側邊工作可以被提升。
-
-| Control（控制項） | 用途 |
+| 平台 | 狀態 |
 |---|---|
-| **Edit and compare（編輯並比較）** | 保留原始要求，並把編輯後的要求作為同級對照運行 |
-| **Branch（分支）** | 沿不同方向繼續，而不捨棄第一條路線 |
-| **BTW（順帶問）** | 探索側邊問題而不帶偏主線 |
-| **Subagent（子代理）** | 把邊界清楚的方向交給另一個真實、可檢查的 Agent 對話 |
-| **Show in conversation list（顯示於對話列表）** | 把有價值的側邊工作提升為獨立保留的對話 |
+| Windows x64 | **[下載最新版本](https://github.com/syuan-research/alt-theory/releases)** |
+| macOS Apple Silicon | **[下載最新版本](https://github.com/syuan-research/alt-theory/releases)** |
+| Linux、Intel Mac 與其他架構 | 目前暫不支援 |
 
-Subagent（子代理）可以同時與 Main agent（主代理）和用戶溝通。被提升的側邊對話會保留原有關係與 provenance（來源關係），不會變成無關的 transcript（對話記錄）。
+### Windows x64
 
-![比較主對話與 Branch（分支）](docs/assets/readme/alt-theory-branch-comparison.png)
+1. 前往 [GitHub 發佈頁](https://github.com/syuan-research/alt-theory/releases) 下載 Windows 壓縮包。
+2. 完整解壓 `AltTheory` 資料夾（免安裝綠色目錄，若解壓觸及路徑長度上限，請換用較短路徑，例如 `D:\Apps\AltTheory`）。
+3. 運行資料夾內的 `AltTheory.exe`。
 
-## 適用對象
+目前版本尚未進行代碼簽署。若 Windows SmartScreen 彈出未知應用提示，請確認檔案來自本倉庫發佈頁（頁面附有 SHA-256 校驗值），隨後點擊「更多資訊 → 仍要執行」。
 
-Alt Theory 首先面向社會科學領域的學生與研究者：從正在形成第一個研究問題的碩士生，到判斷 AI 工具是否應加入研究計劃的資深研究者。它亦支援更廣泛的研究型知識工作。
+### macOS（Apple Silicon）
 
-毋須具備 Agent 工具經驗。如果你主要需要討論和有記錄的反思，把對話的權限設為**唯讀**：Agent 不執行命令，每次寫入檔案前都會先問你。產品和設定問題可在普通對話中使用 **alt-theory-help** Skill；詳見[協助與疑難排解](#協助與疑難排解)。
+1. 前往 [GitHub 發佈頁](https://github.com/syuan-research/alt-theory/releases) 下載 macOS 壓縮包。
+2. 在「下載」目錄中完整解壓 `AltTheory` 資料夾（內含 `AltTheory.app` 與 `Fix-Open.command`）。
+3. 右鍵點擊 `Fix-Open.command`，選擇「打開」並確認。
+4. 運行 `AltTheory.app`，隨後前往「系統設定 → 私隱與保安」，點擊「仍要打開」完成驗證並確認打開。需要時可移至「應用程式」。
 
-當研究需要即時來源、檔案、分析或文件製作時，同一個對話可以直接動手：Alt 可以進行探索性的 R 或 Python 分析，處理文獻和文件，製作表格、簡報或協作材料，然後回到解釋與判斷。輸入框旁的權限——唯讀、用戶批准、智能審批或完全存取——決定它可以自行做多少。
+亦可在終端機運行 `xattr -dr com.apple.quarantine "$HOME/Downloads/AltTheory/AltTheory.app"`（僅限本倉庫發佈頁下載的壓縮包，SHA-256 校驗值見 `BUILD-INFO-mac.txt`）。
 
-熟悉 Agent 的用戶可以帶入現有 workspace（工作空間），並繼續從 Codex、Claude Code、Grok Build、Pi Coding Agent 與 OpenCode 匯入的對話。參閱 [Imports and cross-harness continuity（匯入與跨工具連續性）](docs/zh-Hans/features/import.md)。
+## 首次啟動與設定模型
 
-## 其他功能
+打開應用後會直接進入對話介面。發送第一條訊息前，前往「設定 → 模型」，透過**官方帳號登入（OAuth）**（支援 OpenRouter、Grok、ChatGPT (Codex)、GitHub Copilot、Kimi For Coding）或 **API 金鑰**（內置快捷設定或自訂介面）接通至少一家服務商即可。
 
-- 同時運行多個 Agent session（代理工作階段）和 related conversations（相關對話）。
-- 匯入受支援的對話歷史，包括 compacted sessions（已壓縮工作階段）以及受支援的圖片與工具記錄。
-- 將 Branch（分支）、BTW（順帶問）和 Subagent（子代理）保留為獨立、可檢查的 session record（工作階段記錄）。
-- 在 Settings → Trash（設定 → 垃圾桶）中恢復 30 日內刪除的對話，或永久刪除；比較用 Branch 仍可獨立保留。
-- 使用本機資料夾、附件、文件、圖片、即時搜尋、R/Python 分析和檔案產出工具，並保持可見的權限邊界。
-- 在受支援的 model（模型）和 provider（供應商）之間選擇，而非綁定單一廠商。
-- 使用 English、简体中文或繁體中文（香港）介面。
+後續升級版本時，先退出目前應用，將新版本解壓到新資料夾再啟動即可。對話記錄、設定、常用提示詞與收藏夾都保存在應用資料夾之外的獨立本地目錄中，升級不會覆蓋原有數據。
 
-![匯入並繼續現有 Agent 對話](docs/assets/readme/alt-theory-import.png)
+## 文件與幫助
 
-## 取得 Alt Theory
+完整的中英文用戶文件隨桌面應用一起打包，亦可直接在本倉庫閱讀（中文文件為簡體中文）：
 
-| Platform（平台） | Status（狀態） |
-|---|---|
-| Windows x64（Windows 64 位元） | **[下載 Beta](https://github.com/syuan-research/alt-theory/releases)** |
-| macOS Apple Silicon | **[下載 Beta](https://github.com/syuan-research/alt-theory/releases)** |
-| Linux 與其他架構 | 目前未聲稱支援 |
+- **入門**：[Alt Theory 簡介](docs/zh-Hans/getting-started/overview.md) · [下載、安裝與設定模型](docs/zh-Hans/getting-started/install-and-setup.md) · [快速開始與介面概覽](docs/zh-Hans/getting-started/quickstart.md)
+- **使用指南**：[多線協作](docs/zh-Hans/guides/multi-thread-collaboration.md) · [項目、檔案與右欄工作區](docs/zh-Hans/guides/projects-files-and-right-pane.md) · [提示詞、技能與知識庫](docs/zh-Hans/guides/prompts-skills-and-kb.md) · [累積、找回與延續](docs/zh-Hans/guides/continuity-and-reuse.md) · [理解債](docs/zh-Hans/guides/understanding-debt.md)
+- **功能與參考**：[簡體中文完整文件](docs/zh-Hans/README.md) · [Full English documentation](docs/en/README.md) · [重要更新歷史](docs/zh-Hans/major-updates.md) · [故障排查](docs/zh-Hans/references/troubleshooting.md)
 
-### Windows：下載與啟動
+在應用內，可以從左欄問號選單打開「幫助中心」瀏覽功能、使用提示與內置技能，亦可點擊「詢問 Alt」，開啟一條預填好 `alt-theory-help` 技能的對話直接提問。
 
-1. 從 [GitHub Release 頁面](https://github.com/syuan-research/alt-theory/releases)下載 Windows Beta。
-2. 完整解壓縮 `AltTheory` 資料夾；這是 folder app（資料夾應用程式），並非 installer（安裝程式）。若解壓失敗，請解壓至路徑較短的資料夾（Windows 有最大路徑長度上限）。
-3. 開啟資料夾並運行 `AltTheory.exe`。
+## 本地數據與私隱
 
-Beta（測試版）尚未進行 code signing（程式碼簽署）。Windows SmartScreen 可能顯示不明應用程式警告；只有當下載來自本 repository（儲存庫）的 GitHub Release 時，才選擇 **More info → Run anyway（更多資訊 → 仍要執行）**。Release 同時提供 SHA-256 checksum（SHA-256 校驗值）。下載版毋須 Node.js 或 npm。
+所有對話、收藏、提示詞和設定均保存在本機獨立數據目錄中。你所設定的模型服務商只會收到生成回覆所需的對話內容，聯網搜尋也僅連接你啟用的搜尋服務。所有檔案讀寫與指令執行均保持可見，並受所選權限檔位約束。
 
-### macOS：下載與啟動
+## 從源代碼建置
 
-1. 從 [GitHub Release 頁面](https://github.com/syuan-research/alt-theory/releases)下載 macOS Beta。
-2. 在「下載」中完整解壓縮 `AltTheory` 資料夾；裡面有 `AltTheory.app` 和 `Fix-Open.command`。
-3. 右鍵 `Fix-Open.command`，選擇 **開啟（Open）**，再確認一次。
-4. 開啟 `AltTheory.app`。前往 **系統設定 → 私隱與保安 → 仍要開啟（Open Anyway）**，驗證身份後確認 **開啟（Open）**。需要時再移到「應用程式」。
-
-也可在終端運行 `xattr -dr com.apple.quarantine "$HOME/Downloads/AltTheory/AltTheory.app"`；路徑不同時請替換。只對本 repository GitHub Release 的 ZIP 使用這些方法。僅支援 Apple Silicon；SHA-256 見 `BUILD-INFO-mac.txt`。
-
-## 首次啟動
-
-Alt Theory 會直接進入對話。在第一次運行對話前，請在 **Settings → Models（設定 → 模型）**中設定至少一個 Model（模型）：使用 API key（API 金鑰）或受支援的 subscription sign-in（訂閱登入）。Alt Theory 提供 workspace（工作空間）、行為和工具；Model 由你設定的 Provider 提供。軟件免費，模型使用費按 Provider 條款計算。
-
-- [Install and first launch（安裝與首次啟動）](docs/zh-Hans/README.md)
-- [Models, providers, and access（模型、供應商與存取）](docs/zh-Hans/references/models-and-providers.md)
-- [简体中文完整文件](docs/zh-Hans/README.md)
-
-## 本機資料、權限與更新
-
-對話和設定儲存在 App folder（應用程式資料夾）以外的本機位置。所設定的 Model 會收到產生回覆所需的對話內容；Search（搜尋）會連接所選搜尋服務。除非用戶主動匯出，否則不會匯出其他內容。檔案與指令操作保持可見，並受 Approval boundaries（批准邊界）約束。
-
-更新 folder app（資料夾應用程式）時：關閉 Alt Theory，把新 Release 解壓縮至新資料夾，然後運行新的 `AltTheory.exe`。若解壓失敗，請解壓至路徑較短的資料夾（Windows 有最大路徑長度上限）。取代 App folder 不會刪除獨立儲存的對話與設定資料目錄。
-
-## 協助與疑難排解
-
-在普通對話中調用 **alt-theory-help** Skill，可按目前文件排查 Provider、API key、Model 與缺少工具。Help → 詢問 Alt 開啟預填幫助 Skill 的普通新對話草稿，補充問題後發送。相同的 Help 選單也能開啟不建立對話的 Help center。
-
-- [Common questions（常見問題）](docs/zh-Hans/references/troubleshooting.md)
-- [Imports and cross-harness continuity（匯入與跨工具連續性）](docs/zh-Hans/features/import.md)
-- [完整 English 文件](docs/en/README.md)
-- [简体中文文件](docs/zh-Hans/README.md)
-
-## 從源碼構建
-
-這是為希望檢查或自行封裝 App 的開發者與用戶準備的次要路徑。Desktop artifact（桌面產物）應在相應操作系統上構建。目前 Windows build（構建）使用 Node.js 24 與 npm 11 測試；根目錄依賴用 pnpm 安裝（由 `npx` 獲取）。
+面向希望自行檢查代碼或本地打包的開發者（Windows 環境基於 Node.js 24 與 npm 11 測試，根目錄依賴透過 `npx` 調用 pnpm 安裝）：
 
 ```bash
 git clone https://github.com/syuan-research/alt-theory.git
@@ -157,17 +135,23 @@ npm --prefix alt-theory-app/frontend ci
 npm run build:electron
 ```
 
-Windows 的 unpacked app（未封裝應用程式）位於 `dist/win-unpacked/`。封裝步驟、已知編譯診斷、必要產物檢查與 macOS 指令見 [canonical desktop bundle guide（規範桌面 bundle 指南）](development/releases/release-standard.md)。
+Windows 下建置出的未打包目錄位於 `dist/win-unpacked/`。完整打包檢查與 macOS 建置指令見 [development/releases/release-standard.md](development/releases/release-standard.md)。
 
-## Repository map（儲存庫地圖）
+```bash
+npm run dev:web:local
+npm run test:backend
+npm run test:frontend
+```
 
-- `alt-theory-app/` — session engine（工作階段引擎）、web server（網頁伺服器）與 frontend（前端）。
-- `agent-assets/` — runtime identity（運行環境身份）、Roles、Skills、knowledge bases 與 guidance（指導檔案）。
-- `electron/` 與 `scripts/` — desktop runtime（桌面運行環境）與封裝。
-- `docs/en/`、`docs/zh-Hans/` — 用戶文件。
-- `development/architecture/` — 目前 technical architecture（技術架構）。
-- `development/releases/` — Release 與封裝證據。
+## 倉庫結構
 
-## License（授權條款）
+- `alt-theory-app/`：會話引擎、本地 Web 服務與桌面端前端介面。
+- `agent-assets/`：運行時原則（Soul）、角色、內置技能與知識庫資產。
+- `electron/` 與 `scripts/`：Electron 桌面外殼與打包腳本。
+- `docs/en/` 與 `docs/zh-Hans/`：中英文用戶文件與配圖。
+- `development/architecture/`：技術架構與關鍵設計記錄。
+- `development/releases/`：發佈標準與打包說明。
 
-Alt Theory 軟件採用 MIT License。原創文件與 Agent assets（代理資產）採用 CC BY 4.0。路徑範圍和 Third-party notices（第三方聲明）見 [LICENSE.md](LICENSE.md)。
+## 授權條款
+
+Alt Theory 軟件代碼採用 MIT License，原創文件與代理資產採用 CC BY 4.0 協議。具體路徑範圍與第三方聲明見 [LICENSE.md](LICENSE.md)。

@@ -5,171 +5,127 @@
 [![Windows x64](https://img.shields.io/badge/Windows-x64-59636e?logo=windows11&logoColor=white)](https://github.com/syuan-research/alt-theory/releases)
 [![macOS Apple Silicon](https://img.shields.io/badge/macOS-Apple%20Silicon-59636e?logo=apple&logoColor=white)](https://github.com/syuan-research/alt-theory/releases)
 
-[English](README.md) · [简体中文](README.zh-Hans.md) · [繁體中文（香港）](README.zh-Hant-HK.md)
+**English** · [简体中文](README.zh-Hans.md) · [繁體中文（香港）](README.zh-Hant-HK.md)
 
 > “Efficiency is doing things right; effectiveness is doing the right things.”
 > — Peter Drucker
 
-As AI becomes more autonomous, proactive, and capable of producing plausible answers, there are still moments when you need to direct the research—or need the AI to understand and follow what you are actually trying to do.
+**Alt Theory is a free desktop AI workspace for social-science research and serious knowledge work.**
 
-**Alt Theory helps you think effectively and get serious research work done.**
+As AI agents become faster at executing tasks and producing fluent prose, the harder problem is no longer speed. It is keeping the researcher's own understanding and judgment at the center of the work—knowing which uncertainties call for evidence, which need to be tracked across stages, and which open space for a better question or theory.
 
-Uncertainty is a normal part of serious research. Some should be resolved with evidence, some managed as a project develops, and some explored because new questions and theories begin there. Alt Theory is designed to distinguish between these situations, understand what the user is trying to achieve, and support the meta-level thinking involved in social-science and broader academic research.
+Built on the [Pi coding-agent runtime](https://pi.dev), Alt Theory connects models from multiple providers and works directly with your local project folders, literature, data scripts, and documents. On top of the agent loop, it adds research-oriented system principles, reusable prompts and skills, human-readable knowledge bases, and a desktop interface designed for comparing directions, annotating drafts, and keeping reasoning intact across weeks of work.
 
-Alt Theory can identify uncertainty, evidence, and competing interpretations; work with your files and research tools; and follow several directions without collapsing them into one answer. You can choose how it works with you, select the knowledge it draws on, invoke a particular method, compare alternatives, explore a side question, or give a bounded direction to a subagent.
+![Alt Theory main workspace](docs/assets/readme/alt-theory-main.png)
 
-Built on the [Pi coding-agent runtime](https://pi.dev), Alt Theory adds its own agent behavior, research assets, conversation architecture, and desktop interface. The current public Beta is intended for real work, while interfaces, configuration, and compatibility may still change between releases.
+## Why Alt Theory
 
-![Alt Theory main conversation](docs/assets/readme/alt-theory-main.png)
+Alt Theory is shaped around recurring bottlenecks in real research with AI:
 
-## A research product that evolves with AI
+- **Single-model lock-in**: one model tends to narrow an open question quickly. Alt Theory lets you switch models mid-thread, edit a message into a sibling comparison, branch into parallel directions, or open a `/btw` side question without losing the main line.
+- **Disconnected chat and files**: instead of repeatedly uploading and downloading files in a browser, Alt Theory works directly on local project folders, opens files in persistent right-pane tabs, renders interactive HTML and CSV/TSV tables, and lets you revise Markdown with inline bracket comments.
+- **Unspoken constraints and drifting context**: built-in principles (**Soul**), thread-wide **Roles**, on-demand **Skills**, and pinned **Steer** prompts help align goals before action and catch misunderstandings early, rather than letting an agent rush ahead on literal phrasing.
+- **Amnesia across compaction and weeks**: offloading heavy retrieval and analysis to subagents keeps the main thread lean. Pre-compaction messages stay readable on demand, **Bookmarks** preserve key explanations and decisions, and **Assets** indexes process and plan records across projects so new sessions pick up where you left off.
+- **Comprehension debt**: fast, narrow outputs make it easy to lose sight of why a choice was made. Alt Theory lowers the friction of inspecting evidence, screening literature with human-readable summaries before reading core originals, and challenging shaky claims in `/btw`.
 
-Alt Theory is a research product developed from the perspective of social scientists and evolves as AI capabilities change. Its longer-term concern is what happens as AI takes on more research execution and increasingly parts of exploration, and how researchers continue to shape questions, exercise judgment, develop theory, and preserve the knowledge traditions of their fields.
+## Core capabilities
 
-In 2025, it began as an environmental psychology knowledge base and a thinking partner for theory innovation. As agents became more capable of acting on files and tools, the current 2026 release supports a continuing research loop: understand a problem, work with evidence and files, explore alternative directions, and return without losing the inquiry's continuity. Its behavior, knowledge, methods, and conversation structure can be extended for different research questions, levels of theoretical interest, and degrees of agent experience.
-
-## How Alt Theory works
-
-### What Alt does automatically
-
-- Its system behavior and **Soul**—a readable file of stable principles—provide a continuing stance toward evidence, uncertainty, pacing, and user choice.
-- The selected **Role**—a readable instruction for how Alt interprets and communicates—shapes its responses for a recurring kind of research relationship or task.
-- **Skills** activate when a situation calls for a particular method, such as aligning on goals before direction-setting work or recovering the changed context of an imported conversation.
-
-### What the user controls
-
-- Select, change, or clear the Role for a conversation.
-- Select or disable a **knowledge base**: curated material for a field or research purpose rather than a temporary set of search results.
-- Invoke a Skill explicitly when you want a particular way of working.
-- Choose the working boundaries, permissions, and research tools available to the conversation.
-- Create, compare, retain, or discard different lines of inquiry.
-
-A selected knowledge base can preserve the scope, provenance, and internal traditions of a field while Alt also considers wider or more mainstream knowledge. Easier knowledge-base creation and community knowledge bases are future directions.
-
-### Selected skills
-
-| Skill | When it helps | How it starts |
-|---|---|---|
-| `adaptive-aligning` | Situation, goals, or direction are not yet shared | Automatic or explicit |
-| `adaptive-planning` | Ongoing work needs a provisional map, complete stages, and user checkpoints | Automatic or explicit |
-| `search-policy` | Claims need live verification and clear source labels | Automatic |
-| `precise-edit` | Near-final text needs restrained editing | Automatic or explicit |
-| `imported-session-context` | An imported conversation needs contextual recovery | Automatic |
-| `alt-theory-help` | Setup or product use needs assistance | In an ordinary conversation |
-
-Explicit Skill invocation is available through commands and the switchable [Steer card](docs/en/features/skills-and-domain-knowledge.md) above the composer.
-
-## Get Alt Theory
-
-Alt Theory is a free desktop app for Windows x64 and macOS Apple Silicon. Download the current Beta from the [GitHub Release page](https://github.com/syuan-research/alt-theory/releases/latest). Detailed download and launch steps are below in [Download and launch](#download-and-launch).
-
-## Explore more than one line of inquiry
-
-Compared with Codex, Claude Code, OpenCode, and ZCode, Alt Theory adds a more flexible, user-directed exploration interface around agent work. Messages can be edited into comparisons, questions can move into BTW conversations, distinct directions can branch, and useful side work can be promoted.
+### Multi-thread exploration and multi-model collaboration
 
 | Control | What it is for |
 |---|---|
-| **Edit and compare** | Preserve the original and run an edited request as a sibling comparison |
-| **Branch** | Follow a distinct direction without discarding the first |
-| **BTW** | Explore a side question without pulling the main line away |
-| **Subagent** | Give a bounded direction to another real, inspectable agent conversation |
-| **Show in conversation list** | Promote useful side work into an independently retained conversation |
+| **Edit & compare / Branch** | Keep the original reply intact while testing a new framing or another model side by side |
+| **Subagents (Low / Medium / High)** | Run independent reviews, parallel retrieval, or R/Python scripts without filling the main context window |
+| **Cross-conversation messaging** | Send strong points back to the main thread, hand off prior work, or drag a long-lived specialist thread into any composer |
+| **Desks & `/btw`** | Pin active threads at the top of the left rail while unrelated items fade, and handle quick detours without cluttering the list |
 
-Subagents can communicate with both the main agent and the user. A promoted side conversation keeps its original relationship and provenance instead of becoming an unrelated transcript.
+![Switching models, branching to compare, and sending points between conversations](docs/en/assets/multi-model-actions.png)
 
-![Compare a main conversation with a Branch](docs/assets/readme/alt-theory-branch-comparison.png)
+### Projects, right-pane workspace, and visible permissions
+
+- **Named projects and global folders**: bind a primary folder plus companion folders per project, or configure global folders across projects as **Assets index only**, **Read-only in chats**, or **Read & write in chats**.
+- **Right-pane workspace**: inspect **Files**, persistent **Open files** tabs, **Changes** grouped by agent, **Related conversations**, and **Bookmarks** side by side. Edit any text file directly in the right pane without agent-side permission restrictions.
+- **Four permission tiers**: choose **Read-only**, **Ask for approval**, **Smart approval** (default), or **Full access** beside the composer, backed by hard deletion protection for critical paths (`~`, Desktop, Documents, project roots).
+
+### Reusable practices: Prompts, Skills, Roles, and Knowledge Bases
+
+- **Saved prompts & Steer bar**: turn any sent message, bookmark, or `.md` file into a reusable prompt—optionally refined by Alt—or drop `.md`/`.txt` files onto the one-row or two-row **Steer** bar to send verbatim on demand.
+- **Built-in and personal Skills**: includes research alignment and workflow skills (`adaptive-aligning`, `show-working-understanding`, `clear-misunderstanding`, `adaptive-planning`, `precise-edit`, `knowledge-base`, `doc-convert`, `alt-theory-help`). Scan existing local skill folders from other tools and inspect or edit skills in Settings.
+- **Roles**: set a standing stance, explanation style, or default skill habit across every turn of a conversation.
+- **Human-readable Knowledge Bases**: the bundled `knowledge-base` skill distills papers into structured Markdown summaries (about one-eighth the length of the original, noting omissions and linking source PDFs) stored in ordinary shareable folders.
+
+### Continuity across sessions and tools
+
+- **Assets**: review **Process & plan records** (`.md` and `.txt` plans, roadmaps, retrospectives, and reconstructions grouped by project with customizable matching rules) alongside **Conversation files** across all threads, with an on-demand side preview and editor.
+- **Bookmarks & annotations**: bookmark messages or highlight passages with notes and multi-select tags, drag individual items or tag groups into a new composer, compile them into a linked Markdown note, or let an agent read them at low context cost.
+- **Cross-tool import**: read-only import of existing conversations—including supported history, compaction checkpoints, images, and tool records—from Codex, Claude Code, Antigravity, OpenCode, MiniMax Code, Pi Coding Agent, Grok Build, and DeepSeek Harness.
+
+![Assets view showing Process & plan records with side preview](docs/en/assets/assets-center.png)
 
 ## Who it is for
 
-Alt Theory is designed first for students and researchers in the social sciences: from a master's student framing a first question to a senior researcher deciding whether an AI tool belongs in a research plan. It also supports broader research-like knowledge work.
+Alt Theory is built first for students and researchers in the social sciences—from framing an early research question and reviewing literature to running R/Python analysis, revising manuscripts, and responding to peer review—and fits broader knowledge work that depends on large bodies of material and iterative judgment.
 
-No agent-tool experience is required. If you mainly want discussion and documented reflection, set the conversation's permission to **Read-only**: the agent runs no commands and asks before every file it writes. For product and setup questions, use the **alt-theory-help** skill in an ordinary conversation, or open a prefilled draft from Help → Ask Alt; see [Help and troubleshooting](#help-and-troubleshooting).
+No prior agent-tool experience is required. If you only want discussion and notes at first, switch permissions to **Read-only**. Experienced agent users can attach existing project folders, scan local skill directories, and import ongoing sessions from other harnesses.
 
-For research that needs live sources, files, analysis, or document production, the same conversation can act directly: Alt can run exploratory R or Python analysis, work with literature and documents, and produce tables, slides, or collaborator materials before returning to interpretation. The permission next to the message box — Read-only, Ask for approval, Smart approval, or Full access — sets how much it may do without asking you.
+## A research product that evolves with AI
 
-Professional agent users can bring an existing workspace and continue conversations imported from Codex, Claude Code, Grok Build, Pi Coding Agent, and OpenCode. See [Imports and cross-harness continuity](docs/en/features/import.md).
+Alt Theory is developed from the perspective of social scientists and evolves as AI capabilities change. Its underlying question has stayed constant: as AI takes on more research execution and parts of exploration, how do researchers continue to shape questions, exercise judgment, develop theory, and preserve the knowledge traditions of their fields?
 
-## Other features and capabilities
+That continuity shows in how the product itself has grown. In 2025, it began as an environmental psychology knowledge base and a thinking partner for theory innovation. As agents became capable of acting directly on files and tools in 2026, Alt Theory expanded into a desktop workspace around an ongoing research loop—understanding a problem, working with evidence and local files, exploring alternative branches, and returning without losing the inquiry's continuity.
 
-- Run multiple agent sessions and related conversations at the same time.
-- Import supported conversation histories, including compacted sessions and supported image and tool records. The imported-session Skill helps Alt recognize missing source context, environmental changes, and the user's new direction.
-- Keep Branches, BTW conversations, and subagents as distinct, inspectable session records rather than flattening them into one transcript.
-- Delete conversations into Settings → Trash, restore them during the 30-day recovery period, or permanently delete them; comparison Branches remain independently retainable.
-- Let subagents communicate with the main agent and user, and promote a useful subagent or side conversation when it becomes a better main direction.
-- Work with local folders, attachments, documents, images, live search, R/Python analysis, and file-producing tasks through available tools and visible permission boundaries.
-- Choose among supported models and providers rather than tying the product to one model vendor.
-- Use the interface in English, 简体中文, or 繁體中文（香港）.
-
-For models that tend to stop or wait passively, Alt Theory's behavior keeps them moving by the smallest grounded step rather than stopping at acknowledgement. A knowledge-base-making Skill remains a future direction.
-
-![Import and continue an existing agent conversation](docs/assets/readme/alt-theory-import.png)
-
-See [Known limitations](docs/en/references/troubleshooting.md) for current format and integration boundaries.
+As multi-agent execution has grown even faster and more autonomous, the focus has extended another step: helping researchers carry aligned judgment across compaction and weeks, turn recurring standards into reusable prompts, skills, and readable knowledge bases, and keep comprehension debt from quietly hollowing out their own understanding. The interface and methods will keep evolving as models change, while that core concern remains the same.
 
 ## Download and launch
 
+Alt Theory is free desktop software for Windows x64 and macOS Apple Silicon (no Node.js or command-line setup required). Model usage is billed directly by whichever provider you configure.
+
 | Platform | Status |
 |---|---|
-| Windows x64 | **[Download Beta](https://github.com/syuan-research/alt-theory/releases)** |
-| macOS Apple Silicon | **[Download Beta](https://github.com/syuan-research/alt-theory/releases)** |
-| Linux, Intel Macs, and other architectures | Not currently claimed |
+| Windows x64 | **[Download latest release](https://github.com/syuan-research/alt-theory/releases)** |
+| macOS Apple Silicon | **[Download latest release](https://github.com/syuan-research/alt-theory/releases)** |
+| Linux, Intel Macs, and other architectures | Not currently supported |
 
-### Windows: download and launch
+### Windows x64
 
-1. Download the Windows Beta from the [GitHub Release page](https://github.com/syuan-research/alt-theory/releases).
-2. Extract the complete `AltTheory` folder. This is a folder app, not an installer. If extraction fails, extract into a folder with a shorter path (Windows enforces a maximum path length).
-3. Open the folder and run `AltTheory.exe`.
+1. Download the Windows archive from the [GitHub Releases page](https://github.com/syuan-research/alt-theory/releases).
+2. Extract the full `AltTheory` folder (it is a portable folder app, not an installer; if extraction hits Windows' path-length limit, extract into a shorter path such as `D:\Apps\AltTheory`).
+3. Run `AltTheory.exe`.
 
-The Beta is not code-signed. Windows SmartScreen may show an unidentified-app warning; choose **More info → Run anyway** only when the download came from this repository's GitHub Release. The release includes a SHA-256 checksum for verification.
+The app is not currently code-signed. If Windows SmartScreen warns about an unrecognized app, verify the download came from this repository's Releases page (SHA-256 checksums are included), then choose **More info → Run anyway**.
 
-### macOS: download and launch
+### macOS (Apple Silicon)
 
-1. Download the macOS Beta from the [GitHub Release page](https://github.com/syuan-research/alt-theory/releases).
-2. Unpack the complete `AltTheory` folder in Downloads. It contains `AltTheory.app` and `Fix-Open.command`.
-3. Right-click `Fix-Open.command`, choose **Open**, then confirm **Open**.
-4. Open `AltTheory.app`. Go to **System Settings → Privacy & Security → Open Anyway**, authenticate, and confirm **Open**. Move the app to Applications if desired.
+1. Download the macOS archive from the [GitHub Releases page](https://github.com/syuan-research/alt-theory/releases).
+2. Extract the full `AltTheory` folder in Downloads (contains `AltTheory.app` and `Fix-Open.command`).
+3. Right-click `Fix-Open.command`, choose **Open**, and confirm.
+4. Open `AltTheory.app`. In **System Settings → Privacy & Security**, click **Open Anyway**, authenticate, and confirm. Move the app to Applications if desired.
 
-Alternatively, run `xattr -dr com.apple.quarantine "$HOME/Downloads/AltTheory/AltTheory.app"` in Terminal; replace the path if needed. Use either fix only for a ZIP from this repository's GitHub Release. Apple Silicon only; `BUILD-INFO-mac.txt` carries the SHA-256.
+Alternatively, run `xattr -dr com.apple.quarantine "$HOME/Downloads/AltTheory/AltTheory.app"` in Terminal (only for an archive from this repository's Releases; check `BUILD-INFO-mac.txt` for the SHA-256).
 
-Node.js and npm are **not** required when using the downloaded app.
+## First launch and connecting a model
 
-## First launch
+Alt Theory opens straight into a conversation. Before sending your first message, open **Settings → Models** and connect at least one provider via **official account sign-in (OAuth)** (OpenRouter, Grok, ChatGPT (Codex), GitHub Copilot, Kimi For Coding) or an **API key** (quick-setup presets or custom endpoints).
 
-Alt Theory opens directly into a conversation. Before the first conversation can run, configure at least one model in **Settings → Models**—either with an API key or a supported subscription sign-in.
+To update later, close Alt Theory, extract the new release into a fresh folder, and launch it. Conversations, settings, prompts, and bookmarks live in a separate local data directory and are preserved across updates.
 
-Alt Theory supplies the workspace, behavior, and tools; the model comes from the provider you configure. The software is free, while model use is billed under that provider's terms.
+## Documentation and help
 
-- [Install and first launch](docs/en/README.md)
-- [Models, providers, and access](docs/en/references/models-and-providers.md)
-- [Start your first conversation](docs/en/features/conversations.md)
+Full bilingual documentation ships inside the app and in this repository:
 
-## Local data, permissions, and updates
+- **Getting Started**: [Overview](docs/en/getting-started/overview.md) · [Download, install, and connect a model](docs/en/getting-started/install-and-setup.md) · [Quickstart and workspace overview](docs/en/getting-started/quickstart.md)
+- **Guides**: [Multi-thread collaboration](docs/en/guides/multi-thread-collaboration.md) · [Projects, files, and the right pane](docs/en/guides/projects-files-and-right-pane.md) · [Prompts, skills, and knowledge bases](docs/en/guides/prompts-skills-and-kb.md) · [Continuity and reuse](docs/en/guides/continuity-and-reuse.md) · [Comprehension debt](docs/en/guides/understanding-debt.md)
+- **Features & References**: [Full English documentation](docs/en/README.md) · [简体中文完整文档](docs/zh-Hans/README.md) · [Major updates](docs/en/major-updates.md) · [Troubleshooting](docs/en/references/troubleshooting.md)
 
-Conversations and configuration are stored locally outside the app folder. The configured model receives the conversation content needed to reply; searches contact the selected search services. Nothing else is exported unless the user chooses to export it.
+Inside the app, open **Help → Help center** to browse features, tips, and built-in skills, or click **Help → Ask Alt** to start a conversation prefilled with the `alt-theory-help` skill grounded in the current docs.
 
-File and command actions remain visible and use approval boundaries. Start with a non-sensitive working folder until those boundaries are familiar.
+## Local data and privacy
 
-To update the folder app: close Alt Theory, extract the new release into a new folder, and run the new `AltTheory.exe`. If extraction fails, extract into a folder with a shorter path (Windows enforces a maximum path length). Replacing the app folder does not delete the separate conversation/configuration data directory.
-
-- [Working folders, files, and paths](docs/en/features/projects-folders-and-files.md)
-- [Permissions and agent activity](docs/en/features/permissions-and-safety.md)
-- [Compatibility and updates](docs/en/references/troubleshooting.md)
-
-## Help and troubleshooting
-
-Use **alt-theory-help** in an ordinary conversation for provider, key, model, and missing-tool setup. Help → Ask Alt opens a new-conversation draft with the skill prefilled; add your question and send it. The skill answers from current documentation. The same Help menu also opens the non-conversational Help center.
-
-- [Common questions](docs/en/references/troubleshooting.md)
-- [Provider and model troubleshooting](docs/en/references/models-and-providers.md)
-- [Imports and cross-harness continuity](docs/en/features/import.md)
-- [Full English documentation](docs/en/README.md)
-- [简体中文文档](docs/zh-Hans/README.md)
-
-A useful bug report includes what you did, what happened, what you expected, the Alt Theory version and platform, and whether the conversation was imported or had compacted.
+Conversations, bookmarks, saved prompts, and configuration stay locally on your machine outside the app folder. Your configured model provider receives only the conversation content needed to generate replies, and web search contacts whichever search service you enable. File writes and commands stay visible under your chosen permission level.
 
 ## Build from source
 
-This is the secondary path for developers and users who want to inspect or package the app themselves. Build desktop artifacts on the matching operating system. The current Windows build is tested with Node.js 24 and npm 11; root dependencies install with pnpm, fetched by `npx`.
+For developers who want to inspect or package the desktop app directly (tested on Windows with Node.js 24 and npm 11; root dependencies install with pnpm via `npx`):
 
 ```bash
 git clone https://github.com/syuan-research/alt-theory.git
@@ -179,9 +135,7 @@ npm --prefix alt-theory-app/frontend ci
 npm run build:electron
 ```
 
-On Windows, the unpacked app is written to `dist/win-unpacked/`. For packaging, known compiler diagnostics, required output checks, and macOS commands, use the [canonical desktop bundle guide](development/releases/release-standard.md).
-
-Useful development commands:
+On Windows, the unpacked desktop app is written to `dist/win-unpacked/`. See [development/releases/release-standard.md](development/releases/release-standard.md) for packaging checks and macOS commands.
 
 ```bash
 npm run dev:web:local
@@ -191,13 +145,13 @@ npm run test:frontend
 
 ## Repository map
 
-- `alt-theory-app/` — session engine, web server, and frontend.
-- `agent-assets/` — runtime identity, roles, skills, knowledge bases, and guidance.
-- `electron/` and `scripts/` — desktop runtime and packaging.
-- `docs/en/`, `docs/zh-Hans/` — user documentation.
-- `development/architecture/` — current technical architecture.
-- `development/releases/` — release and packaging evidence.
+- `alt-theory-app/` — session engine, web server, and desktop frontend.
+- `agent-assets/` — runtime principles (Soul), roles, bundled skills, and knowledge bases.
+- `electron/` and `scripts/` — Electron shell and packaging scripts.
+- `docs/en/` and `docs/zh-Hans/` — bilingual user documentation and visuals.
+- `development/architecture/` — technical architecture and design decisions.
+- `development/releases/` — release and packaging standards.
 
 ## License
 
-Alt Theory software is available under the MIT License. Original documentation and agent assets are available under CC BY 4.0. See [LICENSE.md](LICENSE.md) for path coverage and third-party notices.
+Alt Theory software is released under the MIT License. Original documentation and agent assets are released under CC BY 4.0. See [LICENSE.md](LICENSE.md) for path coverage and third-party notices.
