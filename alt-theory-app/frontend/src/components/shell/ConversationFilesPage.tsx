@@ -602,6 +602,9 @@ export function ConversationFilesPage() {
                                   if (selected?.absolutePath.toLowerCase().startsWith(folderPath.toLowerCase())) {
                                     setSelected(null);
                                   }
+                                  if (app.presetButtons.includes(skill.name)) {
+                                    app.setPresetButtons(app.presetButtons.filter((id) => id !== skill.name));
+                                  }
                                   return app.refreshDiscovery();
                                 })
                                 .catch((reason) => setNotice(reason instanceof Error ? reason.message : String(reason)));
@@ -933,7 +936,8 @@ export function ConversationFilesPage() {
   };
 
   return (
-    <div className="assets-center">
+    <div className="settings">
+    <div className="set-body assets-center">
       {/* Pane 1: Category navigation */}
       <nav className="assets-nav" aria-label={t("Assets")}>
         <div className="assets-nav-title">{t("Assets")}</div>
@@ -1243,7 +1247,7 @@ export function ConversationFilesPage() {
                 mode={previewMode}
                 onModeChange={setPreviewMode}
                 onSaved={() => {
-                  if (category === "prompts" || category === "skills") {
+                  if (selected.key.startsWith("prompt:") || selected.key.startsWith("skill")) {
                     void app.refreshDiscovery();
                   }
                 }}
@@ -1260,6 +1264,7 @@ export function ConversationFilesPage() {
       </div>
 
       {menu.element}
+    </div>
     </div>
   );
 }

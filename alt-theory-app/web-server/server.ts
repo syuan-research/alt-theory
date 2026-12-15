@@ -719,6 +719,12 @@ function assembleAltTheoryServer(
       layout: settings.steer?.layout ?? "single",
     });
   });
+  const DEFAULT_STEER_BUTTONS = [
+    "at-adaptive-aligning",
+    "at-show-working-understanding",
+    "at-clear-misunderstanding",
+    "at-guided-next-steps",
+  ];
   app.put("/api/settings/steer", (req, res) => {
     const body = req.body as { buttons?: unknown; layout?: unknown };
     const current = readAppSettings(dataDir);
@@ -731,7 +737,7 @@ function assembleAltTheoryServer(
               .filter(Boolean),
           ),
         ]
-      : (current.steer?.buttons ?? []);
+      : (current.steer?.buttons ?? [...DEFAULT_STEER_BUTTONS]);
     const nextLayout: "single" | "two-row" =
       body.layout === "two-row" || body.layout === "single"
         ? body.layout
@@ -746,7 +752,7 @@ function assembleAltTheoryServer(
     const current = readAppSettings(dataDir);
     if (!pinToSteer) return current.steer ?? null;
     const id = promptButtonId(promptName);
-    const buttons = current.steer?.buttons ? [...current.steer.buttons] : [];
+    const buttons = current.steer?.buttons ? [...current.steer.buttons] : [...DEFAULT_STEER_BUTTONS];
     if (!buttons.includes(id)) buttons.push(id);
     const steer = { buttons, layout: current.steer?.layout ?? ("single" as const) };
     writeAppSettings(dataDir, { ...current, steer });

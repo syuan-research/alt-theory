@@ -238,7 +238,9 @@ function TextFilePreview({
       // Leaving the file (another file, conversation, closing the pane)
       // saves at once; a failure keeps the draft for the next visit.
       if (getFileView(loadKey)?.editable && !hasFileConflict(loadKey) && canPersist && getDraft(loadKey) !== null) {
-        persist(owner, fileRef, loadKey, {}, absolutePath).catch(() => undefined);
+        persist(owner, fileRef, loadKey, {}, absolutePath)
+          .then((done) => { if (done) onSavedRef.current?.(done.result); })
+          .catch(() => undefined);
       }
     };
   }, [key, absolutePath, media && active === "rendered"]);

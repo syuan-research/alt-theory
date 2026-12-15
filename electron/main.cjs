@@ -335,7 +335,7 @@ ipcMain.handle("alt:pickFiles", async () => {
   return result.canceled ? [] : result.filePaths;
 });
 ipcMain.handle("alt:revealPath", (_event, target) => {
-  if (typeof target === "string" && target) shell.showItemInFolder(target);
+  if (typeof target === "string" && target) shell.showItemInFolder(path.normalize(target));
 });
 // Explicit user action: use the operating system's normal file association.
 // Agent-written files are untrusted, so types that run on open are revealed

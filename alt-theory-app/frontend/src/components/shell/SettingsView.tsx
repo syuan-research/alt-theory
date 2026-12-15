@@ -1821,7 +1821,12 @@ function SkillsPanel() {
                           onConfirm: () => {
                             void desktopFiles()
                               ?.trashSkill?.(skillPath)
-                              .then(() => app.refreshDiscovery())
+                              .then(() => {
+                                if (app.presetButtons.includes(skill.name)) {
+                                  app.setPresetButtons(app.presetButtons.filter((id) => id !== skill.name));
+                                }
+                                return app.refreshDiscovery();
+                              })
                               .catch((reason) => setNotice(reason instanceof Error ? reason.message : String(reason)));
                           },
                         });

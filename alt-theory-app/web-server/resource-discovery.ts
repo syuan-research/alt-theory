@@ -156,12 +156,13 @@ export function discoverSkillResources(options: {
     for (const skill of result.skills) {
       if (seenPaths.has(skill.filePath)) continue;
       seenPaths.add(skill.filePath);
+      const isFolderSkill = basename(skill.filePath).toLowerCase() === "skill.md";
       skills.push({
         name: skill.name,
         displayName: source === "alt-theory" ? `${skill.name.replace(/^at-/, "")} (Alt Theory)` : skill.name,
         description: skill.description,
         path: skill.filePath,
-        folderPath: resolve(dirname(skill.filePath)),
+        ...(isFolderSkill ? { folderPath: resolve(dirname(skill.filePath)) } : {}),
         files: listSkillDirectoryFiles(skill.filePath),
         source,
         sourceLabel,
@@ -181,12 +182,13 @@ export function discoverSkillResources(options: {
     seenPaths.add(skill.filePath);
     const matchingRoot = configuredSkillPaths.find((root) => isPathInside(resolve(root), resolve(skill.filePath)));
     const sourceLabel = matchingRoot ? folderLabelForSkillDir(matchingRoot) : folderLabelForSkillDir(dirname(skill.filePath));
+    const isFolderSkill = basename(skill.filePath).toLowerCase() === "skill.md";
     skills.push({
       name: skill.name,
       displayName: skill.name,
       description: skill.description,
       path: skill.filePath,
-      folderPath: resolve(dirname(skill.filePath)),
+      ...(isFolderSkill ? { folderPath: resolve(dirname(skill.filePath)) } : {}),
       files: listSkillDirectoryFiles(skill.filePath),
       source: "pi-user",
       sourceLabel,
