@@ -2410,3 +2410,24 @@
 .prompt-quick-actions { display: flex; align-items: center; gap: 6px; }
 .prompt-quick-save { border: none; background: var(--blue-500); color: #fff; border-radius: var(--radius-md); padding: 5px 12px; font-size: var(--fs-secondary); cursor: pointer; font-weight: 500; }
 .prompt-quick-save:disabled { opacity: 0.5; cursor: default; }
+
+/* --- Help center two-tab layout (v2.3) --- */
+.help-ask-bar { display: flex; align-items: center; gap: 8px; }
+.help-search-input { flex: 1; height: 34px; padding: 0 11px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); color: var(--ink); font-size: var(--fs-secondary); outline: none; }
+.help-search-input:focus { border-color: var(--blue-500); }
+.help-tabs-card { display: flex; flex-direction: column; gap: 12px; }
+.help-tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+.help-tab { border: none; background: transparent; color: var(--text-2); padding: 5px 11px; border-radius: var(--radius-md); font-size: var(--fs-secondary); cursor: pointer; }
+.help-tab:hover { color: var(--ink); background: var(--hover); }
+.help-tab.active { background: var(--deck-blue); color: var(--blue-700); font-weight: 600; }
+.help-list { display: flex; flex-direction: column; gap: 16px; }
+.help-group { display: flex; flex-direction: column; gap: 4px; }
+.help-group-title { font-size: var(--fs-micro); font-weight: 600; color: var(--text-3); padding: 0 8px 4px; }
+.help-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 8px; border-radius: var(--radius-md); }
+.help-row:hover { background: var(--hover); }
+.help-row-copy { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.help-row-title { font-size: var(--fs-body); font-weight: 600; color: var(--ink); display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.help-row-desc { font-size: var(--fs-secondary); color: var(--text-2); line-height: 1.55; }
+.help-skill-pill { font-size: var(--fs-micro); font-weight: 400; color: var(--text-3); background: var(--hover); padding: 1px 6px; border-radius: var(--radius-sm); }
+.help-learn-btn { flex: none; opacity: 0; transition: opacity 0.12s; }
+.help-row:hover .help-learn-btn, .help-row:focus-within .help-learn-btn { opacity: 1; }

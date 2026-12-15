@@ -84,7 +84,7 @@ import {
 } from "@/api/sessions";
 import { folderLabel, sessionTitle } from "@/lib/sessionList";
 import { NEW_DRAFT, updateDraft } from "@/lib/draft";
-import { GENERAL_TIPS, productTipText } from "@/config/productTips";
+import { GENERAL_TIPS, TIP_CATEGORY_LABELS, productTipText } from "@/config/productTips";
 
 // Panel keys for the validity fallback below. The nav rows themselves render
 // in the shared left rail (SettingsRail in LeftNav.tsx) since the hoist.
@@ -2031,59 +2031,155 @@ function AboutPanel() {
 }
 
 function FeaturesPanel() {
+  const app = useApp();
   const main = useMainView();
   const shell = useShell();
+  const [tab, setTab] = useState<"features" | "skills">("features");
+  const [query, setQuery] = useState("");
+
+  const q = query.trim().toLowerCase();
+  const askAlt = (question?: string) => {
+    shell.openApp();
+    main.askAboutAlt(question);
+  };
+
+  const filteredTips = useMemo(
+    () =>
+      GENERAL_TIPS.filter((tip) => {
+        if (!q) return true;
+        return (
+          t(tip.title).toLowerCase().includes(q) ||
+          productTipText(tip).toLowerCase().includes(q)
+        );
+      }),
+    [q],
+  );
+
+  const skills = useMemo(
+    () =>
+      (app.discovery?.skills ?? [])
+        .filter((skill) => skill.enabled !== false)
+        .filter((skill) => {
+          if (!q) return true;
+          const label = skill.displayName ?? skill.name;
+          return (
+            label.toLowerCase().includes(q) ||
+            skill.name.toLowerCase().includes(q) ||
+            (skill.description ?? "").toLowerCase().includes(q)
+          );
+        }),
+    [app.discovery, q],
+  );
+
   return (
-    <div className="set-panel">
+    <div className="set-panel help-panel">
       <h2>{t("Help center")}</h2>
-      <p className="sub">{t("Browse guides and other resources.")}</p>
-      <Button
-        className="help-ask"
-        onClick={() => {
-          shell.openApp();
-          main.askAboutAlt();
-        }}
-      >
-        <i className="ph ph-chats-circle" />
-        {t("Ask Alt")}
-      </Button>
-      <div className="set-card">
-        <h4>{t("Do concrete work on your materials")}</h4>
-        <p>
-          {t("Alt can work with files, find sources, and produce documents.")}
-        </p>
+      <p className="sub">{t("Browse features and skills, or ask Alt directly.")}</p>
+
+      <div className="help-ask-bar">
+        <input
+          type="text"
+          className="help-search-input"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={t("Filter features and skills, or type a question for Alt…")}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && query.trim()) askAlt(query.trim());
+          }}
+        />
+        <Button className="help-ask" onClick={() => askAlt(query.trim() || undefined)}>
+          <i className="ph ph-chats-circle" />
+          {t("Ask Alt")}
+        </Button>
       </div>
-      <div className="set-card">
-        <h4>{t("Compare different lines of inquiry")}</h4>
-        <p>
-          {t("AI answers vary with the prompt and model. Edit the question and model to compare another answer.")}
-        </p>
-      </div>
-      <div className="set-card">
-        <h4>{t("Delegate parts of a task")}</h4>
-        <p>
-          {t("Subagents can handle bounded tasks or independently propose candidate answers. They appear in related conversations, where you can message them.")}
-        </p>
-      </div>
-      <div className="set-card">
-        <h4>{t("Use roles, knowledge sets, and skills")}</h4>
-        <p>
-          {t("Roles shape how Alt interprets situations and identifies priorities; knowledge sets provide domain knowledge; skills provide reusable ways of working.")}
-        </p>
-      </div>
-      <div className="set-card">
-        <h4>{t("Keep side paths without losing the main conversation")}</h4>
-        <p>
-          {t("Branch and BTW keep related conversations alongside. Use BTW for questions and explanations about a conversation without affecting its main thread.")}
-        </p>
-      </div>
-      <div className="set-card help-tip-catalog">
-        <h4>{t("Tips shown while Alt works")}</h4>
-        <ul>
-          {GENERAL_TIPS.map((tip) => (
-            <li key={tip.id}>{productTipText(tip)}</li>
-          ))}
-        </ul>
+
+      <div className="set-card help-tabs-card">
+        <div className="help-tabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "features"}
+            className={`help-tab${tab === "features" ? " active" : ""}`}
+            onClick={() => setTab("features")}
+          >
+            {t("Features & tips")} ({filteredTips.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "skills"}
+            className={`help-tab${tab === "skills" ? " active" : ""}`}
+            onClick={() => setTab("skills")}
+          >
+            {t("Skills & triggers")} ({skills.length})
+          </button>
+        </div>
+
+        {tab === "features" ? (
+          <div className="help-list">
+            {filteredTips.length === 0 ? (
+              <p className="sub">{t("No matching entries. Click Ask Alt to ask directly.")}</p>
+            ) : (
+              TIP_CATEGORY_LABELS.map((cat) => {
+                const items = filteredTips.filter((tip) => tip.category === cat.key);
+                if (!items.length) return null;
+                return (
+                  <div className="help-group" key={cat.key}>
+                    <div className="help-group-title">{t(cat.label)}</div>
+                    {items.map((tip) => {
+                      const title = t(tip.title);
+                      const desc = productTipText(tip);
+                      return (
+                        <div className="help-row" key={tip.id}>
+                          <div className="help-row-copy">
+                            <div className="help-row-title">{title}</div>
+                            <div className="help-row-desc">{desc}</div>
+                          </div>
+                          <button
+                            type="button"
+                            className="flat help-learn-btn"
+                            onClick={() => askAlt(t("Tell me more about: {topic}", { topic: title }))}
+                          >
+                            {t("Learn more")}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        ) : (
+          <div className="help-list">
+            {skills.length === 0 ? (
+              <p className="sub">{t("No matching skills.")}</p>
+            ) : (
+              skills.map((skill) => {
+                const label = skill.displayName ?? skill.name;
+                return (
+                  <div className="help-row" key={skill.name}>
+                    <div className="help-row-copy">
+                      <div className="help-row-title">
+                        <span>{label}</span>
+                        <span className="help-skill-pill">/{skill.name}</span>
+                        {skill.sourceLabel ? <span className="help-skill-pill">{skill.sourceLabel}</span> : null}
+                      </div>
+                      {skill.description ? <div className="help-row-desc">{skill.description}</div> : null}
+                    </div>
+                    <button
+                      type="button"
+                      className="flat help-learn-btn"
+                      onClick={() => askAlt(t("Tell me more about the skill /{name}", { name: skill.name }))}
+                    >
+                      {t("Learn more")}
+                    </button>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

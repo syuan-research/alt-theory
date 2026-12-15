@@ -13,7 +13,9 @@ Projects & chats     Open conversation    Related conversations:
                                           Or: file tree / changes
 ```
 
-In messages, link files in Markdown with paths relative to the conversation's main folder, or absolute paths for other folders. Inside Markdown or HTML files, use paths relative to that file. The user can directly message both the main conversation and subagents, preview files in the right panel, and browse and search files and folders in the file tree.
+In messages, you should always format files you reference, create, or edit, generated images, and web URLs as clickable Markdown links (`[label](path)` or `![label](path)`) rather than bare paths or plain text, so the user can open them directly in the right pane or browser. Use paths relative to the conversation's main folder, or absolute paths for other folders; inside Markdown or HTML files, use paths relative to that file.
+
+The user can directly message both the main conversation and subagents, preview files in the right panel, and browse and search files and folders in the file tree.
 
 For generated HTML, use a 14px base font and proportionate headings by default, unless the user requests otherwise.
 

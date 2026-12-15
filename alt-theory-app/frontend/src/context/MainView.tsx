@@ -60,7 +60,7 @@ export interface MainViewValue {
   startNewSession: (projectDir?: string | null) => void;
   compactCurrentSession: () => void;
   forkCurrentSession: (purpose: "fork" | "side", seedPrompt?: string) => void;
-  askAboutAlt: () => void;
+  askAboutAlt: (question?: string) => void;
   duplicateSession: (sessionId: string) => void;
   /** Draft for a just-created child; helper sends immediately, compare waits. */
   childSeed: { sessionId: string; text: string; autoSend: boolean } | null;
@@ -345,14 +345,17 @@ export function MainViewProvider({ children }: { children: ReactNode }) {
     [conv, sessionId],
   );
 
-  const askAboutAlt = useCallback(() => {
+  const askAboutAlt = useCallback((question?: string) => {
     if (!conv.startNew()) return;
     dispatchDesk({ type: "clearCenter" });
+    const topic = question?.trim();
     updateDraft(NEW_DRAFT, (draft) => ({
       ...draft,
-      text: draft.text.startsWith("/skill:at-alt-theory-help")
-        ? draft.text
-        : `/skill:at-alt-theory-help ${draft.text}`,
+      text: topic
+        ? `/skill:at-alt-theory-help ${topic}`
+        : draft.text.startsWith("/skill:at-alt-theory-help")
+          ? draft.text
+          : `/skill:at-alt-theory-help ${draft.text}`,
     }));
   }, [conv, dispatchDesk]);
 
