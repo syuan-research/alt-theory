@@ -17,28 +17,36 @@ export function MenuSelect(props: {
   const { value, options, onChange, ariaLabel, disabled } = props;
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLSpanElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!open) return;
-    const onDocClick = (event: MouseEvent) => {
+    const closeOnOutsidePress = (event: PointerEvent) => {
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
     };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("click", onDocClick);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("click", onDocClick);
-      document.removeEventListener("keydown", onKey);
-    };
+    document.addEventListener("pointerdown", closeOnOutsidePress, true);
+    return () => document.removeEventListener("pointerdown", closeOnOutsidePress, true);
   }, [open]);
 
   const current = options.find((option) => option.value === value);
   return (
-    <span className="msel" ref={rootRef}>
+    <span
+      className="msel"
+      ref={rootRef}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+      }}
+      onKeyDown={(event) => {
+        if (!open || event.key !== "Escape" || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setOpen(false);
+        triggerRef.current?.focus();
+      }}
+    >
       <button
         type="button"
+        ref={triggerRef}
         className="msel-trigger"
         aria-label={ariaLabel}
         aria-expanded={open}
@@ -50,17 +58,19 @@ export function MenuSelect(props: {
       </button>
       <div className={`menu msel-menu${open ? " on" : ""}`}>
         {options.map((option) => (
-          <div
+          <button
             key={option.value}
+            type="button"
             className="mi"
             onClick={() => {
               setOpen(false);
+              triggerRef.current?.focus();
               if (option.value !== value) onChange(option.value);
             }}
           >
             <span>{option.label}</span>
             {option.value === value ? <i className="ph ph-check check" aria-hidden="true" /> : null}
-          </div>
+          </button>
         ))}
       </div>
     </span>

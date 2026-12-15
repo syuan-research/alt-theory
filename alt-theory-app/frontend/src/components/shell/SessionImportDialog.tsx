@@ -441,15 +441,26 @@ export function SessionImportDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="session-import-title"
-        className="ui-dialog max-h-[calc(100vh-2rem)] w-full max-w-2xl overflow-y-auto p-5"
+        className="ui-dialog max-h-[calc(100vh-2rem)] w-full max-w-2xl overflow-y-auto p-5 pt-0 [-webkit-app-region:no-drag]"
         onClick={(event) => event.stopPropagation()}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
+        }}
       >
-        <h2 id="session-import-title" className="text-[length:var(--fs-title)] font-semibold text-ink">
-          {t("Import a conversation")}
-        </h2>
-        <label className="mt-4 block text-sm font-medium text-ink">
-          {t("Source")}
-          <span className="mt-1 block">
+        <header className="sticky top-0 z-[51] -mx-5 flex items-center justify-between gap-2 bg-[var(--surface)] px-5 pt-4 pb-2">
+          <h2 id="session-import-title" className="text-[length:var(--fs-title)] font-semibold text-ink">
+            {t("Import a conversation")}
+          </h2>
+          <Button variant="ghost" autoFocus aria-label={t("Close")} onClick={onClose}>
+            <i className="ph ph-x" aria-hidden="true" />
+          </Button>
+        </header>
+        <div className="mt-2 text-sm font-medium text-ink">
+          <div>{t("Source")}</div>
+          <div className="mt-1">
             <MenuSelect
               ariaLabel={t("Source")}
               value={harness}
@@ -468,8 +479,8 @@ export function SessionImportDialog({
                 setProjectOverride("");
               }}
             />
-          </span>
-        </label>
+          </div>
+        </div>
 
         <label className="mt-3 block text-sm font-medium text-ink">
           {t("Search")}
@@ -481,7 +492,7 @@ export function SessionImportDialog({
             disabled={busy}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+              if (event.key !== "Escape" || event.nativeEvent.isComposing || !query) return;
               event.preventDefault();
               event.stopPropagation();
               setQuery("");
@@ -617,8 +628,8 @@ export function SessionImportDialog({
               supplementSummary={supplementSummary}
             />
             {(result.projectCandidates?.length ?? 0) > 1 ? (
-              <label className="mt-3 block">
-                {t("Destination project")}
+              <div className="mt-3">
+                <div>{t("Destination project")}</div>
                 <MenuSelect
                   ariaLabel={t("Destination project")}
                   value={projectOverride || result.projectId || ""}
@@ -629,7 +640,7 @@ export function SessionImportDialog({
                   }))}
                   onChange={setProjectOverride}
                 />
-              </label>
+              </div>
             ) : result.workspacePrimaryDir ? (
               <p className="mt-3 text-text-secondary" data-tip={result.workspacePrimaryDir}>
                 {t("Project: {name}", { name: result.projectCandidates?.[0]?.name || folderLabel(result.workspacePrimaryDir) })}
