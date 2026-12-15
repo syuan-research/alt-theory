@@ -84,7 +84,7 @@ import {
 } from "@/api/sessions";
 import { folderLabel, sessionTitle } from "@/lib/sessionList";
 import { NEW_DRAFT, updateDraft } from "@/lib/draft";
-import { GENERAL_TIPS, TIP_CATEGORY_LABELS, productTipText } from "@/config/productTips";
+import { BUNDLED_SKILL_GUIDES, GENERAL_TIPS, TIP_CATEGORY_LABELS, productTipText } from "@/config/productTips";
 
 // Panel keys for the validity fallback below. The nav rows themselves render
 // in the shared left rail (SettingsRail in LeftNav.tsx) since the hoist.
@@ -2031,7 +2031,6 @@ function AboutPanel() {
 }
 
 function FeaturesPanel() {
-  const app = useApp();
   const main = useMainView();
   const shell = useShell();
   const [tab, setTab] = useState<"features" | "skills">("features");
@@ -2057,24 +2056,21 @@ function FeaturesPanel() {
 
   const skills = useMemo(
     () =>
-      (app.discovery?.skills ?? [])
-        .filter((skill) => skill.enabled !== false)
-        .filter((skill) => {
-          if (!q) return true;
-          const label = skill.displayName ?? skill.name;
-          return (
-            label.toLowerCase().includes(q) ||
-            skill.name.toLowerCase().includes(q) ||
-            (skill.description ?? "").toLowerCase().includes(q)
-          );
-        }),
-    [app.discovery, q],
+      BUNDLED_SKILL_GUIDES.filter((skill) => {
+        if (!q) return true;
+        return (
+          t(skill.label).toLowerCase().includes(q) ||
+          skill.name.toLowerCase().includes(q) ||
+          t(skill.summary).toLowerCase().includes(q)
+        );
+      }),
+    [q],
   );
 
   return (
     <div className="set-panel help-panel">
       <h2>{t("Help center")}</h2>
-      <p className="sub">{t("Browse features and skills, or ask Alt directly.")}</p>
+      <p className="sub">{t("Browse features and built-in skills, or ask Alt directly.")}</p>
 
       <div className="help-ask-bar">
         <input
@@ -2111,7 +2107,7 @@ function FeaturesPanel() {
             className={`help-tab${tab === "skills" ? " active" : ""}`}
             onClick={() => setTab("skills")}
           >
-            {t("Skills & triggers")} ({skills.length})
+            {t("Built-in skills")} ({skills.length})
           </button>
         </div>
 
@@ -2126,6 +2122,7 @@ function FeaturesPanel() {
                 return (
                   <div className="help-group" key={cat.key}>
                     <div className="help-group-title">{t(cat.label)}</div>
+                    <div className="help-group-intro">{t(cat.intro)}</div>
                     {items.map((tip) => {
                       const title = t(tip.title);
                       const desc = productTipText(tip);
@@ -2152,31 +2149,30 @@ function FeaturesPanel() {
           </div>
         ) : (
           <div className="help-list">
+            <div className="help-group-intro">
+              {t("Built-in skills ship with Alt Theory and can be triggered from / or the Steer bar. Manage your own skills in Settings → Skills & Prompts.")}
+            </div>
             {skills.length === 0 ? (
               <p className="sub">{t("No matching skills.")}</p>
             ) : (
-              skills.map((skill) => {
-                const label = skill.displayName ?? skill.name;
-                return (
-                  <div className="help-row" key={skill.name}>
-                    <div className="help-row-copy">
-                      <div className="help-row-title">
-                        <span>{label}</span>
-                        <span className="help-skill-pill">/{skill.name}</span>
-                        {skill.sourceLabel ? <span className="help-skill-pill">{skill.sourceLabel}</span> : null}
-                      </div>
-                      {skill.description ? <div className="help-row-desc">{skill.description}</div> : null}
+              skills.map((skill) => (
+                <div className="help-row" key={skill.name}>
+                  <div className="help-row-copy">
+                    <div className="help-row-title">
+                      <span>{t(skill.label)}</span>
+                      <span className="help-skill-pill">{skill.trigger}</span>
                     </div>
-                    <button
-                      type="button"
-                      className="flat help-learn-btn"
-                      onClick={() => askAlt(t("Tell me more about the skill /{name}", { name: skill.name }))}
-                    >
-                      {t("Learn more")}
-                    </button>
+                    <div className="help-row-desc">{t(skill.summary)}</div>
                   </div>
-                );
-              })
+                  <button
+                    type="button"
+                    className="flat help-learn-btn"
+                    onClick={() => askAlt(t("Tell me more about the skill /{name}", { name: skill.name }))}
+                  >
+                    {t("Learn more")}
+                  </button>
+                </div>
+              ))
             )}
           </div>
         )}

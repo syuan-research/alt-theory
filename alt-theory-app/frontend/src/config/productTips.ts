@@ -208,12 +208,115 @@ const general: ProductTip[] = [
   },
 ];
 
-export const TIP_CATEGORY_LABELS: Array<{ key: TipCategory; label: string }> = [
-  { key: "conversations", label: localized("Conversations & comparison") },
-  { key: "steer", label: localized("Steer, prompts & planning") },
-  { key: "files", label: localized("Files, drafts & bookmarks") },
-  { key: "subagents", label: localized("Subagents & cross-chat") },
-  { key: "settings", label: localized("Settings & help") },
+export const TIP_CATEGORY_LABELS: Array<{ key: TipCategory; label: string; intro: string }> = [
+  {
+    key: "conversations",
+    label: localized("Conversations & comparison"),
+    intro: localized("Explore multiple directions, switch models mid-thread, and recover earlier context without losing your main line of thought."),
+  },
+  {
+    key: "steer",
+    label: localized("Steer, prompts & planning"),
+    intro: localized("Keep reusable skills, saved prompts, and living plan records close to the composer so recurring workflows stay consistent."),
+  },
+  {
+    key: "files",
+    label: localized("Files, drafts & bookmarks"),
+    intro: localized("Work directly on drafts, tables, web previews, and saved excerpts in the right pane and drag them into the conversation."),
+  },
+  {
+    key: "subagents",
+    label: localized("Subagents & cross-chat"),
+    intro: localized("Split noisy or parallel work into subagents and consult specialist conversations while keeping the main thread compact."),
+  },
+  {
+    key: "settings",
+    label: localized("Settings & help"),
+    intro: localized("Control default folder scope, permissions, helper models, and ask Alt directly when you want to adjust your setup."),
+  },
+];
+
+export interface BundledSkillGuide {
+  name: string;
+  label: string;
+  trigger: string;
+  summary: string;
+}
+
+/** Concise user-facing summaries for built-in skills (half the length of raw LLM frontmatter). */
+export const BUNDLED_SKILL_GUIDES: BundledSkillGuide[] = [
+  {
+    name: "at-adaptive-aligning",
+    label: localized("Adaptive aligning"),
+    trigger: "/at-adaptive-aligning",
+    summary: localized("Clarify goals, boundaries, and assumptions over a few short rounds before starting large or ambiguous work."),
+  },
+  {
+    name: "at-adaptive-planning",
+    label: localized("Adaptive planning"),
+    trigger: "/at-adaptive-planning",
+    summary: localized("Maintain a living plan record that links files and decisions and updates as the work evolves."),
+  },
+  {
+    name: "at-show-working-understanding",
+    label: localized("Show working understanding"),
+    trigger: "/at-show-working-understanding",
+    summary: localized("Have Alt state its current understanding and missing pieces before moving forward."),
+  },
+  {
+    name: "at-clear-misunderstanding",
+    label: localized("Clear misunderstanding"),
+    trigger: "/at-clear-misunderstanding",
+    summary: localized("Pause to locate where you and Alt diverged and realign before continuing."),
+  },
+  {
+    name: "at-guided-next-steps",
+    label: localized("Guided next steps"),
+    trigger: "/at-guided-next-steps",
+    summary: localized("Lay out concrete next options after finishing a stage of work."),
+  },
+  {
+    name: "at-precise-edit",
+    label: localized("Precise edit"),
+    trigger: "/at-precise-edit",
+    summary: localized("Change only the passages you marked while leaving the rest of the document untouched."),
+  },
+  {
+    name: "at-knowledge-base",
+    label: localized("Knowledge base"),
+    trigger: "/at-knowledge-base",
+    summary: localized("Condense long papers into compact structured notes so more literature fits in one discussion."),
+  },
+  {
+    name: "at-conversation-summary",
+    label: localized("Conversation summary"),
+    trigger: "/at-conversation-summary",
+    summary: localized("Write the thread's arc, decisions, and open questions into a shareable Markdown file."),
+  },
+  {
+    name: "at-doc-convert",
+    label: localized("Document conversion"),
+    trigger: "/at-doc-convert",
+    summary: localized("Convert Word, PowerPoint, Excel, or PDF files to Markdown, or export drafts back to document formats."),
+  },
+  {
+    name: "at-web-search",
+    label: localized("Web search"),
+    trigger: "/at-web-search",
+    summary: localized("Look up current or external information online when local materials are not enough."),
+  },
+  {
+    name: "at-page-fetch",
+    label: localized("Page fetch"),
+    trigger: "/at-page-fetch",
+    summary: localized("Extract the readable main text from a web page or online article URL."),
+  },
+  {
+    name: "at-alt-theory-help",
+    label: localized("Alt Theory help"),
+    trigger: "/at-alt-theory-help",
+    summary: localized("Answer feature questions, troubleshoot issues, edit config files, or organize skills."),
+  },
 ];
 
 export const PRODUCT_TIPS: ProductTip[] = [...general];

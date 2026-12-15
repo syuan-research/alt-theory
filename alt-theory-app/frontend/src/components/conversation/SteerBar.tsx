@@ -389,7 +389,15 @@ export function SteerBar({
               {promptEntries.length > 0 ? (
                 promptEntries.map(renderChip)
               ) : (
-                <span className="steer-subrow-empty">{t("No pinned prompts — click gear or drop a .md file")}</span>
+                <button
+                  type="button"
+                  className="steer-empty-add"
+                  data-tip={t("Create a prompt, or drop a .md / .txt file here")}
+                  onClick={() => openPromptQuickSave({ body: "", fromChat: Boolean(conv.sessionId), pinByDefault: true })}
+                >
+                  <i className="ph ph-plus" aria-hidden="true" />
+                  <span>{t("Add prompt")}</span>
+                </button>
               )}
             </div>
           </div>

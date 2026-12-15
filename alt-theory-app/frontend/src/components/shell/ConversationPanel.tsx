@@ -108,6 +108,14 @@ function EmptyState() {
           <i className="ph ph-arrow-square-in" aria-hidden="true" />
           {t("Or continue a conversation from another app…")}
         </button>
+        <button
+          type="button"
+          className="import-link"
+          onClick={() => shell.openFiles()}
+        >
+          <i className="ph ph-folder-open" aria-hidden="true" />
+          {t("Or browse conversation files…")}
+        </button>
       </div>
       <div className="empty-composer">
         <Composer variant="empty" />

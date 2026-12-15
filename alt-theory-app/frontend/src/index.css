@@ -2349,6 +2349,8 @@
 
 /* --- Steer custom tools, drawer, staged prompts, and quick-save popover (v2.3) --- */
 .steer-bar-root { display: flex; align-items: center; gap: var(--space-hair); flex: 1; min-width: 0; position: relative; }
+.deck:has(.steer-bar-root.two-row) { height: 78px; }
+.deck.away:has(.steer-bar-root.two-row) { height: 0; }
 .steer-bar-root.drag-over { outline: 2px dashed var(--blue-500); outline-offset: -2px; border-radius: var(--radius-composer-card); }
 .steer-gear-btn { flex: none; width: 28px; height: 28px; border: none; border-radius: var(--radius-md); background: transparent; color: var(--text-2); display: grid; place-items: center; cursor: pointer; }
 .steer-gear-btn:hover, .steer-gear-btn.open { background: var(--chip-hover, var(--hover)); color: var(--ink); }
@@ -2364,7 +2366,8 @@
 .steer-subrow { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .steer-subrow-spacer { width: 28px; flex: none; }
 .steer-subrow-label { font-size: var(--fs-micro); color: var(--text-3); flex: none; min-width: 38px; text-align: right; }
-.steer-subrow-empty { font-size: var(--fs-micro); color: var(--text-3); white-space: nowrap; }
+.steer-empty-add { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border-radius: var(--radius-md); border: 1px dashed color-mix(in srgb, var(--blue-500) 40%, transparent); background: transparent; color: var(--text-2); font-size: var(--fs-secondary); cursor: pointer; white-space: nowrap; }
+.steer-empty-add:hover { background: var(--chip-hover, var(--hover)); color: var(--ink); border-style: solid; }
 
 .steer-replace-wrap { display: inline-flex; align-items: center; gap: 4px; flex: none; height: 28px; padding: 0 6px; border-radius: var(--radius-md); background: var(--surface); border: 1.5px solid var(--blue-500); }
 .steer-replace-input { border: none; outline: none; background: transparent; color: var(--ink); font-size: var(--fs-secondary); width: 112px; }
@@ -2422,7 +2425,8 @@
 .help-tab.active { background: var(--deck-blue); color: var(--blue-700); font-weight: 600; }
 .help-list { display: flex; flex-direction: column; gap: 16px; }
 .help-group { display: flex; flex-direction: column; gap: 4px; }
-.help-group-title { font-size: var(--fs-micro); font-weight: 600; color: var(--text-3); padding: 0 8px 4px; }
+.help-group-title { font-size: var(--fs-micro); font-weight: 600; color: var(--text-3); padding: 0 8px 2px; }
+.help-group-intro { font-size: var(--fs-secondary); color: var(--text-2); padding: 0 8px 6px; line-height: 1.5; }
 .help-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 8px; border-radius: var(--radius-md); }
 .help-row:hover { background: var(--hover); }
 .help-row-copy { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
