@@ -37,7 +37,7 @@ import {
   type SecurityAuditEntry,
   type SecurityExtensionOptions,
 } from "./security-extension.js";
-import { selectSessionShell, sessionShellGuidance } from "./session-shell.js";
+import { createSessionShellTool, selectSessionShell } from "./session-shell.js";
 import {
   assertWritablePath,
   canonicalPathKey,
@@ -773,7 +773,7 @@ async function createAltTheorySessionWithManager(
       ...(runtimeState.runtimeMode === "native-pi"
         ? sharedSections
         : [WORK_MODE_PREFACE, ...altSections, ...sharedSections]),
-      ...(isReadOnly() ? [READ_ONLY_PROMPT_SECTION] : sessionShellGuidance(commandShell)),
+      ...(isReadOnly() ? [READ_ONLY_PROMPT_SECTION] : []),
     ],
   });
   await loader.reload();
@@ -845,6 +845,7 @@ async function createAltTheorySessionWithManager(
     await guardedWrites.writeImage(path, bytes);
   }) : undefined;
   sessionOpts.customTools = [
+    createSessionShellTool(cwd, commandShell, settingsManager.getShellCommandPrefix()),
     createWriteToolDefinition(cwd, {
       operations: guardedWrites,
     }),
