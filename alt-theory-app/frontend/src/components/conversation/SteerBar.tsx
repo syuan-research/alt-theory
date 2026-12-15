@@ -7,6 +7,7 @@ import { useMainView } from "@/context/MainView";
 import { useShell } from "@/context/ShellContext";
 import { useContextMenu } from "@/components/shell/ContextMenu";
 import { currentLang, t } from "@/i18n";
+import { NEW_DRAFT, updateDraft } from "@/lib/draft";
 import { pathsFromDroppedFiles } from "@/lib/native";
 import { buildRefinePromptText, openPromptQuickSave } from "@/lib/promptQuickSave";
 import { WORKSPACE_PATH_MIME } from "@/lib/workspace";
@@ -112,7 +113,7 @@ export function SteerBar({
     const isZh = currentLang().startsWith("zh");
     const prefill = buildRefinePromptText(prompt.name, prompt.path, isZh);
     main.startNewSession(null);
-    window.setTimeout(() => conv.setDraftText(prefill), 40);
+    updateDraft(NEW_DRAFT, (draft) => ({ ...draft, text: prefill }));
   };
 
   const applyReplace = (newId: string) => {
@@ -136,12 +137,16 @@ export function SteerBar({
     if (workspacePath && /\.(md|txt)$/i.test(workspacePath)) {
       try {
         const res = await importPromptFileApi({ sourcePath: workspacePath, pinToSteer: true });
-        await app.refreshDiscovery();
+        await Promise.all([app.refreshDiscovery(), app.refreshSteerSettings()]);
         const saved = res.prompt;
         onToast({
           text: t("Added \"{name}\" and pinned to Steer", { name: saved.name }),
           onEdit: () => openPromptInRightPane(saved),
-          onUndo: () => { void trashPromptApi(saved.path).then(() => app.refreshDiscovery()); },
+          onUndo: () => {
+            void trashPromptApi(saved.path).then(() =>
+              Promise.all([app.refreshDiscovery(), app.refreshSteerSettings()]),
+            );
+          },
         });
       } catch {
         /* ignore unreadable workspace drop */
@@ -163,14 +168,16 @@ export function SteerBar({
           lastPrompt = res.prompt;
         }
       }
-      await app.refreshDiscovery();
+      await Promise.all([app.refreshDiscovery(), app.refreshSteerSettings()]);
       if (lastPrompt) {
         const saved = lastPrompt;
         onToast({
           text: t("Added \"{name}\" and pinned to Steer", { name: saved.name }),
           onEdit: () => openPromptInRightPane(saved),
           onUndo: () => {
-            void trashPromptApi(saved.path).then(() => app.refreshDiscovery());
+            void trashPromptApi(saved.path).then(() =>
+              Promise.all([app.refreshDiscovery(), app.refreshSteerSettings()]),
+            );
           },
         });
       }
@@ -266,7 +273,10 @@ export function SteerBar({
                   {
                     label: t("Move to Trash"),
                     danger: true,
-                    onSelect: () => void trashPromptApi(prompt.path).then(() => app.refreshDiscovery()),
+                    onSelect: () =>
+                      void trashPromptApi(prompt.path).then(() =>
+                        Promise.all([app.refreshDiscovery(), app.refreshSteerSettings()]),
+                      ),
                   },
                 ]
               : []),
@@ -403,6 +413,7 @@ export function SteerBar({
           </div>
         </div>
       )}
+      {ctxMenu.element}
     </div>
   );
 }

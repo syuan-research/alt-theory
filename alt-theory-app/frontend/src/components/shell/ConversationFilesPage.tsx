@@ -8,9 +8,7 @@ import {
 } from "@/api/conversation-files";
 import {
   fetchProcessRecords,
-  getSteerSettings,
   saveProcessRecordConfig,
-  saveSteerSettings,
   trashPromptApi,
 } from "@/api/config";
 import type { ProcessRecordEntry, RecordIndexScanResult } from "@/api/types";
@@ -64,10 +62,6 @@ export function ConversationFilesPage() {
   const [previewMode, setPreviewMode] = useState<PreviewMode>("rendered");
   const [previewRevision, setPreviewRevision] = useState(0);
   const [notice, setNotice] = useState("");
-
-  // Steer pinned buttons (so Prompts category can pin/unpin directly)
-  const [steerButtons, setSteerButtons] = useState<string[]>([]);
-  const [steerLayout, setSteerLayout] = useState<"single" | "two-row">("single");
 
   // Skills expanded folders
   const [expandedSkills, setExpandedSkills] = useState<Set<string>>(new Set());
@@ -123,38 +117,24 @@ export function ConversationFilesPage() {
       .finally(() => setRecordsLoading(false));
   }, []);
 
-  const loadSteer = useCallback(() => {
-    getSteerSettings()
-      .then((s) => {
-        setSteerButtons(s.buttons ?? []);
-        setSteerLayout(s.layout ?? "single");
-      })
-      .catch(() => {});
-  }, []);
-
   useEffect(() => {
     loadConversationFiles();
     loadRecords(false);
-    loadSteer();
-  }, [loadConversationFiles, loadRecords, loadSteer]);
+  }, [loadConversationFiles, loadRecords]);
 
   const selectFile = useCallback((next: SelectedAssetFile) => {
     setSelected(next);
     setPreviewRevision((r) => r + 1);
   }, []);
 
-  // ---------- Steer pin toggle for prompts ----------
-  const togglePinPrompt = async (promptName: string) => {
+  // ---------- Steer pin toggle for prompts (via AppProvider) ----------
+  const togglePinPrompt = (promptName: string) => {
     const id = `${PROMPT_PREFIX}${promptName}`;
-    const has = steerButtons.includes(id);
-    const nextButtons = has ? steerButtons.filter((b) => b !== id) : [...steerButtons, id];
-    try {
-      const saved = await saveSteerSettings({ buttons: nextButtons, layout: steerLayout });
-      setSteerButtons(saved.buttons);
-      window.dispatchEvent(new CustomEvent("alt:steer-updated", { detail: saved }));
-    } catch (reason) {
-      setNotice(reason instanceof Error ? reason.message : String(reason));
-    }
+    const has = app.presetButtons.includes(id);
+    const nextButtons = has
+      ? app.presetButtons.filter((b) => b !== id)
+      : [...app.presetButtons, id];
+    app.setPresetButtons(nextButtons);
   };
 
   // ---------- Process & plan records config helpers ----------
@@ -391,6 +371,22 @@ export function ConversationFilesPage() {
         <span className="asset-badge">{rec.matchedBy}</span>
         <span className="delta">{relativeTimeLabel(rec.updatedAt)}</span>
         <div className="asset-row-actions" onClick={(e) => e.stopPropagation()}>
+          {rec.pinned ? (
+            <button
+              className="icon-x on"
+              title={t("Unpin")}
+              aria-label={t("Unpin")}
+              onClick={() => {
+                const cur = recordsData?.config;
+                if (!cur) return;
+                void updateRecordsConfig({
+                  pinnedPaths: cur.pinnedPaths.filter((p) => p.toLowerCase() !== rec.path.toLowerCase()),
+                });
+              }}
+            >
+              <i className="ph ph-push-pin-slash" />
+            </button>
+          ) : null}
           <button
             className="icon-x"
             title={t("Reveal")}
@@ -443,7 +439,7 @@ export function ConversationFilesPage() {
       return (
         <div className="asset-list">
           {filteredPrompts.map((prompt) => {
-            const pinned = steerButtons.includes(`${PROMPT_PREFIX}${prompt.name}`);
+            const pinned = app.presetButtons.includes(`${PROMPT_PREFIX}${prompt.name}`);
             const isSelected = selected?.absolutePath === prompt.path;
             return (
               <div
@@ -471,7 +467,7 @@ export function ConversationFilesPage() {
                     className={`icon-x${pinned ? " on" : ""}`}
                     title={pinned ? t("Unpin from Steer") : t("Pin to Steer")}
                     aria-label={pinned ? t("Unpin from Steer") : t("Pin to Steer")}
-                    onClick={() => void togglePinPrompt(prompt.name)}
+                    onClick={() => togglePinPrompt(prompt.name)}
                   >
                     <i className={`ph ${pinned ? "ph-push-pin-slash" : "ph-push-pin"}`} />
                   </button>
@@ -500,7 +496,7 @@ export function ConversationFilesPage() {
                                 if (selected?.absolutePath === prompt.path) setSelected(null);
                                 return app.refreshDiscovery();
                               })
-                              .then(() => loadSteer())
+                              .then(() => app.refreshSteerSettings())
                               .catch((reason) => setNotice(reason instanceof Error ? reason.message : String(reason)));
                           },
                         });
@@ -603,7 +599,9 @@ export function ConversationFilesPage() {
                               void desktopFiles()
                                 ?.trashSkill?.(mainPath)
                                 .then(() => {
-                                  if (selected?.absolutePath.startsWith(folderPath)) setSelected(null);
+                                  if (selected?.absolutePath.toLowerCase().startsWith(folderPath.toLowerCase())) {
+                                    setSelected(null);
+                                  }
                                   return app.refreshDiscovery();
                                 })
                                 .catch((reason) => setNotice(reason instanceof Error ? reason.message : String(reason)));
@@ -1244,6 +1242,11 @@ export function ConversationFilesPage() {
                 absolutePath={selected.absolutePath}
                 mode={previewMode}
                 onModeChange={setPreviewMode}
+                onSaved={() => {
+                  if (category === "prompts" || category === "skills") {
+                    void app.refreshDiscovery();
+                  }
+                }}
                 visible
               />
             </div>

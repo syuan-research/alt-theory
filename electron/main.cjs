@@ -37,7 +37,8 @@ app.commandLine.appendSwitch("no-sandbox");
 if (!process.env.ALT_THEORY_PORT && !process.env.ALT_THEORY_DATA_DIR) {
   const gotLock = app.requestSingleInstanceLock();
   if (!gotLock) {
-    app.quit();
+    // Exit synchronously before touching electron-gpu.json or booting backend.
+    app.exit(0);
   } else {
     app.on("second-instance", () => {
       if (!mainWindow) return;

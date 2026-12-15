@@ -13,7 +13,7 @@ test("record-index: scans projects, global, session workspaces, .plans/.docs, .t
     const projectA = join(root, "project-a");
     const globalDir = join(root, "global-notes");
     const extraDir = join(root, "extra-vault");
-    const sessionFilesDir = join(dataDir, "sessions", "sess-1", "files");
+    const sessionFilesDir = join(dataDir, "sessions", "sess-1", "workspace");
     mkdirSync(dataDir, { recursive: true });
     mkdirSync(join(projectA, "notes"), { recursive: true });
     mkdirSync(join(projectA, ".plans"), { recursive: true });

@@ -275,10 +275,17 @@ export function listTrashedPrompts(dataDir: string): TrashedPrompt[] {
   return items;
 }
 
+function assertSafeTrashId(trashId: string): void {
+  if (!/^[a-zA-Z0-9_-]+$/.test(trashId)) {
+    throw new Error("Invalid trash id.");
+  }
+}
+
 export function restoreTrashedPrompt(
   dataDir: string,
   trashId: string,
 ): DiscoveredPrompt {
+  assertSafeTrashId(trashId);
   const trashDir = promptsTrashDir(dataDir);
   const trashedFile = join(trashDir, `${trashId}.md`);
   const metaFile = join(trashDir, `${trashId}.meta.json`);
@@ -302,6 +309,7 @@ export function permanentlyDeleteTrashedPrompt(
   dataDir: string,
   trashId: string,
 ): void {
+  assertSafeTrashId(trashId);
   const trashDir = promptsTrashDir(dataDir);
   const trashedFile = join(trashDir, `${trashId}.md`);
   const metaFile = join(trashDir, `${trashId}.meta.json`);

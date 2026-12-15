@@ -7,7 +7,7 @@
  * Project-level locations (.pi/skills, .agents/skills under working
  * directories) join when Work/Native sessions use working directories.
  */
-import { existsSync, readdirSync, type Dirent } from "fs";
+import { existsSync, readdirSync, realpathSync, type Dirent } from "fs";
 import { homedir } from "os";
 import { basename, dirname, join, relative, resolve } from "path";
 import { loadSkills, loadSkillsFromDir, SettingsManager } from "@earendil-works/pi-coding-agent";
@@ -36,8 +36,23 @@ export interface DiscoveredSkill {
 
 const SKIP_SKILL_SUBDIRS = new Set(["node_modules", ".git", "__pycache__", ".venv"]);
 
+function realOrResolve(target: string): string {
+  const resolved = resolve(target);
+  try {
+    return realpathSync(resolved);
+  } catch {
+    return resolved;
+  }
+}
+
 export function listSkillDirectoryFiles(skillFilePath: string): SkillCompanionFile[] {
-  const dir = resolve(dirname(skillFilePath));
+  const resolvedFile = resolve(skillFilePath);
+  if (basename(resolvedFile).toLowerCase() !== "skill.md") {
+    return existsSync(resolvedFile)
+      ? [{ relativePath: basename(resolvedFile), path: resolvedFile }]
+      : [];
+  }
+  const dir = resolve(dirname(resolvedFile));
   if (!existsSync(dir)) return [];
   const files: SkillCompanionFile[] = [];
   const walk = (current: string, depth: number) => {
@@ -70,7 +85,8 @@ export function listSkillDirectoryFiles(skillFilePath: string): SkillCompanionFi
 }
 
 /**
- * Resolve a non-bundled skill's directory for moving to OS Trash.
+ * Resolve a non-bundled skill's target (its folder for `SKILL.md` skills, or
+ * only the file itself for flat single-file skills) for moving to OS Trash.
  * Refuses bundled Alt Theory skills and any path outside known user skill roots.
  */
 export function resolveTrashableSkillDir(
@@ -78,23 +94,32 @@ export function resolveTrashableSkillDir(
   options: { altSkillsDir?: string | null; agentDir: string },
 ): string {
   const resolvedFile = resolve(skillFilePath);
-  const skillDir = resolve(dirname(resolvedFile));
-  if (options.altSkillsDir && isPathInside(resolve(options.altSkillsDir), skillDir)) {
-    throw new Error("Built-in Alt Theory skills cannot be deleted.");
+  const isFolderSkill = basename(resolvedFile).toLowerCase() === "skill.md";
+  const target = isFolderSkill ? resolve(dirname(resolvedFile)) : resolvedFile;
+  const realTarget = realOrResolve(target);
+  if (options.altSkillsDir) {
+    const realBundled = realOrResolve(options.altSkillsDir);
+    if (isPathInside(resolve(options.altSkillsDir), target) || isPathInside(realBundled, realTarget)) {
+      throw new Error("Built-in Alt Theory skills cannot be deleted.");
+    }
   }
   const allowedRoots = [
     join(options.agentDir, "skills"),
     join(homedir(), ".agents", "skills"),
     ...SettingsManager.create(process.cwd(), options.agentDir).getSkillPaths(),
   ].map((p) => resolve(p));
-  const insideUserRoot = allowedRoots.some(
-    (root) => isPathInside(root, skillDir) && !samePath(root, skillDir),
-  );
+  const insideUserRoot = allowedRoots.some((root) => {
+    const realRoot = realOrResolve(root);
+    return (
+      (isPathInside(root, target) && !samePath(root, target)) ||
+      (isPathInside(realRoot, realTarget) && !samePath(realRoot, realTarget))
+    );
+  });
   if (!insideUserRoot) {
     throw new Error("Only personal skills inside configured skill folders can be moved to Trash.");
   }
-  if (!existsSync(skillDir)) throw new Error("Skill folder not found.");
-  return skillDir;
+  if (!existsSync(target)) throw new Error("Skill folder not found.");
+  return target;
 }
 
 function folderLabelForSkillDir(dir: string): string {

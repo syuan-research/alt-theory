@@ -233,7 +233,7 @@ export function saveRecordIndexConfig(
         : current.excludedDirs,
   };
   writeJsonAtomic(configPath(dataDir), merged);
-  memoryCache.delete(resolve(dataDir));
+  memoryCache.delete(normKey(dataDir));
   return merged;
 }
 
@@ -314,12 +314,14 @@ function persistDiskCache(dataDir: string, entry: CachedEntry): void {
 }
 
 export async function scanProcessRecords(dataDir: string): Promise<RecordIndexScanResult> {
-  const cacheKey = resolve(dataDir);
-  const existingInflight = inflightScans.get(cacheKey);
+  const cacheKey = normKey(dataDir);
+  const config = readRecordIndexConfig(dataDir);
+  const fp = fingerprintFor(dataDir, config);
+  const inflightKey = `${cacheKey}::${fp}`;
+  const existingInflight = inflightScans.get(inflightKey);
   if (existingInflight) return existingInflight;
 
   const task = (async (): Promise<RecordIndexScanResult> => {
-    const config = readRecordIndexConfig(dataDir);
     const settings = readAppSettings(dataDir);
     const projects = settings.workingFolders?.projects ?? [];
     const globalDirs = settings.workingFolders?.global ?? [];
@@ -413,7 +415,7 @@ export async function scanProcessRecords(dataDir: string): Promise<RecordIndexSc
       await walkRoot(globalEntry.path, "__global__", "Global folders");
     }
 
-    // 3. Conversation workspaces (`<dataDir>/sessions/<id>/files/`)
+    // 3. Conversation workspaces (`<dataDir>/sessions/<id>/workspace/`)
     const sessionsRoot = join(dataDir, "sessions");
     if (existsSync(sessionsRoot)) {
       let sessionDirs: Dirent[] = [];
@@ -424,9 +426,9 @@ export async function scanProcessRecords(dataDir: string): Promise<RecordIndexSc
       }
       for (const entry of sessionDirs) {
         if (!entry.isDirectory()) continue;
-        const filesDir = join(sessionsRoot, entry.name, "files");
-        if (existsSync(filesDir)) {
-          await walkRoot(filesDir, "__sessions__", "Conversation workspaces", 4);
+        const workspaceDir = join(sessionsRoot, entry.name, "workspace");
+        if (existsSync(workspaceDir)) {
+          await walkRoot(workspaceDir, "__sessions__", "Conversation workspaces", 4);
         }
       }
     }
@@ -436,11 +438,11 @@ export async function scanProcessRecords(dataDir: string): Promise<RecordIndexSc
       await walkRoot(extraDir, `extra:${normKey(extraDir)}`, basename(extraDir) || extraDir);
     }
 
-    // 5. Explicitly pinned files (even outside configured roots)
+    // 5. Explicitly pinned files (even outside configured roots, unless excluded)
     for (const pinnedPath of config.pinnedPaths) {
       if (!isAbsolute(pinnedPath)) continue;
       const key = normKey(pinnedPath);
-      if (seenPaths.has(key)) continue;
+      if (seenPaths.has(key) || excludedFileKeys.has(key)) continue;
       try {
         const stats = await stat(pinnedPath);
         if (!stats.isFile()) continue;
@@ -495,18 +497,21 @@ export async function scanProcessRecords(dataDir: string): Promise<RecordIndexSc
     const entry: CachedEntry = {
       result,
       scannedAtMs,
-      configFingerprint: fingerprintFor(dataDir, config),
+      configFingerprint: fp,
     };
-    memoryCache.set(cacheKey, entry);
-    persistDiskCache(dataDir, entry);
+    // Only commit to cache if config has not changed while scanning.
+    if (fingerprintFor(dataDir, readRecordIndexConfig(dataDir)) === fp) {
+      memoryCache.set(cacheKey, entry);
+      persistDiskCache(dataDir, entry);
+    }
     return result;
   })();
 
-  inflightScans.set(cacheKey, task);
+  inflightScans.set(inflightKey, task);
   try {
     return await task;
   } finally {
-    inflightScans.delete(cacheKey);
+    inflightScans.delete(inflightKey);
   }
 }
 
@@ -521,7 +526,7 @@ export async function getProcessRecords(
   options: { force?: boolean } = {},
 ): Promise<RecordIndexScanResult> {
   if (options.force) return scanProcessRecords(dataDir);
-  const cacheKey = resolve(dataDir);
+  const cacheKey = normKey(dataDir);
   const config = readRecordIndexConfig(dataDir);
   const fp = fingerprintFor(dataDir, config);
 

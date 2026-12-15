@@ -16,6 +16,7 @@ import { VersionsDialog } from "@/components/shell/VersionsDialog";
 import { ApprovalNotice } from "@/components/shell/ApprovalNotice";
 import { SessionImportDialog } from "@/components/shell/SessionImportDialog";
 import { FindBar } from "@/components/shell/FindBar";
+import { PromptQuickSavePopover } from "@/components/conversation/PromptQuickSavePopover";
 
 type PaneSide = "left" | "right";
 
@@ -231,6 +232,7 @@ export function Shell() {
 
       <ExternalAiSetupDialog />
       <VersionsDialog />
+      <PromptQuickSavePopover />
       <FindBar />
       {!centerVisible && (
         <div className="global-notice-fallback" style={{ insetInlineStart: geometry.left }}>{notices}</div>

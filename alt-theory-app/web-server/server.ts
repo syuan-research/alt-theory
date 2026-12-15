@@ -2590,7 +2590,16 @@ function assembleAltTheoryServer(
           souls: listSouls(soulDir, legacySoulPath),
           instructions: listInstructionAssets(instructionsDir),
           skills: discoverSkillChoices().filter(({ enabled }) => enabled)
-            .map(({ name, displayName, description, source, sourceLabel }) => ({ name, displayName, description, source, sourceLabel })),
+            .map(({ name, displayName, description, path, folderPath, files, source, sourceLabel }) => ({
+              name,
+              displayName,
+              description,
+              path,
+              folderPath,
+              files,
+              source,
+              sourceLabel,
+            })),
           prompts: discoverPrompts(dataDir, settings.extraPromptDirs ?? []),
           steer: settings.steer ?? null,
           projectSkills,

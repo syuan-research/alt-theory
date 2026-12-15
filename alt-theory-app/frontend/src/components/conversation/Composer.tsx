@@ -13,7 +13,6 @@ import { ContextRing } from "@/components/conversation/ContextRing";
 import { CtxPicker } from "@/components/conversation/CtxPicker";
 import { ComposerDeck } from "@/components/conversation/ComposerDeck";
 import { SteerBar, SteerDrawer } from "@/components/conversation/SteerBar";
-import { PromptQuickSavePopover } from "@/components/conversation/PromptQuickSavePopover";
 import { useFoldOnBlankDoubleClick } from "@/lib/blankDoubleClick";
 import { QueuedCards } from "@/components/conversation/QueuedCards";
 import { hasRunNotes, NoticeLine, RunStatusSlot } from "@/components/conversation/RunNotes";
@@ -75,6 +74,10 @@ export function Composer({ variant, placement = "center" }: {
   useEffect(() => {
     if (!presetOpen) setSteerDrawerOpen(false);
   }, [presetOpen]);
+  useEffect(() => {
+    setStagedPromptIds([]);
+    setExpandedPromptId(null);
+  }, [conv.draftKey]);
   const toggleStagedPrompt = (promptId: string) => {
     setStagedPromptIds((cur) => {
       if (cur.includes(promptId)) {
@@ -516,7 +519,6 @@ export function Composer({ variant, placement = "center" }: {
             },
           ]}
         />
-        {!right ? <PromptQuickSavePopover /> : null}
 
         <SlashPalette palette={palette} containerRef={paletteRef} />
 

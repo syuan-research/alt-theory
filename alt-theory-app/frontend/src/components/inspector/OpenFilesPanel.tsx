@@ -307,6 +307,7 @@ export function OpenFileReader({ file, active, onViewChange }: {
   active: boolean;
   onViewChange?: (view: OpenFile["view"]) => void;
 }) {
+  const app = useApp();
   const shell = useShell();
   const target = file.file;
   const change: ChangeTarget | null = file.change;
@@ -331,6 +332,14 @@ export function OpenFileReader({ file, active, onViewChange }: {
         mode={file.view}
         onModeChange={(view) => (onViewChange ? onViewChange(view) : shell.setFileView(file.key, view))}
         onSaved={(saved) => {
+          const savedAbs = (absolutePath ?? saved.path ?? "").toLowerCase();
+          if (
+            savedAbs &&
+            ((app.discovery?.prompts ?? []).some((p) => p.path.toLowerCase() === savedAbs) ||
+              (app.discovery?.skills ?? []).some((s) => (s.path ?? "").toLowerCase() === savedAbs))
+          ) {
+            void app.refreshDiscovery();
+          }
           // A conflict copy saved to a sibling: follow it there.
           if (!target || target.root === "local" || saved.path === target.path) return;
           const name = saved.path.split("/").at(-1) ?? saved.path;

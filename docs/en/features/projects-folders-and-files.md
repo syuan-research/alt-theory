@@ -63,9 +63,21 @@ Click a file and it opens in the right pane.
 - **Web pages**: rendered in the pane, with their buttons and forms working.
 - **Other text files**: shown as source; files Alt changed have a "Diff".
 
-Text files can be edited right in the pane. Auto-save kicks in about a second after typing stops; Ctrl/Cmd+S works too. If the file changed elsewhere since, saving offers "Discard", "Save a copy", or "Overwrite". Your own editing is never limited by the conversation's permission.
+Text files can be edited right in the pane without folder, extension, or conversation-permission restrictions. Auto-save kicks in about a second after typing stops; Ctrl/Cmd+S works too. If the file changed elsewhere since, saving offers "Discard", "Save a copy", or "Overwrite". Files kept hidden from the agent (such as `.env` or credential files) remain readable and editable for you with a quiet note at the top.
 
 The file tree also handles tidying directly: "New note" creates an empty Markdown file to start writing; "Rename" changes a file's name; deletion moves the file or folder to the system Trash, where it can be recovered.
+
+## Assets Center
+
+Click the Assets icon in the left rail (or "Or browse conversation files…" on a new chat) to open a three-pane view: categories on the left, a searchable list in the middle, and the standard file reader/editor on the right.
+
+Assets brings together reusable files that span conversations:
+
+- **Prompts**: browse, search, edit, pin to Steer, or move to Trash.
+- **Skills**: inspect all built-in and personal skills, expand multi-file skills to read companion references or scripts, reveal folders, or move personal skills to the OS Trash.
+- **Process & plan records**: indexes `.md` and `.txt` plans, roadmaps, reconstructions, reflections, and handoffs across your projects, global folders, conversation workspaces, and optional read-only extra scan folders, grouped by project by default. Use "Matching rules" to adjust keywords, regular expressions, pinned files, or extra scan folders, and exclude individual files or ignore folders on demand.
+- **Conversation files**: all products and attachments from live, trashed, or permanently deleted conversations.
+- **Roles & knowledge**: overview of loaded roles and knowledge bases with a shortcut to Settings.
 
 ## Having Alt put things in the right pane
 

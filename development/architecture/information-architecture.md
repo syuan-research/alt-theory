@@ -1,7 +1,7 @@
 ---
 title: Alt Theory information architecture
 status: v2
-last_updated: 2026-12-10
+last_updated: 2026-12-15
 scope: where user-facing things live, how the major surfaces relate, and which information belongs in each
 ---
 
@@ -85,10 +85,14 @@ local bundle must work for non-technical social-science users.
 
 - **Current application shell and desktop frame** (A2 trial; implementation
   fact, not a settled product principle)
-  - The conversation, Settings, and Conversation files share the left rail
-    and its resizer. Settings and Conversation files replace the work area
-    while the conversation stays mounted, preserving drafts, DOM editing state,
-    and undo.
+  - The conversation, Settings, and Assets center (`surface === "files"`) share
+    the left rail and its resizer. Settings and the Assets center replace the
+    work area while the conversation stays mounted, preserving drafts, DOM
+    editing state, and undo. The Assets center is a three-pane surface (left
+    category strip for Prompts, Skills with multi-file expansion, Process & plan
+    records, Conversation files, and Roles & knowledge; middle searchable list
+    with project-grouped default records and rule/folder controls; right pane
+    reusing the standard `FilePreview` editor directly).
   - `lib/pane-layout.ts` owns every outer width (Owner 2026-11-01);
     `lib/usePaneLayout.ts` connects it to device preferences. `Shell`
     measures the actual root with a ResizeObserver and supplies resolved CSS
@@ -623,12 +627,18 @@ local bundle must work for non-technical social-science users.
     as `global-list` / `project-secondary`; the explicit working-folder
     registry (`knownWorkspaces`) is derived from projects.
   - Role & Knowledge shows role and knowledge icons and the user-role storage
-    path. Skills can add/remove referenced folders using Pi's settings `skills`
-    paths and loader; the files stay in their original locations.
-  - Help center: a curated capability guide and the shipped localized tips.
-    The global Help menu opens either this surface or an ordinary new-conversation
-    draft prefilled with `/skill:at-alt-theory-help`. The user adds a question and
-    sends it; the normal draft settings and first-send validation apply.
+    path. Skills & Prompts manages `~/.alt-theory/data/prompts/` and extra prompt
+    folders (including prompt Trash), skill precedence, referenced skill folders
+    (with an explicit manual computer scan plus user confirmation), and a
+    collapsible list of scanned skills with folder reveal and safe Trash removal
+    for personal (non-bundled) skills.
+  - Help center: two tabs — **Features & how to use** (categorized overview with
+    section introductions, curated tips, and hover `Learn more` prompts that open
+    prefilled `/skill:at-alt-theory-help` drafts) and **Built-in skills** (concise
+    cards for the 12 bundled skills). The global Help menu opens either this
+    surface or an ordinary new-conversation draft prefilled with
+    `/skill:at-alt-theory-help`. The user adds a question and sends it; the normal
+    draft settings and first-send validation apply.
   - Trash: deleted conversations remain recoverable for 30 days. Restore and
     permanent-delete actions live here rather than in persistent conversation
     navigation. Permanent conversation deletion removes conversation/session

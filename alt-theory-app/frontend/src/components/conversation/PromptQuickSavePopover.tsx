@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { createPrompt } from "@/api/config";
 import { useApp } from "@/context/AppProvider";
-import { useConversationContext } from "@/context/ConversationContext";
 import { useMainView } from "@/context/MainView";
 import { useShell } from "@/context/ShellContext";
+import { NEW_DRAFT, updateDraft } from "@/lib/draft";
 import { currentLang, t } from "@/i18n";
 import {
   buildRefinePromptText,
@@ -27,8 +27,8 @@ function suggestName(raw: string): string {
  */
 export function PromptQuickSavePopover() {
   const app = useApp();
-  const conv = useConversationContext();
   const main = useMainView();
+  const conv = main.conversation;
   const shell = useShell();
 
   const [req, setReq] = useState<PromptQuickSaveRequest | null>(null);
@@ -64,23 +64,25 @@ export function PromptQuickSavePopover() {
         pinToSteer: pin,
       });
       await app.refreshDiscovery();
+      if (pin) await app.refreshSteerSettings();
       const prompt = res.prompt;
       setReq(null);
 
       if (andRefine) {
         const isZh = currentLang().startsWith("zh");
         const prefill = buildRefinePromptText(prompt.name, prompt.path, isZh);
+        shell.openApp();
         if (req.fromChat && conv.sessionId) {
           // Scenario 1: BTW following the original conversation, prefilled & NOT auto-sent.
           conv.fork("side", { text: prefill, autoSend: false });
         } else {
           // Scenario 2: Fresh Independent draft (outside Projects), prefilled & NOT auto-sent.
           main.startNewSession(null);
-          window.setTimeout(() => conv.setDraftText(prefill), 40);
+          updateDraft(NEW_DRAFT, (draft) => ({ ...draft, text: prefill }));
         }
       } else {
-        // Offer standard right-pane editor only when creating an empty prompt.
-        if (!body.trim()) {
+        // Offer standard right-pane editor only when creating an empty prompt from chat.
+        if (!body.trim() && shell.surface === "app") {
           shell.openTarget({ kind: "file", sessionId: null, root: "local", path: prompt.path }, "edit");
         }
       }

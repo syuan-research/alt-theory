@@ -16,7 +16,7 @@ Three ways to trigger one:
 
 - **Automatic**: the model loads a skill when it judges the task calls for it.
 - **Slash palette**: type `/` in the composer to list every available skill. Pick one and it fills the composer as `/skill:<name>`; add your question after it and send. After sending, you can open the message bubble to read the skill's full text.
-- **Steer**: click "Steer" above the composer to expand a row of skill chips. One tap keeps that skill in effect for the next five turns; a second tap locks it on; a third turns it off from the next message. You can pick up to five chips here (currently only Alt Theory's bundled skills). A brand-new conversation can also choose Steer chips before its first message is sent.
+- **Steer**: click "Steer" above the composer to expand a bar of quick chips. You can pin bundled Alt Theory skills, personal skills, and saved prompts here, or open the gear drawer to search, toggle between single-row and two-row layouts, or drag `.md`/`.txt` files straight onto the bar to save them as prompts. For bundled skills, one tap keeps the skill active for five turns, a second tap locks it on, and a third turns it off from the next message. For prompts, clicking a chip stages it above the composer as an expandable, removable chip and sends its text verbatim. A brand-new conversation can also choose Steer chips before sending its first message.
 
 ## Alt Theory's bundled skills
 
@@ -56,15 +56,29 @@ A few more skills work mostly in the background:
 
 Bundled skills display without the `at-` prefix and with "(Alt Theory)", e.g. `adaptive-aligning (Alt Theory)`.
 
+## Custom prompts
+
+Short recurring instructions (such as writing rules, review checklists, or formatting templates) that do not need a full skill folder can be saved as reusable prompts.
+
+Prompts live as plain `.md` files in `~/.alt-theory/data/prompts/` plus any extra folders added under Settings → Skills & Prompts. You can create and refine them from several places:
+
+- **Save from your work**: use "Save as prompt" from any user message menu, the composer draft, a Bookmark note, or a `.md` file menu in the right pane. The quick popover lets you edit, save, pin to Steer, or hand the draft to Alt (in a side or standalone chat) to refine into a reusable prompt.
+- **Drop onto Steer**: in the desktop app, drop a `.md` or `.txt` file onto the Steer bar to copy and pin it as a prompt.
+- **Manage in Assets**: open Assets → Prompts from the left rail to browse, search, pin to Steer, move to Trash, or edit directly in the right pane.
+
+When you select a prompt from Steer, its text is sent verbatim with your message without wrapper instructions.
+
 ## Adding your own skills
 
-A skill is a folder containing `SKILL.md`. Put it in any of these locations and Alt Theory discovers it automatically:
+A skill is a folder containing `SKILL.md`, optionally accompanied by `references/`, scripts, or templates. Put it in any of these locations and Alt Theory discovers it:
 
 - `~/.agents/skills/<skill name>/`: personal skills, available in every conversation (recommended).
 - `.agents/skills/<skill name>/` or `.pi/skills/<skill name>/` under a working folder: project skills, active in conversations using that folder.
-- Custom paths added under Settings → Skills → Skill folders.
+- Custom paths added under Settings → Skills & Prompts → Skill folders, or discovered on demand via "Scan this computer" with your confirmation.
 
-When your own skill and a bundled one both apply, the choice follows Settings → Skills → "When two skills overlap" (prefer Alt Theory's, prefer yours, or ask each time). A skill you name explicitly in the conversation always wins; on a name clash, your version is used.
+You can browse all scanned skills (and expand multi-file skills to inspect companion files), open their folders, or move personal skills to the OS Trash from Assets → Skills or the collapsible "Scanned skills" list in Settings → Skills & Prompts.
+
+When your own skill and a bundled one both apply, the choice follows Settings → Skills & Prompts → "When two skills overlap" (prefer Alt Theory's, prefer yours, or ask each time). A skill you name explicitly in the conversation always wins; on a name clash, your version is used.
 
 ## Knowledge bases
 

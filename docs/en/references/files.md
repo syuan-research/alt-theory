@@ -35,11 +35,14 @@ All app data lives under `<data dir>`. The desktop default is `~/.alt-theory/dat
 
 | Location | Purpose | Written by |
 |---|---|---|
-| `app-settings.json` | App settings: default permission, allowlisted commands, smart-approval model, auto-naming, pins and desk behavior, runtime mode, UI language, projects and folders, extra role/knowledge folders, skill-preference, per-model reminders, update-check cache | Settings pages; also hand-editable |
+| `app-settings.json` | App settings: default permission, allowlisted commands, smart-approval model, auto-naming, pins and desk behavior, runtime mode, UI language, projects and folders, extra role/knowledge/prompt folders, Steer bar buttons and layout, skill-preference, per-model reminders, update-check cache | Settings pages; also hand-editable |
 | `subagents.json` | Subagent tiers and each tier's model chain. If missing, the three built-in tiers apply | Settings → Subagents; also hand-editable |
 | `sessions/<Session ID>/` | Everything a single conversation owns; see next section | the app |
 | `role-presets/` | Role files uploaded in settings; scanned at startup and at runtime | Settings → Roles & Knowledge |
 | `instance.json` | The local Agent API's actual address and token, written after the app starts listening; other local programs use it to connect | the app |
+| `prompts/` | User-saved prompts (`.md` files; Trash lives in `prompts/.trash/`) | Settings → Skills & Prompts; Assets Center; quick-save popover |
+| `record-index.json` | Matching keywords, regular expressions, extra scan folders, pinned files, and exclusions for Assets Center "Process & plan records" | Assets Center → Process & plan records → Matching rules |
+| `record-index-cache.json` | Cached scan snapshot for Process & plan records (enables instant opening) | the app (automatic) |
 | `electron-gpu.json` | Desktop hardware-acceleration state and preference (including automatic-fallback records) | Settings → General → Hardware acceleration |
 
 ## Per-conversation files
