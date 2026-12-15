@@ -354,6 +354,12 @@ Every tool call ends in one of three outcomes (the shared approval boundary,
   roots. What a script does inside is not seen; the boundary reads only the
   command line.
 
+Work and Native Pi select one command tool for the local session. On Windows
+native Bash, including Git Bash, takes priority. PowerShell 7 and Windows
+PowerShell 5.1 are the fallbacks. On macOS the Pi shell path still takes
+precedence when set. Otherwise Bash is preferred, with zsh available before
+the generic sh fallback.
+
 Shell commands are read from a syntax tree
 ([`shell-evidence.ts`](../../alt-theory-app/core/shell-evidence.ts), over
 the vendored pure-TypeScript bash parser from Kimi Code in
@@ -365,7 +371,8 @@ folders count), and its redirections; quoted text and quoted heredocs are
 data, while the rest of a heredoc's line (`cat <<EOF > a && …`) is read.
 Code handed on to another reader keeps its readable parts: an unreadable
 `$X` inside it becomes a placeholder rather than hiding the whole code. Code handed to
-PowerShell (`powershell -Command`, `-EncodedCommand`) goes through
+PowerShell (`powershell -Command`, `-EncodedCommand`), and commands sent
+directly to the `powershell` tool, go through
 [`powershell-evidence.ts`](../../alt-theory-app/core/powershell-evidence.ts):
 a parser seam (`PowerShellParser`) whose reading is mapped onto the same
 commands (Remove-Item → rm, Set-Content → a write, Invoke-WebRequest
@@ -471,7 +478,7 @@ the v1-alpha `pure`/`full`) read as `work` (`toAltMode`); the Understand and
 Work modes are retired. Every Alt Theory conversation assembles the same
 prompt, skills, and project context under every permission.
 
-Read-only removes `bash` from the active tools (read, ls, grep, find, edit,
+Read-only removes the command tool from the active tools (read, ls, grep, find, edit,
 write remain), adds a short permission note to the system prompt, and does not
 list the bundled skills that need the shell (`web-search`, `page-fetch`,
 `doc-convert`). In the security extension, every `edit`/`write` whose path is

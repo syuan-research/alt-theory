@@ -37,6 +37,7 @@ import {
   type SecurityAuditEntry,
   type SecurityExtensionOptions,
 } from "./security-extension.js";
+import { selectSessionShell, sessionShellGuidance } from "./session-shell.js";
 import {
   assertWritablePath,
   canonicalPathKey,
@@ -328,8 +329,6 @@ export interface AltTheoryOpenExistingConfig extends AltTheoryConfig {
 
 /** Read-only permission: search tools stand in for the shell; writes ask each time. */
 const READ_ONLY_TOOLS = ["read", "ls", "grep", "find", "edit", "write"];
-/** Pi's own default active toolset for Work and Native Pi. */
-const PI_DEFAULT_TOOLS = ["read", "bash", "edit", "write"];
 /** Bundled skills that need the shell, so read-only does not list them. */
 const SHELL_BUNDLED_SKILLS = new Set(["at-web-search", "at-page-fetch", "at-doc-convert"]);
 
@@ -357,8 +356,8 @@ export function isNoModelPlaceholder(model: Model<any> | undefined): boolean {
   return model?.provider === NO_MODEL_PROVIDER && model.id === NO_MODEL_ID;
 }
 
-function activeToolsForMode(readOnly: boolean): string[] {
-  return readOnly ? READ_ONLY_TOOLS : PI_DEFAULT_TOOLS;
+function activeToolsForMode(readOnly: boolean, shellTool: "bash" | "powershell"): string[] {
+  return readOnly ? READ_ONLY_TOOLS : ["read", shellTool, "edit", "write"];
 }
 
 // ---------------------------------------------------------------------------
@@ -627,6 +626,11 @@ async function createAltTheorySessionWithManager(
           .reduce(mergeSkills, { skills: [], diagnostics: [] })
       : { skills: [], diagnostics: [] };
 
+  const settingsManager = SettingsManager.create(cwd);
+  const commandShell = selectSessionShell(settingsManager.getShellPath());
+  if (commandShell.tool === "bash" && commandShell.shellPath) {
+    settingsManager.applyOverrides({ shellPath: commandShell.shellPath });
+  }
   const loader = new DefaultResourceLoader({
     cwd,
     agentDir,
@@ -719,6 +723,7 @@ async function createAltTheorySessionWithManager(
         isStrictSmartApproval: () => runtimeState.smartApproval === "strict",
         approver,
         parsePowerShell: config.parsePowerShell,
+        powerShellExecutable: commandShell.tool === "powershell" ? commandShell.executable : undefined,
       }),
     ],
     noContextFiles: resourceDiscovery !== "dev-debug",
@@ -768,7 +773,7 @@ async function createAltTheorySessionWithManager(
       ...(runtimeState.runtimeMode === "native-pi"
         ? sharedSections
         : [WORK_MODE_PREFACE, ...altSections, ...sharedSections]),
-      ...(isReadOnly() ? [READ_ONLY_PROMPT_SECTION] : []),
+      ...(isReadOnly() ? [READ_ONLY_PROMPT_SECTION] : sessionShellGuidance(commandShell)),
     ],
   });
   await loader.reload();
@@ -778,7 +783,6 @@ async function createAltTheorySessionWithManager(
   // turns with agent.continue(), which never settles Pi's warmer, so it kept
   // sending billed refreshes every ~4.5 min for up to an hour. Set on this
   // instance only; the user's settings file is not written.
-  const settingsManager = SettingsManager.create(cwd);
   settingsManager.getCacheWarmingMode = () => "off";
   settingsManager.applyOverrides({ retry: { maxRetries: 5 } });
   const sessionOpts: Parameters<typeof createAgentSession>[0] = {
@@ -855,7 +859,7 @@ async function createAltTheorySessionWithManager(
   // Extra tools (agent team) are shared application infrastructure.
   const extraToolNames = (config.extraTools ?? []).map((tool) => tool.name);
   const activeTools = () => [
-    ...activeToolsForMode(isReadOnly()),
+    ...activeToolsForMode(isReadOnly(), commandShell.tool),
     ...extraToolNames,
     ...(imageAuthPath && hasCodexImageLogin(imageAuthPath) ? [CODEX_IMAGE_TOOL] : []),
   ];

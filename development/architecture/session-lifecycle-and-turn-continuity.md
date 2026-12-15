@@ -312,8 +312,8 @@ Where a status fact lives (v1.5.1):
   conversation, the Related pane and the Markdown export all read it
   through `toolOutcome`, and `toolLabel` speaks in that state (running /
   finished / failed / pending) for every tool. A running command's row
-  shows the last line of Pi's partial result (`tool_updated.text`,
-  bash only), dropped when the tool finishes. A tool row carries at most
+  shows the last line of Pi's partial result (`tool_updated.text`),
+  dropped when the tool finishes. A tool row carries at most
   the first and last 32 KiB of its result (`truncated` when cut;
   `web-server/limits.ts`); the Pi history keeps the whole. Smart
   approval's verdict is the row's `approval`, read from the result's

@@ -53,7 +53,7 @@ import {
 import { createApprover, type Approver, type ReviewAction } from "./approval-ask.js";
 import { canonicalPathKey, isPathInside, verdict } from "./path-verdict.js";
 import type { PowerShellParser } from "./powershell-evidence.js";
-import { nativePowerShellParse } from "./powershell-native.js";
+import { createNativePowerShellParser, nativePowerShellParse } from "./powershell-native.js";
 import type { Root } from "./root-policy.js";
 import { shellEvidence } from "./shell-evidence.js";
 
@@ -148,6 +148,7 @@ export interface SecurityExtensionOptions {
   approver?: Approver;
   /** Overrides PowerShell parsing; defaults to native on Windows, light elsewhere. */
   parsePowerShell?: PowerShellParser;
+  powerShellExecutable?: string;
 }
 
 /** Commands with no legitimate use inside an Alt Theory session: hard block. */
@@ -288,6 +289,8 @@ export function createSecurityExtension(
     sessionAllowances = new Set<string>(),
     onAllowance,
   } = options;
+  const parseDirectPowerShell = options.parsePowerShell ??
+    (options.powerShellExecutable ? createNativePowerShellParser(options.powerShellExecutable) : parsePowerShell);
   // Conversation-lifetime allowances (spec §5.2; R1 2026-09-26): not a
   // timer. The caller persists them, so they survive reopen and restart.
   const audit = (entry: Omit<SecurityAuditEntry, "timestamp">) => {
@@ -452,16 +455,16 @@ export function createSecurityExtension(
             protectedDirs.some((dir) => isPathInside(dir, root.path)) && isPathInside(root.path, target),
         );
 
-      if (event.toolName === "bash") {
+      if (event.toolName === "bash" || event.toolName === "powershell") {
         const command = String(input.command ?? "");
         if (!command.trim()) return undefined;
         // Scan the normalized, de-obfuscated form: a zero-width-spliced `sudo` scans as `sudo`.
         const sanitized = command.normalize("NFKC").replace(INVISIBLE_CHARS, "");
         const evidence = await shellEvidence(sanitized, sessionCwd, {
           resolvePath: toolPath,
-          parsePowerShell,
+          parsePowerShell: event.toolName === "powershell" ? parseDirectPowerShell : parsePowerShell,
           signal: ctx.signal,
-        });
+        }, event.toolName);
         if (ctx.signal?.aborted) return blocked("run_cancelled", "Blocked — the run was stopped while checking the command.");
         // Read the permission and the folders after the parse: it may have
         // waited on PowerShell while the user switched.

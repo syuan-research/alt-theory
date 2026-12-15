@@ -842,7 +842,7 @@ export interface ActiveToolState {
   path?: string | null;
   detail?: ToolDetail | null;
   status: "preparing" | "running" | "finished" | "failed" | "pending";
-  /** Last output line of a running command (Pi sends bash progress only). */
+  /** Last output line of a running command. */
   progressText?: string;
   success?: boolean;
   approval?: TranscriptMessage["approval"];

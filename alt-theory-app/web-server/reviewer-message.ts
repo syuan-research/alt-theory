@@ -63,7 +63,7 @@ function reviewerRows(entries: unknown[]): TranscriptMessage[] {
 function callText(row: TranscriptMessage): string {
   const name = row.toolName ?? "tool";
   const command = row.toolDetail?.kind === "command" ? row.toolDetail.body : null;
-  return clip(name === "bash" && command !== null ? `bash: ${command}` : `${name}: ${row.toolInput ?? ""}`, MAX_CALL_CHARS);
+  return clip(`${name}: ${command ?? row.toolInput ?? ""}`, MAX_CALL_CHARS);
 }
 
 /** One context line, naming its source. */
@@ -130,7 +130,7 @@ function contactSection(own: TranscriptMessage[], lead: TranscriptMessage[] | nu
 
 /** Script files a shell command names (any word with a script extension), read within the readable roots. */
 function namedScripts(request: ReviewRequest): Array<{ path: string; content: string }> {
-  if (request.toolName !== "bash") return [];
+  if (request.toolName !== "bash" && request.toolName !== "powershell") return [];
   const command = String(request.input.command ?? "");
   const scripts: Array<{ path: string; content: string }> = [];
   const seen = new Set<string>();

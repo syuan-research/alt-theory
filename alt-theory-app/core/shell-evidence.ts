@@ -103,7 +103,7 @@ export const UNKNOWN_FOLDER = String.fromCharCode(0) + "unknown";
 interface Walk {
   options: EvidenceOptions;
   out: ShellEvidence;
-  powerShell: Array<{ code: string; cwds: string[]; shell: "powershell" | "pwsh"; static: boolean }>;
+  powerShell: Array<{ code: string; cwds: string[]; shell?: "powershell" | "pwsh"; static: boolean }>;
   depth: number;
 }
 
@@ -112,10 +112,13 @@ export async function shellEvidence(
   command: string,
   cwd: string,
   options: EvidenceOptions,
+  dialect: "bash" | "powershell" = "bash",
 ): Promise<ShellEvidence> {
   const out: ShellEvidence = { invocations: [], redirects: [], substitution: false, background: false, status: "ok" };
   const walk: Walk = { options, out, powerShell: [], depth: 0 };
-  if (!readProgram(command, new Set([cwd]), walk)) {
+  if (dialect === "powershell") {
+    walk.powerShell.push({ code: command, cwds: [cwd], static: true });
+  } else if (!readProgram(command, new Set([cwd]), walk)) {
     out.status = "aborted";
     out.invocations.push(...coarseInvocations(command, cwd));
   }

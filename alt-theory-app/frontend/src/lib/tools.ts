@@ -40,7 +40,7 @@ export function toolLabel(
     return t("Using the {skillName} skill", { skillName: skillDisplayName ?? detail.skillName });
   }
   const lines = (byState: Record<ToolState, string>) => byState[state];
-  if (name === "bash" || name === "shell") {
+  if (name === "bash" || name === "powershell" || name === "shell") {
     const command = detail?.kind === "command" ? detail.body.split("\n")[0] : null;
     return lines({
       running: t("Running a command…"),

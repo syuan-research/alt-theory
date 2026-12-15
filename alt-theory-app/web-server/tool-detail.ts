@@ -85,7 +85,7 @@ export function extractToolDetail(
     newText?: unknown;
   };
 
-  if (toolName === "bash") {
+  if (toolName === "bash" || toolName === "powershell") {
     const command = typeof value.command === "string" ? value.command : value.cmd;
     return typeof command === "string" && command.trim()
       ? { kind: "command", body: clamp(command) }
