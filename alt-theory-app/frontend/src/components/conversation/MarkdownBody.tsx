@@ -1,4 +1,5 @@
 import { sessionArtifactUrl } from "@/api/session-files";
+import { desktopFiles } from "@/lib/native";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 import { renderMarkdown } from "@/lib/markdown";
@@ -162,16 +163,21 @@ export function MarkdownBody({
 
   useEffect(() => {
     const host = rootRef.current;
-    if (!host || fileOwner === null) return;
+    const local = desktopFiles();
+    if (!host || (fileOwner === null && !local)) return;
     for (const img of host.querySelectorAll<HTMLImageElement>("img[data-image-source]:not([data-image-resolved])")) {
       const source = img.dataset.imageSource!;
       const link = contentLink(source);
       if (link?.kind !== "file") continue;
       img.dataset.imageResolved = "true";
-      void resolve(source, true).then(async ({ ref }) => {
-        if (!ref) return;
-        const url = await sessionArtifactUrl(fileOwner, ref.root, ref.path);
-        if (img.isConnected) img.src = url;
+      void resolve(source, true).then(async ({ link: resolved, ref }) => {
+        const url =
+          ref && fileOwner !== null
+            ? await sessionArtifactUrl(fileOwner, ref.root, ref.path)
+            : local && resolved?.kind === "file" && /^(?:[a-z]:[\\/]|\/)/i.test(resolved.address)
+              ? await local.artifactUrl(resolved.address)
+              : null;
+        if (url && img.isConnected) img.src = url;
       }).catch(() => { /* The caption and open action remain usable on load failure. */ });
     }
   }, [text, html, streaming, fileOwner, resolve]);

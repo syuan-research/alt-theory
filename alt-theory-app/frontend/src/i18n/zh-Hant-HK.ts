@@ -1365,6 +1365,8 @@ const catalog: Record<string, string> = {
   "Organize scattered skills": "整理多工具裡的技能",
   "Ask the help skill to inventory and consolidate skills from other AI tools.": "多工具裡的技能重複零散？可請說明技能幫你盤點去重並整理到統一目錄。",
   "This file cannot be previewed in the app. Use the default app to open it.": "暫不支援在應用內預覽此檔案，請使用預設應用程式打開。",
+  "Open folder": "打開資料夾",
+  "Jump to conversation": "跳轉到對話",
   "Add prompt": "新增提示詞",
   "Create a prompt, or drop a .md / .txt file here": "建立提示詞，或直接把 .md / .txt 檔案拖到這裡",
   "Browse features and built-in skills, or ask Alt directly.": "瀏覽核心功能與內建技能，或直接向 Alt 提問。",

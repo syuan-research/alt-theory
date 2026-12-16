@@ -1,6 +1,7 @@
 import { t } from "@/i18n";
 import { marked } from "marked";
-import { contentLink } from "@/lib/contentLinks";
+import { contentLink, type ContentLink } from "@/lib/contentLinks";
+import { isExternalOnlyPath } from "../../../shared/artifact-types";
 
 marked.setOptions({
   breaks: true,
@@ -14,6 +15,54 @@ function escapeHtml(value: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+function fileExtensionOf(address: string): string | null {
+  const clean = address.replace(/[?#].*$/, "").replace(/:\d+(?::\d+)?$/, "");
+  if (!clean || /[\\/]$/.test(clean)) return null;
+  const base = clean.split(/[\\/]/).pop() ?? "";
+  const match = /\.([a-z][a-z0-9]{0,7})$/i.exec(base);
+  if (!match) return null;
+  return `.${match[1].toLowerCase()}`;
+}
+
+function decorateLink(node: Element, link: ContentLink): void {
+  if (node.hasAttribute("data-image-open")) return;
+  const label = (node.textContent ?? "").trim();
+  if (link.kind === "anchor") return;
+  if (link.kind === "web") {
+    node.setAttribute("data-tip-title", t("Open in browser"));
+    node.setAttribute("data-tip", link.address);
+    node.setAttribute("data-link-badge", "↗");
+    return;
+  }
+  if (link.kind === "page") {
+    node.setAttribute("data-tip-title", t("Open in right pane"));
+    node.setAttribute("data-tip", link.address);
+    return;
+  }
+  if (link.kind === "conversation") {
+    node.setAttribute("data-tip-title", t("Jump to conversation"));
+    node.setAttribute("data-tip", link.sessionId);
+    return;
+  }
+  // Local file or folder link
+  const isFolder = /[\\/]$/.test(link.address.replace(/[?#].*$/, ""));
+  if (isFolder) {
+    node.setAttribute("data-tip-title", t("Open folder"));
+    node.setAttribute("data-tip", link.address);
+    if (!/[\\/]$/.test(label)) node.setAttribute("data-link-badge", "/");
+    return;
+  }
+  const ext = fileExtensionOf(link.address);
+  node.setAttribute(
+    "data-tip-title",
+    isExternalOnlyPath(link.address) ? t("Open with default app") : t("Open in right pane"),
+  );
+  node.setAttribute("data-tip", link.address);
+  if (ext && !label.toLowerCase().endsWith(ext)) {
+    node.setAttribute("data-link-badge", ext);
+  }
 }
 
 function sanitizeRenderedHtml(html: string): string {
@@ -30,6 +79,7 @@ function sanitizeRenderedHtml(html: string): string {
         if (link.kind === "web" || link.kind === "page") node.setAttribute("target", "_blank");
         else node.removeAttribute("target");
         node.setAttribute("rel", "noreferrer noopener");
+        decorateLink(node, link);
       }
       return;
     }

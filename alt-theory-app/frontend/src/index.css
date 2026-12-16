@@ -270,6 +270,7 @@
     font-size: var(--fs-secondary);
     line-height: 1.5;
     white-space: pre-line;
+    overflow-wrap: anywhere;
     pointer-events: none;
     opacity: 0;
     transform: translateY(2px);
@@ -343,6 +344,27 @@
   .markdown-body a {
     color: var(--color-ink-soft);
     text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  /* Quiet inline type badge parsed from href (CSS ::after keeps copied text clean). */
+  .markdown-body a[data-link-badge]::after {
+    content: attr(data-link-badge);
+    display: inline-block;
+    margin-left: 0.25em;
+    font-family: var(--font-mono);
+    font-size: 0.78em;
+    line-height: 1;
+    color: var(--text-3);
+    opacity: 0.72;
+    text-decoration: none;
+    vertical-align: baseline;
+  }
+
+  .markdown-body a[data-link-badge="↗"]::after {
+    font-family: inherit;
+    margin-left: 0.14em;
+    opacity: 0.58;
   }
 
   .markdown-body h1,
