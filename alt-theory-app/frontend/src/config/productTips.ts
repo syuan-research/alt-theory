@@ -28,14 +28,14 @@ const general: ProductTip[] = [
     category: "conversations",
     title: localized("Edit and compare"),
     condition: { kind: "general" },
-    text: localized("Editing a past message reruns it in a new branch while keeping the original—useful for testing another phrasing or seeing what holds."),
+    text: localized("Edit a past message to rerun it in a new branch and compare with the original."),
   },
   {
     id: "adjust-model-role",
     category: "conversations",
     title: localized("Compare another model or role"),
     condition: { kind: "general" },
-    text: localized("In Edit, “Adjust model or role…” asks the same question under another model or role for side-by-side comparison."),
+    text: localized("In Edit, “Adjust model or role…” reruns the question side by side."),
   },
   {
     id: "branch-reading",
@@ -63,14 +63,14 @@ const general: ProductTip[] = [
     category: "conversations",
     title: localized("Read back after /compact"),
     condition: { kind: "general" },
-    text: localized("Earlier messages remain intact after /compact—ask Alt to read them back whenever exact wording matters."),
+    text: localized("After /compact, earlier messages stay intact—ask Alt to read them back anytime."),
   },
   {
     id: "import-sessions",
     category: "conversations",
     title: localized("Import conversations"),
     condition: { kind: "general" },
-    text: localized("Import existing conversations from Claude Code, Codex, Antigravity, or DeepSeek."),
+    text: localized("Import existing chats from Claude Code, Codex, Antigravity, or DeepSeek."),
   },
 
   // --- Steer, prompts & planning ---
@@ -93,21 +93,21 @@ const general: ProductTip[] = [
     category: "steer",
     title: localized("Adaptive planning"),
     condition: { kind: "general" },
-    text: localized("When the goal is still taking shape, use /adaptive-planning to revise the route as you work instead of locking it in upfront."),
+    text: localized("When the goal is still forming, use /adaptive-planning to adjust as you go."),
   },
   {
     id: "adaptive-planning-record",
     category: "steer",
     title: localized("Plan records"),
     condition: { kind: "general" },
-    text: localized("Use /adaptive-planning to keep a plan record linking your files, decisions, and progress so it is easy to review and continue anytime."),
+    text: localized("Use /adaptive-planning to keep one plan record linking files and decisions."),
   },
   {
     id: "knowledge-base",
     category: "steer",
     title: localized("Knowledge base skill"),
     condition: { kind: "general" },
-    text: localized("Use /knowledge-base to condense papers into compact notes so more literature fits in one discussion."),
+    text: localized("Use /knowledge-base to turn papers into compact notes for one discussion."),
   },
 
   // --- Files, editing & bookmarks ---
@@ -116,7 +116,7 @@ const general: ProductTip[] = [
     category: "files",
     title: localized("Annotate drafts in the right pane"),
     condition: { kind: "general" },
-    text: localized("Open a draft in the right pane, write revision notes beside the text, and drag the file into chat for targeted edits."),
+    text: localized("Edit a draft in the right pane, add notes beside the text, then drag it to chat."),
   },
   {
     id: "bookmarks-drag",
@@ -130,7 +130,7 @@ const general: ProductTip[] = [
     category: "files",
     title: localized("Tables, HTML, and Open Files"),
     condition: { kind: "general" },
-    text: localized("View CSV tables and HTML pages in the right pane, and drag any Open Files tab into the composer."),
+    text: localized("View CSV tables and HTML in the right pane; drag Open Files tabs into chat."),
   },
 
   // --- Subagents & cross-conversation ---
@@ -139,21 +139,21 @@ const general: ProductTip[] = [
     category: "subagents",
     title: localized("Delegate to subagents"),
     condition: { kind: "general" },
-    text: localized("Delegate reading, data runs, or style review to subagents in parallel so the main conversation stays compact and lasts longer."),
+    text: localized("Delegate reading or data work to subagents so the main chat stays compact."),
   },
   {
     id: "subagent-tiers",
     category: "subagents",
     title: localized("Subagent model tiers"),
     condition: { kind: "general" },
-    text: localized("Assign a lighter model to Low-tier subagents in Settings for bulk reading and code."),
+    text: localized("Assign a lighter model to Low-tier subagents for bulk reading and code."),
   },
   {
     id: "consult-conversation",
     category: "subagents",
     title: localized("Consult another conversation"),
     condition: { kind: "general" },
-    text: localized("Drag another specialist conversation into the composer so the current session can message it for input or pass points across."),
+    text: localized("Drag a specialist conversation into the composer to message and consult it."),
   },
 
   // --- Settings, permissions & help ---
@@ -169,42 +169,42 @@ const general: ProductTip[] = [
     category: "settings",
     title: localized("Dedicated helper models"),
     condition: { kind: "general" },
-    text: localized("In Settings → General, you can assign lighter models separately for auto-naming, compaction, and smart-approval review."),
+    text: localized("In Settings → General, assign lighter models for naming, compaction, and review."),
   },
   {
     id: "working-folders-scope",
     category: "settings",
     title: localized("Companion and global folders"),
     condition: { kind: "general" },
-    text: localized("Add companion or global folders in Settings → Working folders to expand where Alt can read and edit by default with fewer approvals."),
+    text: localized("Add companion or global folders in Settings → Projects & folders for default access."),
   },
   {
     id: "custom-asset-dirs",
     category: "settings",
     title: localized("Custom skill and prompt folders"),
     condition: { kind: "general" },
-    text: localized("In Settings, add your own skill, prompt, role, or knowledge-base folders, or scan for existing skill folders on this computer."),
+    text: localized("Add your own skill, prompt, role, or KB folders in Settings, or scan locally."),
   },
   {
     id: "help-configure",
     category: "settings",
     title: localized("Let Alt edit your settings"),
     condition: { kind: "general" },
-    text: localized("Ask Alt in a help conversation to connect a provider, set up subagent tiers, or adjust settings—it can edit the config files for you."),
+    text: localized("Ask Alt in a help chat to connect models or change settings—it edits configs."),
   },
   {
     id: "help-troubleshoot",
     category: "settings",
     title: localized("Ask about your setup"),
     condition: { kind: "general" },
-    text: localized("Use /at-alt-theory-help when something breaks or you want to check a feature against your actual setup."),
+    text: localized("Use /at-alt-theory-help to troubleshoot issues against your actual setup."),
   },
   {
     id: "help-organize-skills",
     category: "settings",
     title: localized("Organize scattered skills"),
     condition: { kind: "general" },
-    text: localized("Ask the help skill to inventory, deduplicate, and consolidate skills scattered across different AI tools into one folder."),
+    text: localized("Ask the help skill to inventory and consolidate skills from other AI tools."),
   },
 ];
 

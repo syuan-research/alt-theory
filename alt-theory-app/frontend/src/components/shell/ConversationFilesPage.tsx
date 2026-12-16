@@ -16,7 +16,8 @@ import { FolderHead, ListTools } from "@/components/inspector/FolderList";
 import { FilePreview } from "@/components/inspector/FilePreview";
 import { useContextMenu, type ContextMenuItem } from "@/components/shell/ContextMenu";
 import { fmtTime, relativeTimeLabel } from "@/lib/format";
-import { openPath, revealPath } from "@/lib/native";
+import { isExternalOnlyPath } from "../../../../shared/artifact-types";
+import { desktopFiles, openPath, revealPath } from "@/lib/native";
 import { draggableWorkspacePath, fileMenuItems } from "@/lib/fileMenu";
 import { buildRecordRulesHelpPromptText, prefillIndependentChat } from "@/lib/promptQuickSave";
 import { useFindTarget } from "@/lib/find";
@@ -242,7 +243,7 @@ export function ConversationFilesPage() {
 
   const openConvFile = (group: ConversationFilesGroup, file: ConversationFile) => {
     const abs = fullPath(group, file);
-    if (file.kind === "video") {
+    if (file.kind === "video" || (desktopFiles() && isExternalOnlyPath(abs))) {
       void openPath(abs).then((ok) => {
         if (!ok) window.open(conversationFileUrl(group.sessionId, file.path), "_blank", "noopener");
       });

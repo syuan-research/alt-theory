@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { isImagePath, isHtmlPath } from "../../../../shared/artifact-types";
+import { isImagePath, isHtmlPath, isExternalOnlyPath } from "../../../../shared/artifact-types";
 import { getSessionFileContent, listWorkingFolders } from "@/api/session-files";
 import { useShellActions } from "@/context/ShellContext";
 import { useMainView } from "@/context/MainView";
@@ -67,6 +67,10 @@ export function useContentLinks(
     }
     if (link.kind === "file") {
       if (!externally && desktopFiles() && /^(?:[a-z]:[\\/]|\/)/i.test(link.address)) {
+        if (isExternalOnlyPath(link.address)) {
+          await openPath(link.address);
+          return;
+        }
         if (onOpenLocalFile) {
           onOpenLocalFile(link.address);
           return;

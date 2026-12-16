@@ -27,6 +27,8 @@ import { usePaneMemory } from "@/lib/paneMemory";
 import { useFindTarget } from "@/lib/find";
 import { copyText } from "@/lib/clipboard";
 import { confirmTrash, createAndOpenNote, draggableWorkspacePath, fileMenuItems } from "@/lib/fileMenu";
+import { isExternalOnlyPath } from "../../../../shared/artifact-types";
+import { desktopFiles, openPath } from "@/lib/native";
 import { useContextMenu } from "@/components/shell/ContextMenu";
 import { fileQueryScore, parseFileQuery } from "../../../../shared/quick-find";
 
@@ -183,11 +185,17 @@ export function WorkspaceTree() {
     const folder = workingFolders.find(item => item.id === entry.folderId);
     return workingTarget(`${entry.folderId}/${entry.path}`, folder ? `${folder.path}/${entry.path}` : undefined);
   };
-  const openFile = (entry: ManagedTreeEntry) => {
-    const target = workspaceTarget(entry);
-    if (target) shell.openTarget(target);
+  const openFileTarget = (target: FileTarget | null) => {
+    if (!target) return;
+    const abs = target.root === "local" ? target.path : target.absolutePath;
+    if (desktopFiles() && abs && isExternalOnlyPath(abs)) {
+      void openPath(abs).catch((error) => window.alert(String(error)));
+      return;
+    }
+    shell.openTarget(target);
   };
-  const openWorkingFile = (entry: WorkingTreeEntry) => shell.openTarget(workingEntryTarget(entry));
+  const openFile = (entry: ManagedTreeEntry) => openFileTarget(workspaceTarget(entry));
+  const openWorkingFile = (entry: WorkingTreeEntry) => openFileTarget(workingEntryTarget(entry));
   const deleteEntry = (root: "working" | "workspace", path: string, fullPath: string, isFolder: boolean) => {
     confirmTrash(app.requestConfirm, { owner: fileOwner, root, path, fullPath, isFolder }, () => setOwnChanges((value) => value + 1));
   };

@@ -6,11 +6,22 @@ import { isImagePath } from "../../../../shared/artifact-types";
 import { t } from "@/i18n";
 import { desktopFiles, openPath } from "@/lib/native";
 
+function friendlyPreviewError(raw: string): string {
+  const cleaned = raw
+    .replace(/^Error invoking remote method '[^']+':\s*/i, "")
+    .replace(/^Error:\s*/i, "")
+    .trim();
+  if (/binary files? cannot be previewed/i.test(cleaned)) {
+    return t("This file cannot be previewed in the app. Use the default app to open it.");
+  }
+  return cleaned || raw;
+}
+
 export function PreviewOpenError({ error, absolutePath }: { error: string; absolutePath?: string }) {
   const [openError, setOpenError] = useState("");
   return (
     <div className="rp-empty">
-      <div>{openError || error}</div>
+      <div>{friendlyPreviewError(openError || error)}</div>
       {absolutePath && (
         <button className="flat" onClick={() => void openPath(absolutePath).catch((e) => setOpenError(String(e)))}>
           {t("Open with default app")}
