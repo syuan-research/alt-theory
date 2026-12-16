@@ -99,6 +99,8 @@ export interface SessionSummary {
   kbDomain: string | null;
   provider: string | null;
   model: string | null;
+  thinkingLevel?: string | null;
+  contextUsage?: SessionMetrics["contextUsage"];
   messageCount: number | null;
   turnCount: number | null;
   hasManifest: boolean;
@@ -1184,7 +1186,7 @@ function listSessionDirIds(dataDir: string): string[] {
     .map((entry) => entry.name);
 }
 
-const CATALOG_CACHE_VERSION = 2;
+const CATALOG_CACHE_VERSION = 3;
 const CATALOG_CACHE_FILE = "session-catalog-cache.json";
 const CATALOG_PERSIST_DEBOUNCE_MS = 500;
 const FINGERPRINT_RECORD_FILES = [
@@ -1661,6 +1663,12 @@ function buildSummary(sessionId: string, parts: SessionParts): SessionSummary {
     kbDomain: parts.manifest?.kb?.domain ?? parts.manifest?.kbDomain ?? null,
     provider: parts.manifest?.provider ?? null,
     model: parts.manifest?.model ?? null,
+    ...(parts.v4Session?.modelOverride?.thinkingLevel
+      ? { thinkingLevel: parts.v4Session.modelOverride.thinkingLevel }
+      : {}),
+    ...(parts.metrics?.contextUsage
+      ? { contextUsage: parts.metrics.contextUsage }
+      : {}),
     messageCount: parts.metrics?.messageCount ?? null,
     turnCount: parts.metrics?.turnCount ?? null,
     hasManifest: Boolean(parts.manifest),

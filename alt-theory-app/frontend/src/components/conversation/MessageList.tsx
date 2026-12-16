@@ -408,6 +408,25 @@ function AgentReferenceLink({ agent }: { agent: AgentReference }) {
   const listHover = useListHover();
   const listed = agent.sessionId ? app.sessionIndex.byId.get(agent.sessionId) : undefined;
   const familyId = listed ? app.sessionIndex.familyKeyOf(listed) : undefined;
+  const tooltip = (() => {
+    if (!listed) return undefined;
+    const lines: string[] = [];
+    if (listed.model) {
+      const base = listed.provider ? `${listed.provider} / ${listed.model}` : listed.model;
+      lines.push(listed.thinkingLevel ? `${base} · ${listed.thinkingLevel}` : base);
+    }
+    const usage = listed.contextUsage;
+    if (usage) {
+      if (usage.percent !== null) {
+        const pct = Math.max(0, Math.min(100, Math.round(usage.percent)));
+        const tokens = usage.tokens ?? 0;
+        lines.push(`Context ${pct}% full — ${tokens.toLocaleString()} of ${usage.contextWindow.toLocaleString()} tokens.`);
+      } else {
+        lines.push(t("Context usage is unknown until the next reply."));
+      }
+    }
+    return lines.length ? lines.join("\n") : undefined;
+  })();
   const open = async () => {
     setUnavailable(false);
     if (agent.sessionId) {
@@ -422,7 +441,7 @@ function AgentReferenceLink({ agent }: { agent: AgentReference }) {
     setUnavailable(true);
   };
   return <>
-    <button type="button" className="agent-reference" onClick={(event) => {
+    <button type="button" className="agent-reference" data-tip={tooltip} onClick={(event) => {
       event.preventDefault();
       event.stopPropagation();
       void open();

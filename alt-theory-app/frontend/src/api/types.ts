@@ -392,6 +392,8 @@ export interface SessionSummary {
   kbDomain: string | null;
   provider: string | null;
   model: string | null;
+  thinkingLevel?: ThinkingLevel | null;
+  contextUsage?: SessionMetrics["contextUsage"];
   messageCount: number | null;
   turnCount: number | null;
   hasManifest: boolean;
