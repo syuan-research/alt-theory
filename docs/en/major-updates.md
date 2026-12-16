@@ -1,3 +1,8 @@
+**v2.3.0 Beta · 2026-12**
+- [Skills] Save recurring instructions as reusable prompts from conversations, bookmarks, or files, ask Alt to refine them, and pin prompts and personal skills to the Steer bar above the composer; Settings adds on-demand scanning for local skill folders and side-pane reading and editing
+- [Files] Conversation files in the left sidebar expands into Assets, adding a cross-project Process & plan records index alongside Conversation files; you can now edit any text file directly in the right pane regardless of folder, extension, or conversation permission
+- [Interface] Added illustrated English and Simplified Chinese Getting Started and Guides documentation alongside updated Features, References, and README editions; redesigned Help center into Features & tips and Built-in skills with refreshed tips, and added side-pane preview and editing for prompts, skills, and roles in Settings
+
 **v2.2.0 Beta · 2026-12**
 - [Imports] Added Antigravity (including native compaction checkpoints) and MiniMax Code conversation import, retained history with optional summary restore, and background summary imports
 - [Coordination] Added a local external-agent interface with named project binding, refined subagent/peer wake-up batching and failure notices, and made long-running tools cancellable

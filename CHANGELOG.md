@@ -5,6 +5,39 @@
 
 ---
 
+## v2.3.0 — 2026-12-16
+
+Continuing V2's compounding-experience theme, this update adds reusable saved prompts and a customizable Steer bar, expands Conversation files into Assets with a cross-project Process & plan records index, ships illustrated Getting Started and Guides documentation with a redesigned Help center, and opens direct editing for any text file in the right pane.
+
+### Skills
+
+- You can save recurring instructions as reusable prompts from messages, bookmarks, drafts, right-pane files, or by dropping `.md` or `.txt` files onto the Steer bar above the composer.
+- When saving or managing a prompt, you can ask Alt to strip out one-off details and shorten it into a reusable version.
+- Personal skills and saved prompts can now be pinned to the Steer bar, searched, and shown in a single-row or two-row layout.
+- Settings → Skills & Prompts can scan local skill directories from other agent tools on demand and move personal skills to the system Trash.
+
+### Files
+
+- Conversation files in the left sidebar expands into Assets, adding Process & plan records to gather plans, roadmaps, and reflections across projects, global folders, and conversation workspaces, with editable matching rules and Alt-assisted rule setup.
+- Global folders now support three access levels (Assets index only, Read-only in chats, and Read & write in chats), so reference folders can be indexed under Process & plan records without exposing them to agents.
+- You can now edit any text file directly in the right pane regardless of its folder, file extension, or the conversation's agent permissions, including sensitive files kept hidden from agents.
+
+### Interface
+
+- Added illustrated English and Simplified Chinese Getting Started and Guides documentation covering setup, multi-thread work, reusable practices, and continuity, and updated the Features, References, and README editions.
+- Settings → Help center is now split into Features & tips and Built-in skills with updated usage tips.
+- Clicking any prompt, skill (including multi-file skills), or role in Settings now opens it directly in the side pane for reading and editing.
+
+### Reliability
+
+- On Windows computers without Git Bash installed, agents can now run commands using Windows' built-in PowerShell.
+- Fixed intermittent grey screens when launching the desktop app; the window now retries automatically if loading fails and switches to a compatibility rendering mode after repeated launch failures.
+
+### Other new and fixed
+
+- Added local conversation import for DeepSeek Harness, and clarified source folders and project destinations in the import dialog.
+- Fixed an issue where opening a running subagent or branch conversation before its first turn finished showed duplicate prompts and tool steps.
+
 ## v2.2.0 — 2026-12-12
 
 This update adds Antigravity and MiniMax Code conversation import, a local host interface for external agents, and reorganized user documentation, alongside improvements to multi-agent coordination, file reading, OAuth sign-in, update prompts, knowledge bases, and UI responsiveness.
