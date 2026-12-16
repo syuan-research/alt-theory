@@ -350,20 +350,23 @@
   /* Quiet inline type badge parsed from href (CSS ::after keeps copied text clean). */
   .markdown-body a[data-link-badge]::after {
     content: attr(data-link-badge);
+    position: relative;
+    top: -0.34em;
     display: inline-block;
-    margin-left: 0.25em;
+    margin-left: 0.2em;
     font-family: var(--font-mono);
-    font-size: 0.78em;
+    font-size: 0.65em;
+    letter-spacing: 0.03em;
     line-height: 1;
     color: var(--text-3);
     opacity: 0.72;
     text-decoration: none;
-    vertical-align: baseline;
   }
 
   .markdown-body a[data-link-badge="↗"]::after {
     font-family: inherit;
-    margin-left: 0.14em;
+    top: -0.26em;
+    margin-left: 0.12em;
     opacity: 0.58;
   }
 

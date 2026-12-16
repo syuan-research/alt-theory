@@ -69,7 +69,7 @@ The file tree also handles tidying directly: "New note" creates an empty Markdow
 
 ## Assets Center
 
-Click **Assets** in the top-left card of the left rail (or "Or browse conversation files…" on a new chat) to switch into Assets. The left rail switches to Assets navigation, the work area opens at full width, and clicking any file opens the standard file reader/editor on the right on demand (close with `×` to return to the full-width list).
+Click **Assets** in the top-left card of the left rail (or "Or browse plans & conversation files…" on a new chat) to switch into Assets. The left rail switches to Assets navigation, the work area opens at full width, and clicking any file opens the standard file reader/editor on the right on demand (close with `×` to return to the full-width list).
 
 Assets collects work artifacts that span conversations and projects:
 

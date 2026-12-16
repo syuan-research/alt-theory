@@ -7,7 +7,7 @@
 
 ## v2.3.0 — 2026-12-16
 
-Continuing V2's compounding-experience theme, this update adds reusable saved prompts and a customizable Steer bar, expands Conversation files into Assets with a cross-project Process & plan records index, ships illustrated Getting Started and Guides documentation with a redesigned Help center, and opens direct editing for any text file in the right pane.
+Continuing V2's compounding-experience theme, this update adds reusable saved prompts and a customizable Steer bar, expands Conversation files into Assets with a cross-project Process & plan records index, and ships illustrated Getting Started and Guides documentation with a redesigned Help center.
 
 ### Skills
 

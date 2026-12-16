@@ -114,7 +114,7 @@ function EmptyState() {
           onClick={() => shell.openFiles("conversation-files")}
         >
           <i className="ph ph-folder-open" aria-hidden="true" />
-          {t("Or browse conversation files…")}
+          {t("Or browse plans & conversation files…")}
         </button>
       </div>
       <div className="empty-composer">

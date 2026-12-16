@@ -1400,7 +1400,7 @@ const catalog: Record<string, string> = {
   "Extract the readable main text from a web page or online article URL.": "把指定网页或在线文章提取成干净的正文文本。",
   "Alt Theory help": "帮助助手",
   "Answer feature questions, troubleshoot issues, edit config files, or organize skills.": "解答用法问题、排查报错、代改配置文件或整理跨工具技能。",
-  "Or browse conversation files…": "或浏览对话文件…",
+  "Or browse plans & conversation files…": "或浏览计划与对话文件…",
   "Assets": "产物中心",
   "Process & plan records": "计划与过程记录",
   "Roles & knowledge": "角色与知识库",

@@ -1399,7 +1399,7 @@ const catalog: Record<string, string> = {
   "Extract the readable main text from a web page or online article URL.": "把指定網頁或線上文章擷取成乾淨的正文文字。",
   "Alt Theory help": "說明助手",
   "Answer feature questions, troubleshoot issues, edit config files, or organize skills.": "解答用法問題、排查報錯、代改設定檔或整理跨工具技能。",
-  "Or browse conversation files…": "或開啟產物中心…",
+  "Or browse plans & conversation files…": "或瀏覽計畫與對話檔案…",
   "Assets": "產物中心",
   "Process & plan records": "計畫與過程記錄",
   "Roles & knowledge": "角色與知識庫",

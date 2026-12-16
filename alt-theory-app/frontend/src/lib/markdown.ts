@@ -23,7 +23,7 @@ function fileExtensionOf(address: string): string | null {
   const base = clean.split(/[\\/]/).pop() ?? "";
   const match = /\.([a-z][a-z0-9]{0,7})$/i.exec(base);
   if (!match) return null;
-  return `.${match[1].toLowerCase()}`;
+  return match[1].toUpperCase();
 }
 
 function decorateLink(node: Element, link: ContentLink): void {
@@ -60,7 +60,7 @@ function decorateLink(node: Element, link: ContentLink): void {
     isExternalOnlyPath(link.address) ? t("Open with default app") : t("Open in right pane"),
   );
   node.setAttribute("data-tip", link.address);
-  if (ext && !label.toLowerCase().endsWith(ext)) {
+  if (ext && !label.toLowerCase().endsWith(`.${ext.toLowerCase()}`)) {
     node.setAttribute("data-link-badge", ext);
   }
 }
