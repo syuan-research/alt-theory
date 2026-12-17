@@ -108,7 +108,7 @@ export function NoteCard({
           requestClose.current();
           return;
         }
-        onClose();
+        if (mountedRef.current) onClose();
       })
       .catch((reason) => {
         const message = reason instanceof Error ? reason.message : String(reason);
@@ -209,7 +209,7 @@ export function NoteCard({
               data-tip={flagged ? t("Unmark important") : t("Mark important")}
               onClick={() => onFlaggedChange(!flagged)}
             >
-              <i className={`ph ${flagged ? "ph-flag-fill" : "ph-flag"}`} aria-hidden="true" />
+              <i className="ph ph-flag" aria-hidden="true" />
             </button>
           ) : null}
           <button type="button" className="flat" onClick={() => requestClose.current()} aria-label={t("Close")}>

@@ -246,7 +246,10 @@ export function MarksPanel() {
     setQuery("");
     setTagFilterQuery("");
     setSearchOpen(false);
-    if (effectiveScope === "family") changeScope("this");
+    if (effectiveScope === "family") {
+      setScope("this");
+      setChosen(null);
+    }
   };
 
   const patchLocalItem = (target: MarkedItem, patch: Partial<MarkedItem>) => {
@@ -405,7 +408,7 @@ export function MarksPanel() {
       },
       {
         label: item.flagged ? t("Unmark important") : t("Mark important"),
-        icon: item.flagged ? "ph-flag-fill" : "ph-flag",
+        icon: "ph-flag",
         onSelect: () => toggleFlagged(item),
       },
       {
@@ -415,7 +418,7 @@ export function MarksPanel() {
       },
       {
         label: item.kind === "bookmark" ? t("Remove bookmark") : t("Remove mark"),
-        icon: item.kind === "bookmark" ? "ph-bookmark-simple-slash" : "ph-eraser",
+        icon: item.kind === "bookmark" ? "ph-trash" : "ph-eraser",
         danger: true,
         separator: true,
         onSelect: () => void removeItem(item),
@@ -522,7 +525,7 @@ export function MarksPanel() {
             ) : null}
             {onlyFlagged ? (
               <span className="marks-chip">
-                <i className="ph ph-flag-fill" aria-hidden="true" />
+                <i className="ph ph-flag" aria-hidden="true" />
                 <span className="marks-chip-label">{t("Only important")}</span>
                 <button type="button" aria-label={t("Remove")} onClick={() => setOnlyFlagged(false)}>×</button>
               </span>
@@ -531,7 +534,7 @@ export function MarksPanel() {
               <span className="marks-chip">
                 <i className="ph ph-users-three" aria-hidden="true" />
                 <span className="marks-chip-label">{t("Family")}</span>
-                <button type="button" aria-label={t("Remove")} onClick={() => changeScope("this")}>×</button>
+                <button type="button" aria-label={t("Remove")} onClick={() => { setScope("this"); setChosen(null); }}>×</button>
               </span>
             ) : null}
             {[...selectedTags].map((tag) => (
@@ -624,7 +627,7 @@ export function MarksPanel() {
         ) : null}
       </div>
 
-      {pinnedId && sessionId && pinnedId !== sessionId ? (
+      {pinnedId && pinnedId !== sessionId ? (
         <div className="marks-pin">
           <span className="marks-pin-text">{t("Viewing: {name}", { name: titleOf(pinnedId) })}</span>
           <button type="button" className="marks-pin-follow" onClick={followCurrent}>
@@ -861,22 +864,27 @@ function MarkedCard({
             ))}
           </span>
         ) : null}
-        {source ? (
-          reachable ? (
+        {(() => {
+          const orderLabel = reachable ? `#${item.order + 1}` : null;
+          const jumpLabel = source
+            ? (orderLabel ? `${source} · ${orderLabel}` : source)
+            : orderLabel;
+          if (!jumpLabel) return null;
+          return reachable ? (
             <button
               type="button"
               className="mk-source-link"
               data-tip={t("Jump to original message")}
               onClick={(event) => { event.stopPropagation(); onJump(item.sessionId, item.row); }}
             >
-              {source} · #{item.row}
+              {jumpLabel}
             </button>
           ) : (
             <span className="mk-source-link gone" data-tip={t("Not on this conversation's current branch")}>
-              {source} · #{item.row}
+              {jumpLabel}
             </span>
-          )
-        ) : null}
+          );
+        })()}
         <span className="mk-foot-end">
           <button
             type="button"
@@ -886,7 +894,7 @@ function MarkedCard({
             aria-label={item.flagged ? t("Unmark important") : t("Mark important")}
             onClick={(event) => { event.stopPropagation(); onToggleFlag(item); }}
           >
-            <i className={`ph ${item.flagged ? "ph-flag-fill" : "ph-flag"}`} aria-hidden="true" />
+            <i className="ph ph-flag" aria-hidden="true" />
           </button>
           <button
             type="button"
