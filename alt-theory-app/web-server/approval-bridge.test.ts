@@ -21,6 +21,11 @@ test("a dialog's caller learns how it ended: answered, timed out, or cancelled",
   assert.equal(await answered.choice, "Deny");
   assert.equal(answered.ending(), "responded");
 
+  const deniedWithNote = select();
+  bridge.respond(bridge.listPending()[0].approvalId, { choice: "Deny", text: "  move to archive instead  " });
+  assert.equal(await deniedWithNote.choice, "Deny: move to archive instead");
+  assert.equal(deniedWithNote.ending(), "responded");
+
   const unanswered = select(5);
   assert.equal(await unanswered.choice, undefined);
   assert.equal(unanswered.ending(), "timeout");
@@ -30,5 +35,5 @@ test("a dialog's caller learns how it ended: answered, timed out, or cancelled",
   assert.equal(await disposed.choice, undefined);
   assert.equal(disposed.ending(), "cancelled");
   // Each ending is announced to the clients exactly once.
-  assert.deepEqual(announced, ["responded", "timeout", "cancelled"]);
+  assert.deepEqual(announced, ["responded", "responded", "timeout", "cancelled"]);
 });

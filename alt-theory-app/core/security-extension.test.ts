@@ -588,3 +588,44 @@ test("one approval for the conversation opens the whole knowledge base", async (
   assert.equal(await h.call("edit", { path: join(kb, "at-kb-index.tsv") }), undefined);
   assert.equal(h.asked.length, 1, "the rest of the knowledge base no longer asks");
 });
+
+test("move_to_trash follows write/edit permissions and blocks root deletion even under Full Access", async () => {
+  const h = harness();
+  // Inside writable project root: allowed without prompting.
+  assert.equal(await h.call("move_to_trash", { path: join(h.project, "draft.md") }), undefined);
+  assert.equal(h.asked.length, 0);
+
+  // Project root itself: blocked even under Full Access.
+  h.setFull(true);
+  const blockedRoot = await h.call("move_to_trash", { path: h.project });
+  assert.equal(blockedRoot?.block, true);
+  assert.match(blockedRoot?.reason ?? "", /delete or move|cannot be moved to Trash/i);
+  assert.equal(h.asked.length, 0);
+  h.setFull(false);
+
+  // Outside writable roots: asks approval with Move to Trash title and supports Allow for this conversation.
+  const elsewhere = mkdtempSync(join(tmpdir(), "alt-secext-trash-out-"));
+  h.answer(APPROVAL_ALLOW_ONCE);
+  assert.equal(await h.call("move_to_trash", { path: join(elsewhere, "old.md") }), undefined);
+  assert.match(h.asked[0].title, /^Needs approval: Write outside your folders: .*\nMove to Trash: /);
+  assert.deepEqual(h.asked[0].options, [APPROVAL_ALLOW_ONCE, APPROVAL_ALLOW_SESSION, "Deny"]);
+
+  // Deny with user note propagates note into block reason.
+  h.answer("Deny: move it into archive/ instead");
+  const denied = await h.call("move_to_trash", { path: join(elsewhere, "keep.md") });
+  assert.equal(denied?.block, true);
+  assert.match(denied?.reason ?? "", /not approved by the user \(user note: move it into archive\/ instead\)/);
+
+  // Database file inside writable root: asks with Move to Trash title (not "Move to Trash file:").
+  h.answer("Deny");
+  const dbDenied = await h.call("move_to_trash", { path: join(h.project, "study.sqlite") });
+  assert.equal(dbDenied?.block, true);
+  assert.match(h.asked.at(-1)?.title ?? "", /^Move to Trash: .*study\.sqlite$/);
+
+  // Read-only mode asks before trashing even inside project.
+  h.setReadOnly(true);
+  h.answer("Deny");
+  const ro = await h.call("move_to_trash", { path: join(h.project, "draft.md") });
+  assert.equal(ro?.block, true);
+  assert.match(h.asked.at(-1)?.title ?? "", /^Move to Trash: /);
+});

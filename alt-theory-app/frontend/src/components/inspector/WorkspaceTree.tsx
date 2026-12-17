@@ -19,7 +19,7 @@ import { currentLang, t } from "@/i18n";
 import { useConversationContext } from "@/context/ConversationContext";
 import { useApp } from "@/context/AppProvider";
 import { useShell } from "@/context/ShellContext";
-import { FolderHead, ListTools, MenuButton, NameForm } from "@/components/inspector/FolderList";
+import { FolderHead, ListTools, NameForm } from "@/components/inspector/FolderList";
 import type { FileTarget } from "@/lib/viewTarget";
 import { fileNameDate, fmtTime } from "@/lib/format";
 import { buildFileTreeModel, getFileTreeNode, treeExpansion, withFolderEntries, type FileTreeNode } from "@/lib/fileTree";
@@ -30,7 +30,7 @@ import { confirmTrash, createAndOpenNote, draggableWorkspacePath, fileMenuItems 
 import { isExternalOnlyPath } from "../../../../shared/artifact-types";
 import { desktopFiles, openPath } from "@/lib/native";
 import { useContextMenu } from "@/components/shell/ContextMenu";
-import { fileQueryScore, parseFileQuery } from "../../../../shared/quick-find";
+import { parseFileQuery, relativePathQueryScore } from "../../../../shared/quick-find";
 
 type ManagedTreeEntry = WorkspaceFileEntry | { path: string; isDirectory: true };
 type DeleteTreeEntry = (path: string, fullPath: string, isFolder: boolean) => void;
@@ -109,32 +109,51 @@ export function WorkspaceTree() {
   }, [shell.workspaceRevealPath, shell.clearWorkspaceRevealPath, setQuery]);
 
   const normalizedQuery = browsing ? "" : query.trim();
-  const orderLabels = { name: t("Name"), recent: t("Recent") };
-  const orderMenuLabels = { name: t("Name"), recent: t("Recently modified") };
-  const orderTips = { name: t("Sort by name"), recent: t("Sort by most recently modified") };
   const orderControl = (
-    <MenuButton
-      icon="ph-sort-ascending"
-      label={orderLabels[order]}
-      tip={orderTips[order]}
-      choices={(["name", "recent"] as const).map((key) => ({
-        label: orderMenuLabels[key], on: order === key, onSelect: () => { setBrowsing(null); setOrder(key); },
-      }))}
-    />
+    <div className="files-view-toggle" role="tablist" aria-label={t("Sort order")}>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={!recent}
+        className={`flat${!recent ? " on" : ""}`}
+        data-tip={t("Browse as folder tree")}
+        onClick={() => { setBrowsing(null); setOrder("name"); }}
+      >
+        <i className="ph ph-tree-structure" aria-hidden="true" />
+        <span>{t("Tree")}</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={recent}
+        className={`flat${recent ? " on" : ""}`}
+        data-tip={t("Sort by most recently modified")}
+        onClick={() => { setBrowsing(null); setOrder("recent"); }}
+      >
+        <i className="ph ph-clock" aria-hidden="true" />
+        <span>{t("Recent")}</span>
+      </button>
+    </div>
   );
   const fileQuery = parseFileQuery(normalizedQuery);
   const managedFolderPath = workspacePath || workingFolders.find((folder) => folder.managed)?.path || "";
   const filterEntries = (items: ManagedTreeEntry[]): ManagedTreeEntry[] =>
     normalizedQuery
-      ? withFolderEntries(items).map((entry) => ({ entry, score: fileQueryScore(
+      ? withFolderEntries(items).map((entry) => ({ entry, score: relativePathQueryScore(
           fileQuery,
           entry.path.split(/[\\/]/).at(-1) ?? "",
-          `${managedFolderPath}/${entry.path}`,
+          entry.path,
+          managedFolderPath ? `${managedFolderPath}/${entry.path}` : undefined,
         ) }))
           .filter(({ score }) => score > 0)
           .sort((a, b) => b.score - a.score || a.entry.path.localeCompare(b.entry.path))
           .map(({ entry }) => entry)
       : items;
+  const visibleWorkingFolders = folders.filter((folder) => !folder.managed || folder.role === "primary");
+  const expandedWorkingCount = visibleWorkingFolders.filter(
+    (folder) => folder.available && !folder.managed && !folderClosed(folder.id),
+  ).length;
+  const unboundedWorkingTree = expandedWorkingCount === 1;
 
 
   const referenceEntries = useMemo(
@@ -279,9 +298,9 @@ export function WorkspaceTree() {
           onCancel={() => setNaming(null)}
         />
       ) : null}
-      {folders.length > 0 ? (
+      {visibleWorkingFolders.length > 0 ? (
         <div className="working-folders">
-          {folders.filter(folder => !folder.managed || folder.role === "primary").map((folder) => (
+          {visibleWorkingFolders.map((folder) => (
             <div className="working-folder-group" key={folder.id} data-folder-id={folder.id}>
               <FolderHead
                 path={folder.path}
@@ -297,7 +316,7 @@ export function WorkspaceTree() {
               {!folder.available ? (
                 <div className="working-folder-missing">{t("Folder is not available on this device.")}</div>
               ) : null}
-              {folder.available && !folder.managed && recent ? (
+              {folder.available && !folder.managed && recent && !normalizedQuery && !browsing ? (
                 <div hidden={folderClosed(folder.id)}>
                   <RecentWorkingFiles
                     key={`${scopeKey}:${folder.id}`}
@@ -305,7 +324,7 @@ export function WorkspaceTree() {
                     folderId={folder.id}
                     basePath={folder.path}
                     refreshSignal={runCount}
-                    query={normalizedQuery}
+                    unbounded={unboundedWorkingTree}
                     onOpenFile={openWorkingFile}
                     onRename={(entry) => startRename(workingEntryTarget(entry))}
                     onDelete={(path, fullPath) => deleteEntry("working", `${folder.id}/${path}`, fullPath, false)}
@@ -313,7 +332,7 @@ export function WorkspaceTree() {
                 </div>
               ) : folder.available && !folder.managed ? (
                 // Folded with `hidden`, not unmounted: the loaded levels and
-                // expansion stay. A filter shows matches even when folded.
+                // expansion stay. A filter searches the full folder even in Recent view.
                 <div hidden={folderClosed(folder.id)}>
                 <WorkingTree
                   key={`${scopeKey}:${folder.id}`}
@@ -327,6 +346,7 @@ export function WorkspaceTree() {
                   query={query}
                   browseMode={browsing !== null}
                   browsePath={browsing?.folderId === folder.id ? browsing.path : undefined}
+                  unbounded={unboundedWorkingTree}
                   onOpenFolder={(path) => openFolderResult(folder.id, path)}
                   onRename={(entry) => startRename(workingEntryTarget(entry))}
                   onDelete={(path, fullPath, isFolder) => deleteEntry("working", `${folder.id}/${path}`, fullPath, isFolder)}
@@ -344,7 +364,7 @@ export function WorkspaceTree() {
         <div className="rp-empty">{t("Loading…")}</div>
       ) : entries.length === 0 && !directories?.length ? null : (
         <>
-          {recent ? (
+          {recent && !normalizedQuery && !browsing ? (
             <RecentList
               entries={[...referenceEntries, ...conversationFolderEntries]
                 .filter((entry): entry is WorkspaceFileEntry => "kind" in entry)
@@ -360,7 +380,7 @@ export function WorkspaceTree() {
               onDelete={(path, fullPath) => deleteManaged(path, fullPath, false)}
             />
           ) : null}
-          {!recent && referenceEntries.length > 0 ? (
+          {(!recent || normalizedQuery || browsing) && referenceEntries.length > 0 ? (
             <>
               <div className="files-section-title">{t("Attachments")}</div>
               <div className="tree">
@@ -381,7 +401,7 @@ export function WorkspaceTree() {
               </div>
             </>
           ) : null}
-          {!recent && conversationFolderEntries.length > 0 ? (
+          {(!recent || normalizedQuery || browsing) && conversationFolderEntries.length > 0 ? (
             <>
               <div className="files-section-title">{t("Conversation folder")}</div>
               <div className="tree">
@@ -416,7 +436,13 @@ export function WorkspaceTree() {
   );
 }
 
-/** Flat newest-first rows (Files' "Recently modified" order). */
+function splitDisplayPath(relPath: string): { name: string; dir: string } {
+  const normalized = relPath.replace(/\\/g, "/");
+  const idx = normalized.lastIndexOf("/");
+  return idx < 0 ? { name: normalized, dir: "" } : { name: normalized.slice(idx + 1), dir: normalized.slice(0, idx) };
+}
+
+/** Flat newest-first rows (Files' "Recently modified" order), filename-first so narrow panes stay readable. */
 function RecentList<T extends { path: string; updatedAt: string | null }>({
   entries,
   basePath,
@@ -441,10 +467,11 @@ function RecentList<T extends { path: string; updatedAt: string | null }>({
       {entries.map((entry) => {
         const fullPath = fullPathOf(entry);
         const allowRename = Boolean(onRename && (!canRename || canRename(entry)));
+        const { name, dir } = splitDisplayPath(entry.path);
         return (
           <button
             key={entry.path}
-            className="file-item"
+            className={`file-item${dir ? " two-line" : ""}`}
             data-tip={fullPath}
             {...draggableWorkspacePath(dragPath ? dragPath(entry) : fullPath)}
             {...menu.bind(() =>
@@ -456,8 +483,63 @@ function RecentList<T extends { path: string; updatedAt: string | null }>({
             onClick={() => onOpen(entry)}
           >
             <i className="ph ph-file-text" />
-            <span className="s-title">{entry.path}</span>
+            <span className="file-row-main">
+              <span className="file-row-name">{name}</span>
+              {dir ? <span className="file-row-dir">{dir}</span> : null}
+            </span>
             <span className="delta">{entry.updatedAt ? fmtTime(entry.updatedAt) : ""}</span>
+          </button>
+        );
+      })}
+      {menu.element}
+    </>
+  );
+}
+
+/** Flat relevance-ordered search hits: filename-first with quiet relative parent path. */
+function SearchResultsList({
+  entries,
+  basePath,
+  onOpenFile,
+  onOpenFolder,
+  onRename,
+  onDelete,
+}: {
+  entries: WorkingTreeEntry[];
+  basePath: string;
+  onOpenFile: (entry: WorkingTreeEntry) => void;
+  onOpenFolder: (path: string) => void;
+  onRename?: (entry: WorkingTreeEntry) => void;
+  onDelete: DeleteTreeEntry;
+}) {
+  const menu = useContextMenu();
+  const fullPathOf = (relPath: string) => `${basePath.replace(/[\\/]+$/, "")}/${relPath}`;
+  return (
+    <>
+      {entries.map((entry) => {
+        const fullPath = fullPathOf(entry.path);
+        const { name, dir } = splitDisplayPath(entry.path);
+        return (
+          <button
+            key={`${entry.isDirectory ? "d" : "f"}:${entry.path}`}
+            type="button"
+            className={`file-item${dir ? " two-line" : ""}`}
+            data-tip={fullPath}
+            {...draggableWorkspacePath(fullPath)}
+            {...menu.bind(() =>
+              fileMenuItems(fullPath, undefined, {
+                onRename: onRename && !entry.isDirectory ? () => onRename(entry) : undefined,
+                onDelete: () => onDelete(entry.path, fullPath, entry.isDirectory),
+              }),
+            )}
+            onClick={() => (entry.isDirectory ? onOpenFolder(entry.path) : onOpenFile(entry))}
+          >
+            <i className={`ph ${entry.isDirectory ? "ph-folder" : "ph-file-text"}`} />
+            <span className="file-row-main">
+              <span className="file-row-name">{name}</span>
+              {dir ? <span className="file-row-dir">{dir}</span> : null}
+            </span>
+            {entry.updatedAt ? <span className="delta">{fmtTime(entry.updatedAt)}</span> : null}
           </button>
         );
       })}
@@ -471,7 +553,7 @@ function RecentWorkingFiles({
   folderId,
   basePath,
   refreshSignal,
-  query,
+  unbounded,
   onOpenFile,
   onRename,
   onDelete,
@@ -480,7 +562,7 @@ function RecentWorkingFiles({
   folderId: string;
   basePath: string;
   refreshSignal: number;
-  query: string;
+  unbounded?: boolean;
   onOpenFile: (entry: WorkingTreeEntry) => void;
   onRename?: (entry: WorkingTreeEntry) => void;
   onDelete?: (path: string, fullPath: string) => void;
@@ -494,16 +576,11 @@ function RecentWorkingFiles({
     return () => { cancelled = true; };
   }, [owner, folderId, refreshSignal]);
   if (!result) return <div className="rp-note">{t("Loading…")}</div>;
-  // ponytail: the filter narrows the newest 200 only; the Name order searches the whole folder.
-  const fileQuery = parseFileQuery(query);
-  const shown = query
-    ? result.entries.filter((entry) => fileQueryScore(fileQuery, entry.path.split("/").at(-1) ?? "", entry.path) > 0)
-    : result.entries;
-  if (shown.length === 0) return <div className="rp-note">{t("No matching files.")}</div>;
+  if (result.entries.length === 0) return <div className="rp-note">{t("No matching files.")}</div>;
   return (
-    <div className="working-tree">
+    <div className={`working-tree${unbounded ? " unbounded" : ""}`}>
       <RecentList
-        entries={shown}
+        entries={result.entries}
         basePath={basePath}
         onOpen={onOpenFile}
         onRename={onRename}
@@ -525,6 +602,7 @@ function WorkingTree({
   query,
   browseMode,
   browsePath,
+  unbounded,
   onOpenFolder,
   onRename,
   onDelete,
@@ -540,6 +618,7 @@ function WorkingTree({
   query: string;
   browseMode: boolean;
   browsePath?: string;
+  unbounded?: boolean;
   onOpenFolder: (path: string) => void;
   onRename?: (entry: WorkingTreeEntry) => void;
   onDelete: DeleteTreeEntry;
@@ -689,27 +768,38 @@ function WorkingTree({
     ? <div className="rp-note">{t("No matching files.")}</div>
     : null;
   return (
-    <div className="working-tree">
+    <div className={`working-tree${unbounded ? " unbounded" : ""}`}>
       {browseError && !searching && <div className="rp-note">{browseError}</div>}
-      <FileTree
-        entries={entries}
-        onOpenFile={onOpenFile}
-        canOpen={(entry) => !entry.isDirectory}
-        onExpandFolder={(entry) => void loadDirectory(entry.path)}
-        initiallyExpanded={false}
-        expandNewFolders={false}
-        basePath={basePath}
-        dragPath={(path) => `${basePath.replace(/[\\/]+$/, "")}/${path}`}
-        expandSignal={resolvedExpandSignal}
-        collapseSignal={collapseSignal}
-        label={basePath}
-        filterActive={searching}
-        onOpenFolder={(entry) => onOpenFolder(entry.path)}
-        onRename={onRename}
-        onDelete={onDelete}
-        revealPath={browsePath}
-        memoryKey={memoryKey}
-      />
+      {searching ? (
+        <SearchResultsList
+          entries={entries}
+          basePath={basePath}
+          onOpenFile={onOpenFile}
+          onOpenFolder={onOpenFolder}
+          onRename={onRename}
+          onDelete={onDelete}
+        />
+      ) : (
+        <FileTree
+          entries={entries}
+          onOpenFile={onOpenFile}
+          canOpen={(entry) => !entry.isDirectory}
+          onExpandFolder={(entry) => void loadDirectory(entry.path)}
+          initiallyExpanded={false}
+          expandNewFolders={false}
+          basePath={basePath}
+          dragPath={(path) => `${basePath.replace(/[\\/]+$/, "")}/${path}`}
+          expandSignal={resolvedExpandSignal}
+          collapseSignal={collapseSignal}
+          label={basePath}
+          filterActive={false}
+          onOpenFolder={(entry) => onOpenFolder(entry.path)}
+          onRename={onRename}
+          onDelete={onDelete}
+          revealPath={browsePath}
+          memoryKey={memoryKey}
+        />
+      )}
       {searching && activeResult?.truncated ? <div className="rp-note">{t("Showing the most relevant matches. Refine your search for more.")}</div> : null}
     </div>
   );
@@ -845,7 +935,7 @@ function FileTree<T extends { path: string; isDirectory?: boolean }>({
     requestAnimationFrame(() => requestAnimationFrame(() => {
       const row = [...(containerRef.current?.querySelectorAll<HTMLElement>("[data-tree-path]") ?? [])]
         .find((element) => element.dataset.treePath === revealPath);
-      row?.scrollIntoView({ block: "center" });
+      row?.scrollIntoView({ block: "nearest" });
       row?.focus({ preventScroll: true });
     }));
   }, [model, revealPath, setExpandedItems]);

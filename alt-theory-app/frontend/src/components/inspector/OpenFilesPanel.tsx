@@ -27,8 +27,22 @@ import { useMainView } from "@/context/MainView";
 import { PaneActions } from "@/components/shell/PaneActions";
 import type { ChangeTarget, FileTarget, OpenFile } from "@/lib/viewTarget";
 
-const findChange = (groups: ChangeGroup[] | null | undefined, path: string): FileChange | null =>
-  groups?.flatMap((group) => group.files).find((file) => file.resolvedPath === path || file.path === path) ?? null;
+const isAbsolutePath = (path: string): boolean => /^(?:[A-Za-z]:[\\/]|\/)/.test(path);
+
+const normalizePathMatch = (path: string): string => {
+  const slashes = path.replace(/\\/g, "/");
+  return /^[A-Za-z]:\//.test(slashes) ? slashes.toLowerCase() : slashes;
+};
+
+const findChange = (groups: ChangeGroup[] | null | undefined, path: string): FileChange | null => {
+  const needle = normalizePathMatch(path);
+  return (
+    groups
+      ?.flatMap((group) => group.files)
+      .find((file) => normalizePathMatch(file.resolvedPath) === needle || normalizePathMatch(file.path) === needle) ??
+    null
+  );
+};
 
 /** The change an open file was opened from Changes with: its diff, and how the
  *  content route reaches the current file. Reads from the shared reactive
@@ -316,7 +330,11 @@ export function OpenFileReader({ file, active, onViewChange }: {
   const fileRef = target && target.root !== "local"
     ? { root: target.root, path: target.path }
     : entry?.contentRef ? { root: entry.contentRef.root, path: entry.contentRef.path } : null;
-  const absolutePath = target?.root === "local" ? target.path : (target && fileTargetAbsolutePath(target)) ?? change?.path;
+  const candidateAbsolute =
+    target?.root === "local"
+      ? target.path
+      : (target && fileTargetAbsolutePath(target)) ?? entry?.resolvedPath ?? change?.path;
+  const absolutePath = candidateAbsolute && isAbsolutePath(candidateAbsolute) ? candidateAbsolute : undefined;
   // Attaching goes to the message of the conversation the file belongs to.
   const attachments = useDraft(target?.sessionId ?? NEW_DRAFT).draft.attachments;
   const staged = target?.root === "workspace" && attachments.includes(target.path);

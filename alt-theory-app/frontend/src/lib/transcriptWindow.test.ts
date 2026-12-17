@@ -104,3 +104,18 @@ test("a wake turn (agent mail, shown as a system line) is cut at its own line", 
   ];
   assert.deepEqual(turnRows(rows, "m1"), { rows: rows.slice(-2), after: "a2:1" });
 });
+
+test("userRows records compaction boundaries after the turn that preceded them, including unloaded turns", () => {
+  const rows: TranscriptMessage[] = [
+    ...conversation(2),
+    { role: "system", marker: "compaction", text: "Conversation compacted", timestamp: null, entryId: "c1", rowId: "c1:0" },
+    ...conversation(4).map((m, idx) => ({ ...m, entryId: `${m.entryId}b`, rowId: `${m.rowId}b${idx}` })),
+    { role: "system", marker: "compaction", text: "Conversation compacted again", timestamp: null, entryId: "c2", rowId: "c2:0" },
+  ];
+  const win = transcriptWindow(rows, 6);
+  assert.equal(win.userRows[0].compactedAfter, undefined);
+  assert.equal(win.userRows[1].compactedAfter, 1);
+  assert.equal(win.userRows.at(-1)?.compactedAfter, 1);
+  const state = openedWindow(win);
+  assert.equal(state.olderUserRows.find((r) => r.rowId === "u1:0")?.compactedAfter, 1);
+});

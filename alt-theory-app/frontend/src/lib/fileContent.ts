@@ -80,11 +80,12 @@ export function previewModes(path: string, options: { hasDiff?: boolean; hasFile
 export async function loadFileContent(owner: FileOwner | null, ref: FileRef | null, absolutePath?: string): Promise<FileContent> {
   const local = desktopFiles();
   const edit = owner !== null && ref ? { owner, ...ref } : undefined;
-  const data = local && absolutePath ? await local.read(absolutePath, edit)
+  const canReadLocal = Boolean(local && absolutePath && /^(?:[A-Za-z]:[\\/]|\/)/.test(absolutePath));
+  const data = canReadLocal ? await local!.read(absolutePath!, edit)
     : edit ? await getSessionFileContent(edit.owner, edit.root, edit.path) : null;
   const path = ref?.path ?? absolutePath;
   if (!data || !path) throw new Error("The current file is not available.");
-  const desktopDirect = Boolean(local && absolutePath);
+  const desktopDirect = canReadLocal;
   return {
     content: data.content,
     updatedAt: data.updatedAt,

@@ -513,6 +513,7 @@ function onServer(state: ConversationState, message: ServerMessage): Conversatio
             ...current,
             status: message.payload.success ? "finished" : "failed",
             success: message.payload.success,
+            shellFailure: message.payload.shellFailure,
             approval: message.payload.approval,
             subagentAction: message.payload.subagentAction,
             agentRefs: message.payload.agentRefs ?? current.agentRefs,

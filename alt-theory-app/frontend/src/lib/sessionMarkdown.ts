@@ -28,6 +28,9 @@ export function sessionTranscriptToMarkdown(
         row.toolPath,
         row.toolDetail,
         toolOutcome({ success: row.success }),
+        undefined,
+        undefined,
+        row.shellFailure,
       ),
   });
 }

@@ -1,3 +1,5 @@
+import { compareTreeEntries } from "../../../shared/quick-find";
+
 export interface FileTreeNode<T> {
   id: string;
   name: string;
@@ -95,8 +97,10 @@ export function buildFileTreeModel<T extends { path: string; isDirectory?: boole
     node.children.sort((leftId, rightId) => {
       const left = nodes.get(leftId)!;
       const right = nodes.get(rightId)!;
-      const folderOrder = Number(right.isFolder) - Number(left.isFolder);
-      return folderOrder || left.name.localeCompare(right.name);
+      return compareTreeEntries(
+        { name: left.name, isDirectory: left.isFolder },
+        { name: right.name, isDirectory: right.isFolder },
+      );
     });
   }
 

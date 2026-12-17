@@ -159,9 +159,57 @@ export interface ModelChain {
 
 export interface ApprovalReviewerSettings {
   reviewer: ModelChain | null;
+  reviewerOverride?: ModelChain | null;
+  helperModel?: ModelChain | null;
   hintDismissed: boolean;
   /** Advanced: the permission menu also offers strict smart approval. */
   showAllModes: boolean;
+}
+
+export type CompactionMode = "helper" | "main" | "custom";
+
+export interface HelperModelSettings {
+  helperModel: ModelChain | null;
+  autoTitleEnabled: boolean;
+  reviewerOverride: ModelChain | null;
+  compactionMode: CompactionMode;
+  compactionModel: CompactionModel;
+  hintDismissed: boolean;
+  showAllModes: boolean;
+}
+
+export async function getHelperModelSettings(): Promise<HelperModelSettings> {
+  return fetchJson<HelperModelSettings>("/api/settings/helper-model");
+}
+
+export async function saveHelperModelSettings(
+  patch: Partial<{
+    helperModel: ModelChain | null;
+    autoTitleEnabled: boolean;
+    reviewerOverride: ModelChain | null;
+    compactionMode: CompactionMode;
+    compactionModel: CompactionModel;
+    hintDismissed: true;
+    showAllModes: boolean;
+  }>,
+): Promise<HelperModelSettings> {
+  return fetchJson<HelperModelSettings>("/api/settings/helper-model", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+}
+
+export async function explainApprovalCommand(
+  sessionId: string,
+  command: string,
+  options?: { reason?: string; lang?: string },
+): Promise<{ explanation: string; model: string }> {
+  return fetchJson(`/api/sessions/${encodeURIComponent(sessionId)}/explain-command`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ command, reason: options?.reason, lang: options?.lang }),
+  });
 }
 
 export async function getApprovalReviewer(): Promise<ApprovalReviewerSettings> {

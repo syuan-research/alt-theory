@@ -4,6 +4,10 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import {
+  effectiveAutoTitleChain,
+  effectiveCompactionModel,
+  effectiveExplainChain,
+  effectiveReviewerChain,
   folderPolicyFor,
   knownWorkspacesOf,
   readAppSettings,
@@ -309,4 +313,48 @@ test("navigation settings: pins and auto workspace survive a read; junk is dropp
   assert.equal(settings.autoWorkspace, "family");
   writeFileSync(join(dataDir, "app-settings.json"), JSON.stringify({ schemaVersion: 1, autoWorkspace: "sometimes" }));
   assert.equal(readAppSettings(dataDir).autoWorkspace, undefined);
+});
+
+test("unified helperModel resolution, overrides, compactionFollowMain, and legacy fallback", () => {
+  const dataDir = mkdtempSync(join(tmpdir(), "alt-theory-settings-helper-"));
+  const helper = { model: "openai/gpt-5-mini", fallbackModels: ["google/gemini-2.5-flash"] };
+  const reviewerOverride = { model: "anthropic/claude-haiku-4-5", fallbackModels: [] };
+  const settings = readAppSettings(dataDir);
+  settings.helperModel = helper;
+  writeAppSettings(dataDir, settings);
+
+  const reread = readAppSettings(dataDir);
+  assert.deepEqual(reread.helperModel, helper);
+  assert.deepEqual(effectiveReviewerChain(reread), ["openai/gpt-5-mini", "google/gemini-2.5-flash"]);
+  assert.deepEqual(effectiveAutoTitleChain(reread), ["openai/gpt-5-mini", "google/gemini-2.5-flash"]);
+  assert.deepEqual(effectiveExplainChain(reread), ["openai/gpt-5-mini", "google/gemini-2.5-flash"]);
+  assert.deepEqual(effectiveCompactionModel(reread), { provider: "openai", modelId: "gpt-5-mini" });
+
+  // Compaction explicitly following main conversation model returns undefined.
+  reread.compactionFollowMain = true;
+  writeAppSettings(dataDir, reread);
+  const followMain = readAppSettings(dataDir);
+  assert.equal(followMain.compactionFollowMain, true);
+  assert.equal(effectiveCompactionModel(followMain), null);
+
+  // Per-task overrides win over helperModel while explain/autoTitle keep helperModel.
+  followMain.approvalReviewer = reviewerOverride;
+  followMain.compactionModel = { provider: "google", modelId: "gemini-2.5-flash" };
+  followMain.compactionFollowMain = false;
+  assert.deepEqual(effectiveReviewerChain(followMain), ["anthropic/claude-haiku-4-5"]);
+  assert.deepEqual(effectiveCompactionModel(followMain), { provider: "google", modelId: "gemini-2.5-flash" });
+  assert.deepEqual(effectiveAutoTitleChain(followMain), ["openai/gpt-5-mini", "google/gemini-2.5-flash"]);
+  assert.deepEqual(effectiveExplainChain(followMain), ["openai/gpt-5-mini", "google/gemini-2.5-flash"]);
+
+  // Legacy settings without helperModel still respect autoTitle.model and approvalReviewer.
+  const legacy = {
+    schemaVersion: 1 as const,
+    skills: { work: { enabledPaths: null } },
+    approvalReviewer: reviewerOverride,
+    autoTitle: { enabled: true, model: { provider: "openai", modelId: "gpt-5-nano" } },
+  };
+  assert.deepEqual(effectiveReviewerChain(legacy), ["anthropic/claude-haiku-4-5"]);
+  assert.deepEqual(effectiveAutoTitleChain(legacy), ["openai/gpt-5-nano:off"]);
+  assert.deepEqual(effectiveExplainChain(legacy), ["anthropic/claude-haiku-4-5"]);
+  assert.equal(effectiveCompactionModel(legacy), null);
 });

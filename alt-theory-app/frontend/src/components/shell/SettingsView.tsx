@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { fetchPermanentDeletionFiles } from "@/api/conversation-files";
 import {
-  getAutoTitleSettings,
-  getCompactionModel,
-  saveCompactionModel,
-  type CompactionModel,
+  getHelperModelSettings,
+  saveHelperModelSettings,
+  type CompactionMode,
+  type HelperModelSettings,
   getReviewerRecommendations,
   getCommandAllowlist,
   getDefaultPermission,
@@ -20,7 +20,6 @@ import {
   getSubagentSettings,
   listConfigProviders,
   listProviderAuthStatus,
-  saveAutoTitleSettings,
   saveSkillPrecedence,
   saveSubagentSettings,
   getAssetDirs,
@@ -35,7 +34,6 @@ import {
   uploadRolePreset,
   type AssetDirs,
   type ScannedSkillFolderCandidate,
-  type AutoTitleSettings,
   type ReviewerRecommendations,
   type SkillPrecedence,
   type SubagentConfig,
@@ -53,7 +51,7 @@ import type {
   TrashedPrompt,
 } from "@/api/types";
 import { PERMISSIONS, PERMISSION_LABEL, fullAccessConsequences } from "@/lib/permission";
-import { setApprovalReviewer, setShowAllApprovalModes, useApprovalReviewer } from "@/lib/approvalReviewer";
+import { setShowAllApprovalModes, syncApprovalReviewerFromHelper, useApprovalReviewer } from "@/lib/approvalReviewer";
 import { ModelConfigPage } from "@/pages/ModelConfigPage";
 import {
   OAUTH_PROVIDER_ICONS,
@@ -1125,10 +1123,8 @@ function GeneralPanel() {
       </div>
       <AutoWorkspaceCard />
       <DefaultPermissionCard />
-      <ApprovalReviewerCard />
+      <HelperModelCard />
       <CommandAllowlistCard />
-      <AutoTitleCard />
-      <CompactionModelCard />
       <RuntimeCards />
     </div>
   );
@@ -1436,192 +1432,133 @@ function useChainModelOptions(inheritLabel: () => string) {
   return useMemo(() => [{ value: "inherit", label: inheritLabel() }, ...models], [models, inheritLabel]);
 }
 
-const sameAsConversation = () => t("Same as conversation");
-const followMainModel = () => t("Follow main model");
-
-function CompactionModelCard() {
-  const models = useChainModelOptions(followMainModel);
-  const [model, setModel] = useState<CompactionModel | undefined>(undefined);
-  const [error, setError] = useState("");
-  const [saving, setSaving] = useState(false);
-  useEffect(() => {
-    let active = true;
-    void getCompactionModel().then(({ model }) => {
-      if (active) setModel(model);
-    }).catch(() => {
-      if (active) setError(t("Could not load the compaction model."));
-    });
-    return () => { active = false; };
-  }, []);
-  const value = model ? `${model.provider}/${model.modelId}` : "inherit";
-  const options = models.some((option) => option.value === value) ? models : [...models, { value, label: value }];
-  return (
-    <div className="set-card" id="compaction-model" tabIndex={-1}>
-      <div className="row2">
-        <div>
-          <h4>{t("Compaction model")}</h4>
-          <p>{t("Choose a fast model with low thinking effort.")}</p>
-        </div>
-        <MenuSelect
-          ariaLabel={t("Compaction model")}
-          value={value}
-          options={options}
-          disabled={model === undefined || saving}
-          onChange={(next) => {
-            const separator = next.indexOf("/");
-            const selection = separator < 0 ? null
-              : { provider: next.slice(0, separator), modelId: next.slice(separator + 1) };
-            setSaving(true);
-            setError("");
-            void saveCompactionModel(selection)
-              .then(({ model }) => setModel(model))
-              .catch(() => setError(t("Could not save the compaction model.")))
-              .finally(() => setSaving(false));
-          }}
-        />
-      </div>
-      {error && <p role="alert">{error}</p>}
-    </div>
-  );
-}
-
-function AutoTitleCard() {
-  const [settings, setSettings] = useState<AutoTitleSettings>({ enabled: true, model: null });
-  const [loaded, setLoaded] = useState(false);
-  const models = useChainModelOptions(sameAsConversation);
-
-  useEffect(() => {
-    let alive = true;
-    getAutoTitleSettings()
-      .then((value) => alive && setSettings(value))
-      .catch(() => {})
-      .finally(() => alive && setLoaded(true));
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  const persist = (next: AutoTitleSettings) => {
-    setSettings(next);
-    void saveAutoTitleSettings(next).catch(() => {});
-  };
-
-  // The pinned model reads as the head of a chain; "inherit" = no pin.
-  const pin = settings.model;
-  const chain = {
-    model: pin ? joinAgentModelRef(`${pin.provider}/${pin.modelId}`, pin.thinkingLevel ?? "off") : "inherit:off",
-    fallbackModels: (settings.fallbackModels ?? []).map((ref) => splitAgentModelRef(ref)[1] ? ref : `${ref}:off`),
-  };
-  const fromChain = (next: { model: string; fallbackModels: string[] }): AutoTitleSettings => {
-    const [model, thinking] = splitAgentModelRef(next.model);
-    const slash = model.indexOf("/");
-    return {
-      enabled: settings.enabled,
-      model:
-        model === "inherit" || slash < 0
-          ? null
-          : { provider: model.slice(0, slash), modelId: model.slice(slash + 1), ...(thinking ? { thinkingLevel: thinking } : {}) },
-      fallbackModels: next.fallbackModels,
-    };
-  };
-
-  return (
-    <div className="set-card">
-      <div className="row2">
-        <div>
-          <h4>{t("Auto-name conversations")}</h4>
-          <p>{t("Choose a fast model with low thinking effort. Names are generated after the first message.")}</p>
-        </div>
-        <button
-          className={`toggle${settings.enabled ? " on" : ""}`}
-          aria-pressed={settings.enabled}
-          disabled={!loaded}
-          onClick={() => persist({ ...settings, enabled: !settings.enabled })}
-        />
-      </div>
-      {settings.enabled && loaded ? (
-        <div style={{ marginTop: "var(--space-control)" }}>
-          <ModelChainFields chain={chain} models={models} onChange={(next) => persist(fromChain(next))} />
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
 const conversationModel = () => t("This conversation's model");
 
-/** Smart approval's reviewer (rulings H and I): auto, or a model chain; recommendations with their date. */
-function ApprovalReviewerCard() {
-  const settings = useApprovalReviewer();
-  const models = useChainModelOptions(conversationModel);
+/**
+ * Unified helper model (v2.4): one lightweight model serves smart approval,
+ * auto-naming, compaction summary, and approval command explanations.
+ * Only smart approval and compaction expose optional overrides under a collapsed disclosure.
+ */
+function HelperModelCard() {
+  const [settings, setSettings] = useState<HelperModelSettings | null>(null);
   const [recommendations, setRecommendations] = useState<ReviewerRecommendations | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const models = useChainModelOptions(conversationModel);
+  const concreteModels = useMemo(() => models.filter((option) => option.value !== "inherit"), [models]);
 
   useEffect(() => {
     let alive = true;
-    getReviewerRecommendations()
+    void getHelperModelSettings()
+      .then((value) => {
+        if (!alive) return;
+        setSettings(value);
+        syncApprovalReviewerFromHelper(value);
+      })
+      .catch(() => alive && setError(t("Could not load helper model settings.")));
+    void getReviewerRecommendations()
       .then((value) => alive && setRecommendations(value))
       .catch(() => {});
-    return () => {
-      alive = false;
-    };
+    return () => { alive = false; };
   }, []);
 
-  if (!settings) return null;
-  // A recommendation is offered when some configured provider has that model.
+  if (!settings) {
+    return error ? <div className="set-card"><p role="alert">{error}</p></div> : null;
+  }
+
+  const persist = (patch: Parameters<typeof saveHelperModelSettings>[0]) => {
+    setSaving(true);
+    setError("");
+    void saveHelperModelSettings(patch)
+      .then((next) => {
+        setSettings(next);
+        syncApprovalReviewerFromHelper(next);
+      })
+      .catch(() => setError(t("Could not save.")))
+      .finally(() => setSaving(false));
+  };
+
   const offered = (recommendations?.models ?? []).map((entry) => {
     const ids = [entry.modelId, ...(entry.aliases ?? [])].map((id) => id.toLowerCase());
-    const match = models.find((option) => option.value !== "inherit" && ids.includes(option.value.split("/").slice(1).join("/").toLowerCase()));
+    const match = concreteModels.find((option) => ids.includes(option.value.split("/").slice(1).join("/").toLowerCase()));
     return { ...entry, ref: match ? `${match.value}:${entry.thinking}` : null, label: match?.label ?? entry.modelId };
   });
-  const use = (ref: string) =>
-    void setApprovalReviewer({ model: ref, fallbackModels: settings.reviewer?.fallbackModels ?? [] }).catch(() => {});
+
+  const firstSuggestedRef = offered.find((entry) => entry.ref)?.ref ?? concreteModels[0]?.value ?? "inherit:low";
+  const overrideCount =
+    (settings.reviewerOverride ? 1 : 0) + (settings.compactionMode !== "helper" ? 1 : 0);
+
+  const compactionValue =
+    settings.compactionMode === "helper"
+      ? "__helper__"
+      : settings.compactionMode === "main"
+        ? "__main__"
+        : settings.compactionModel
+          ? `${settings.compactionModel.provider}/${settings.compactionModel.modelId}`
+          : "__helper__";
+  const compactionOptions = [
+    { value: "__helper__", label: t("Follow helper model") },
+    { value: "__main__", label: t("Follow conversation model") },
+    ...concreteModels,
+    ...(compactionValue !== "__helper__" &&
+    compactionValue !== "__main__" &&
+    !concreteModels.some((option) => option.value === compactionValue)
+      ? [{ value: compactionValue, label: compactionValue }]
+      : []),
+  ];
 
   return (
-    <div className="set-card" id="approval-reviewer">
+    <div className="set-card" id="approval-reviewer" tabIndex={-1}>
       <div className="row2">
         <div>
-          <h4>{t("Smart approval reviewer")}</h4>
-          <p>
-            {t("Choose a fast model with low thinking effort. Auto uses the current conversation's model at low effort.")}
-          </p>
+          <h4>{t("Helper model")}</h4>
+          <p>{t("Used for smart approval, conversation naming, compaction, and command explanations. Pick a fast, inexpensive model.")}</p>
         </div>
         <MenuSelect
-          ariaLabel={t("Smart approval reviewer")}
-          value={settings.reviewer ? "custom" : "auto"}
+          ariaLabel={t("Helper model")}
+          value={settings.helperModel ? "custom" : "auto"}
+          disabled={saving}
           options={[
             { value: "auto", label: t("Auto") },
-            { value: "custom", label: t("Choose models") },
+            { value: "custom", label: t("Choose model") },
           ]}
           onChange={(value) =>
-            void setApprovalReviewer(
-              value === "auto" ? null : { model: offered.find((entry) => entry.ref)?.ref ?? "inherit:low", fallbackModels: [] },
-            ).catch(() => {})
+            persist({
+              helperModel: value === "auto" ? null : { model: firstSuggestedRef, fallbackModels: [] },
+            })
           }
         />
       </div>
-      {settings.reviewer ? (
+
+      {settings.helperModel ? (
         <div style={{ marginTop: "var(--space-control)" }}>
           <ModelChainFields
-            chain={settings.reviewer}
+            chain={settings.helperModel}
             models={models}
-            onChange={(next) => void setApprovalReviewer(next).catch(() => {})}
+            onChange={(next) => persist({ helperModel: next })}
           />
         </div>
       ) : null}
+
       {offered.length ? (
         <div className="fine reviewer-recs">
           <span>
-            {t("Recommended reviewers (list updated {date}):", { date: recommendations?.updatedAt ?? "" })}
+            {t("Recommended helper models (list updated {date}):", { date: recommendations?.updatedAt ?? "" })}
           </span>
           {offered.map((entry) => (
             <span key={`${entry.modelId}:${entry.thinking}`} className="reviewer-rec">
               {entry.label} · {t(entry.thinking)}
               {" "}({entry.tag === "preferred" ? t("preferred") : t("faster")})
               {entry.ref ? (
-                settings.reviewer?.model === entry.ref ? (
+                settings.helperModel?.model === entry.ref ? (
                   <i className="ph ph-check" aria-label={t("In use")} />
                 ) : (
-                  <button className="ghostbtn" onClick={() => use(entry.ref!)}>{t("Use")}</button>
+                  <button
+                    className="ghostbtn"
+                    onClick={() => persist({ helperModel: { model: entry.ref!, fallbackModels: settings.helperModel?.fallbackModels ?? [] } })}
+                  >
+                    {t("Use")}
+                  </button>
                 )
               ) : (
                 <em> — {t("not set up on this computer")}</em>
@@ -1630,6 +1567,93 @@ function ApprovalReviewerCard() {
           ))}
         </div>
       ) : null}
+
+      <div className="row2" style={{ marginTop: "var(--space-block)", paddingTop: "var(--space-control)", borderTop: "1px solid var(--hairline)" }}>
+        <div>
+          <h4>{t("Auto-name conversations")}</h4>
+          <p>{t("Names are generated after the first message using the helper model.")}</p>
+        </div>
+        <button
+          className={`toggle${settings.autoTitleEnabled ? " on" : ""}`}
+          aria-pressed={settings.autoTitleEnabled}
+          disabled={saving}
+          onClick={() => persist({ autoTitleEnabled: !settings.autoTitleEnabled })}
+        />
+      </div>
+
+      <details className="helper-overrides" style={{ marginTop: "var(--space-control)", paddingTop: "var(--space-tight)", borderTop: "1px solid var(--hairline)" }}>
+        <summary className="helper-overrides-summary">
+          <span>{t("Override by task")}</span>
+          {overrideCount > 0 ? (
+            <span className="fine"> · {t("{count} overridden", { count: overrideCount })}</span>
+          ) : null}
+        </summary>
+
+        <div className="helper-overrides-body">
+          <div className="row2" style={{ marginTop: "var(--space-control)" }}>
+            <div>
+              <h4>{t("Smart approval")}</h4>
+              <p>{t("Defaults to the helper model.")}</p>
+            </div>
+            <MenuSelect
+              ariaLabel={t("Smart approval")}
+              value={settings.reviewerOverride ? "custom" : "helper"}
+              disabled={saving}
+              options={[
+                { value: "helper", label: t("Follow helper model") },
+                { value: "custom", label: t("Choose models") },
+              ]}
+              onChange={(value) =>
+                persist({
+                  reviewerOverride:
+                    value === "helper"
+                      ? null
+                      : { model: settings.helperModel?.model ?? firstSuggestedRef, fallbackModels: [] },
+                })
+              }
+            />
+          </div>
+          {settings.reviewerOverride ? (
+            <div style={{ marginTop: "var(--space-tight)" }}>
+              <ModelChainFields
+                chain={settings.reviewerOverride}
+                models={models}
+                onChange={(next) => persist({ reviewerOverride: next })}
+              />
+            </div>
+          ) : null}
+
+          <div className="row2" id="compaction-model" tabIndex={-1} style={{ marginTop: "var(--space-control)" }}>
+            <div>
+              <h4>{t("Compaction summary")}</h4>
+              <p>{t("Model used when compacting a long conversation.")}</p>
+            </div>
+            <MenuSelect
+              ariaLabel={t("Compaction summary")}
+              value={compactionValue}
+              disabled={saving}
+              options={compactionOptions}
+              onChange={(next) => {
+                if (next === "__helper__") {
+                  persist({ compactionMode: "helper" as CompactionMode, compactionModel: null });
+                } else if (next === "__main__") {
+                  persist({ compactionMode: "main" as CompactionMode, compactionModel: null });
+                } else {
+                  const slash = next.indexOf("/");
+                  if (slash > 0) {
+                    persist({
+                      compactionMode: "custom" as CompactionMode,
+                      compactionModel: { provider: next.slice(0, slash), modelId: next.slice(slash + 1) },
+                    });
+                  }
+                }
+              }}
+            />
+          </div>
+        </div>
+      </details>
+
+      {error ? <p role="alert">{error}</p> : null}
     </div>
   );
 }

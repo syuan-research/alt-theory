@@ -21,8 +21,13 @@ export function userRowPreview(text: string): string {
 export function userRowsOf(messages: readonly TranscriptMessage[]): TranscriptUserRow[] {
   const rows: TranscriptUserRow[] = [];
   messages.forEach((message, index) => {
-    if (message.role === "user") rows.push({ rowId: message.rowId ?? `row-${index}`, preview: userRowPreview(message.text), replies: [] });
-    else if (message.rowId && rows.length) rows[rows.length - 1].replies!.push(message.rowId);
+    if (message.role === "user") {
+      rows.push({ rowId: message.rowId ?? `row-${index}`, preview: userRowPreview(message.text), replies: [] });
+    } else if (rows.length) {
+      const current = rows[rows.length - 1];
+      if (message.rowId) current.replies!.push(message.rowId);
+      if (message.marker === "compaction") current.compactedAfter = (current.compactedAfter ?? 0) + 1;
+    }
   });
   return rows;
 }

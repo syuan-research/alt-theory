@@ -53,6 +53,7 @@ async function startBackend(codeRoot, resourceRoot) {
   const instance = serverMod.createAltTheoryServer({
     localAgentMode: "desktop",
     appVersion: require("electron").app.getVersion(),
+    trashItem: (target) => require("electron").shell.trashItem(target),
   });
   const initMs = Math.round(performance.now() - initStart);
 

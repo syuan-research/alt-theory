@@ -142,6 +142,7 @@ import {
   normalizeCommandAllowlist,
   normalizeModelChain,
   readCompactionModel,
+  effectiveCompactionModel,
   PERMISSIONS,
   type Permission,
   writeAppSettings,
@@ -239,6 +240,8 @@ export interface AltTheoryServerOptions {
   resourceDiscovery?: ResourceDiscoveryMode;
   runLabel?: string | null;
   testBatch?: string | null;
+  /** Desktop host injects Electron shell.trashItem; headless falls back to OS Trash. */
+  trashItem?: (absolutePath: string) => Promise<void>;
 }
 
 function parseResourceDiscoveryMode(
@@ -537,11 +540,115 @@ function assembleAltTheoryServer(
     writeAppSettings(dataDir, { ...readAppSettings(dataDir), compactionModel: model });
     res.json({ model: model ?? null });
   });
-  // Smart approval's reviewer (2026-09-26): null = auto.
+  // Unified helper model (v2.4): single entry point for lightweight background tasks.
+  const helperModelPayload = () => {
+    const settings = readAppSettings(dataDir);
+    const compactionMode = settings.compactionFollowMain
+      ? "main"
+      : settings.compactionModel
+        ? "custom"
+        : "helper";
+    return {
+      helperModel: settings.helperModel ?? null,
+      autoTitleEnabled: settings.autoTitle?.enabled !== false,
+      reviewerOverride: settings.approvalReviewer ?? null,
+      compactionMode,
+      compactionModel: settings.compactionModel ?? null,
+      hintDismissed: settings.smartApprovalHintDismissed === true,
+      showAllModes: settings.showAllApprovalModes === true,
+    };
+  };
+  app.get("/api/settings/helper-model", (_req, res) => {
+    res.json(helperModelPayload());
+  });
+  app.put("/api/settings/helper-model", (req, res) => {
+    const body = (req.body ?? {}) as {
+      helperModel?: unknown;
+      autoTitleEnabled?: unknown;
+      reviewerOverride?: unknown;
+      compactionMode?: unknown;
+      compactionModel?: unknown;
+      hintDismissed?: unknown;
+      showAllModes?: unknown;
+    };
+    const settings = readAppSettings(dataDir);
+    if ("helperModel" in body) {
+      const chain = body.helperModel === null ? null : normalizeModelChain(body.helperModel);
+      if (body.helperModel !== null && !chain) {
+        res.status(400).json({ error: "Invalid helper model chain" });
+        return;
+      }
+      if (chain) settings.helperModel = chain;
+      else delete settings.helperModel;
+    }
+    if (typeof body.autoTitleEnabled === "boolean") {
+      settings.autoTitle = {
+        enabled: body.autoTitleEnabled,
+        model: settings.autoTitle?.model ?? null,
+        ...(settings.autoTitle?.fallbackModels?.length
+          ? { fallbackModels: settings.autoTitle.fallbackModels }
+          : {}),
+      };
+    }
+    if ("reviewerOverride" in body) {
+      const chain = body.reviewerOverride === null ? null : normalizeModelChain(body.reviewerOverride);
+      if (body.reviewerOverride !== null && !chain) {
+        res.status(400).json({ error: "Invalid reviewer model chain" });
+        return;
+      }
+      if (chain) settings.approvalReviewer = chain;
+      else delete settings.approvalReviewer;
+    }
+    if (body.compactionMode === "helper") {
+      delete settings.compactionFollowMain;
+      delete settings.compactionModel;
+    } else if (body.compactionMode === "main") {
+      settings.compactionFollowMain = true;
+      delete settings.compactionModel;
+    } else if (body.compactionMode === "custom" || "compactionModel" in body) {
+      const model = readCompactionModel(body.compactionModel);
+      if (body.compactionModel !== null && !model) {
+        res.status(400).json({ error: "Invalid compaction model" });
+        return;
+      }
+      delete settings.compactionFollowMain;
+      if (model) settings.compactionModel = model;
+      else delete settings.compactionModel;
+    }
+    if (body.hintDismissed === true) settings.smartApprovalHintDismissed = true;
+    if (typeof body.showAllModes === "boolean") {
+      if (body.showAllModes) settings.showAllApprovalModes = true;
+      else delete settings.showAllApprovalModes;
+    }
+    writeAppSettings(dataDir, settings);
+    res.json(helperModelPayload());
+  });
+  app.post("/api/sessions/:sessionId/explain-command", async (req, res) => {
+    const sessionId = req.params.sessionId;
+    if (!requireSessionRestContentAccess(req, res, sessionId)) return;
+    const body = (req.body ?? {}) as { command?: unknown; reason?: unknown; lang?: unknown };
+    const command = typeof body.command === "string" ? body.command.trim() : "";
+    if (!command) {
+      res.status(400).json({ error: "Missing command" });
+      return;
+    }
+    try {
+      const result = await sessionService.explainCommand(sessionId, command, {
+        reason: typeof body.reason === "string" ? body.reason : undefined,
+        lang: typeof body.lang === "string" ? body.lang : undefined,
+      });
+      res.json(result);
+    } catch (error) {
+      res.status(502).json({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+  // Smart approval's reviewer (2026-09-26): null = auto (also reflects unified helperModel).
   app.get("/api/settings/approval-reviewer", (_req, res) => {
     const settings = readAppSettings(dataDir);
     res.json({
-      reviewer: settings.approvalReviewer ?? null,
+      reviewer: settings.approvalReviewer ?? settings.helperModel ?? null,
+      reviewerOverride: settings.approvalReviewer ?? null,
+      helperModel: settings.helperModel ?? null,
       hintDismissed: settings.smartApprovalHintDismissed === true,
       showAllModes: settings.showAllApprovalModes === true,
     });
@@ -565,7 +672,9 @@ function assembleAltTheoryServer(
     }
     writeAppSettings(dataDir, settings);
     res.json({
-      reviewer: settings.approvalReviewer ?? null,
+      reviewer: settings.approvalReviewer ?? settings.helperModel ?? null,
+      reviewerOverride: settings.approvalReviewer ?? null,
+      helperModel: settings.helperModel ?? null,
       hintDismissed: settings.smartApprovalHintDismissed === true,
       showAllModes: settings.showAllApprovalModes === true,
     });
@@ -1558,7 +1667,7 @@ function assembleAltTheoryServer(
         res.once("close", abort);
         try {
           const generated = await generateImportSummary(compaction, {
-            compactionModel: readAppSettings(dataDir).compactionModel,
+            compactionModel: effectiveCompactionModel(readAppSettings(dataDir)) ?? undefined,
             modelProvider: config.modelProvider ?? modelProvider,
             modelId: config.modelId ?? modelId,
             modelsPath: config.modelsPath ?? modelsPath ?? localPaths.modelsPath,
@@ -2527,6 +2636,7 @@ function assembleAltTheoryServer(
     instructionsDir,
     runLabel,
     testBatch,
+    trashItem: options.trashItem,
     resolveRuntimeModelConfig: () => resolveLocalRuntimeModelConfig(),
     resolveExternalSkillPaths: () => {
       const discovered = discoverSkillResources({

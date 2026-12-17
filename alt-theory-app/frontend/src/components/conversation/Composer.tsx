@@ -304,6 +304,7 @@ export function Composer({ variant, placement = "center" }: {
         {approval ? (
           <ApprovalDock
             request={approval}
+            sessionId={conv.sessionId}
             onRespond={conv.respondApproval}
           />
         ) : null}

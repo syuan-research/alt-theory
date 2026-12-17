@@ -149,9 +149,12 @@ export class ApprovalBridge {
       async select(title: string, options: string[], opts?: ExtensionUIDialogOptions) {
         const response = await bridge.request("select", { title, options }, opts);
         const choice = response?.choice;
-        return typeof choice === "string" && options.includes(choice)
-          ? choice
-          : undefined;
+        const note = typeof response?.text === "string" ? response.text.trim() : "";
+        if (typeof choice === "string" && options.includes(choice)) {
+          if (choice === "Deny" && note) return `Deny: ${note}`;
+          return choice;
+        }
+        return note ? `Deny: ${note}` : undefined;
       },
       async input(title: string, placeholder?: string, opts?: ExtensionUIDialogOptions) {
         const response = await bridge.request("input", { title, placeholder }, opts);

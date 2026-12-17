@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type MutableRefObject, type RefObject } from "react";
+import { Fragment, useMemo, useRef, useState, type MutableRefObject, type RefObject } from "react";
 import type { TranscriptUserRow } from "@/api/types";
 import { useSessionAnnotations } from "@/lib/annotations";
 import { railMarksOf } from "@/lib/markAnchoring";
@@ -115,14 +115,22 @@ export function ScrubRail({
         {userRows.map((row, index) => {
           const mark = railMarks.get(row.rowId);
           const colors = mark?.colors ?? [];
+          const compactions = row.compactedAfter ?? 0;
           return (
-            <span key={row.rowId} className={cn("tick-slot", index === hoverTick && "hover")}>
-              {mark?.bookmark ? <span className="tick-dot" /> : null}
-              <span
-                className={cn("tick", colors.length > 0 && "marked")}
-                style={colors.length ? { background: colors.length === 1 ? colors[0] : `linear-gradient(90deg, ${colors.map((color, i) => `${color} ${(i * 100) / colors.length}% ${((i + 1) * 100) / colors.length}%`).join(", ")})` } : undefined}
-              />
-            </span>
+            <Fragment key={row.rowId}>
+              <span className={cn("tick-slot", index === hoverTick && "hover")}>
+                {mark?.bookmark ? <span className="tick-dot" /> : null}
+                <span
+                  className={cn("tick", colors.length > 0 && "marked")}
+                  style={colors.length ? { background: colors.length === 1 ? colors[0] : `linear-gradient(90deg, ${colors.map((color, i) => `${color} ${(i * 100) / colors.length}% ${((i + 1) * 100) / colors.length}%`).join(", ")})` } : undefined}
+                />
+              </span>
+              {compactions > 0
+                ? Array.from({ length: compactions }, (_, cIndex) => (
+                    <span key={`${row.rowId}-compact-${cIndex}`} className="tick-compact" aria-hidden="true" />
+                  ))
+                : null}
+            </Fragment>
           );
         })}
       </div>

@@ -13,7 +13,7 @@ import {
 } from "fs";
 import { readdir, stat } from "fs/promises";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "path";
-import { fileQueryScore, parseFileQuery } from "../shared/quick-find.js";
+import { compareTreeEntries, parseFileQuery, relativePathQueryScore } from "../shared/quick-find.js";
 import { resolveSessionRoot, resolveSessionsRoot } from "../core/data-dir.js";
 import { isAgentSensitivePath, isContainedInRoot, samePath } from "../core/path-verdict.js";
 import type { Root } from "../core/root-policy.js";
@@ -472,10 +472,11 @@ export function listWorkingFolderChildren(
         previewable: isImagePath(path) || isHtmlPath(path) || entryStats.size <= MAX_TEXT_VIEW_BYTES,
       }];
     })
-    .sort(
-      (left, right) =>
-        Number(right.isDirectory) - Number(left.isDirectory) ||
-        left.path.localeCompare(right.path),
+    .sort((left, right) =>
+      compareTreeEntries(
+        { name: basename(left.path), isDirectory: left.isDirectory },
+        { name: basename(right.path), isDirectory: right.isDirectory },
+      ),
     );
   return { folderId, path: normalized, entries };
 }
@@ -487,15 +488,35 @@ export interface SearchablePath {
   isDirectory: boolean;
 }
 
+/** High-volume generated/VCS directories and OS metadata files skipped during
+ *  recursive search & recent scans (user-editable dot folders like `.claude` stay searchable). */
+const SEARCH_SKIP_DIRS = new Set([
+  ".git",
+  "node_modules",
+  ".venv",
+  "__pycache__",
+  ".rproj.user",
+  ".pytest_cache",
+  ".mypy_cache",
+]);
+const SEARCH_SKIP_FILES = new Set([".ds_store", "thumbs.db", "desktop.ini"]);
+
 /** Every path a folder search scores, walked asynchronously so a large
  *  folder never blocks the server (in the desktop app, its main process). */
-export async function listSearchablePaths(root: string, signal?: AbortSignal): Promise<SearchablePath[]> {
+export async function listSearchablePaths(
+  root: string,
+  signal?: AbortSignal,
+  options: { includeSkippedDirs?: Set<string> } = {},
+): Promise<SearchablePath[]> {
   const paths: SearchablePath[] = [];
   let sinceYield = 0;
   const visit = async (absoluteDir: string, relativeDir: string): Promise<void> => {
     for (const entry of await readdir(absoluteDir, { withFileTypes: true })) {
       signal?.throwIfAborted();
       if (!entry.isDirectory() && !entry.isFile()) continue;
+      const lowerName = entry.name.toLowerCase();
+      if (entry.isDirectory() && SEARCH_SKIP_DIRS.has(lowerName) && !options.includeSkippedDirs?.has(lowerName)) continue;
+      if (entry.isFile() && SEARCH_SKIP_FILES.has(lowerName)) continue;
       const path = relativeDir ? `${relativeDir}/${entry.name}` : entry.name;
       const absolutePath = join(absoluteDir, entry.name);
       paths.push({ name: entry.name, path, absolutePath, isDirectory: entry.isDirectory() });
@@ -545,13 +566,18 @@ export async function searchWorkingFolder(
   if (!query.terms.length) return { folderId, path: "", entries: [], truncated: false };
 
   const root = realpathSync(folder.path);
-  const paths = options.token
-    ? await cachedSearchablePaths(root, options.token)
-    : await listSearchablePaths(root, options.signal);
+  const explicitSkipped = new Set(
+    [...SEARCH_SKIP_DIRS].filter((dir) => query.terms.some((term) => term === dir)),
+  );
+  const paths = explicitSkipped.size > 0
+    ? await listSearchablePaths(root, options.signal, { includeSkippedDirs: explicitSkipped })
+    : options.token
+      ? await cachedSearchablePaths(root, options.token)
+      : await listSearchablePaths(root, options.signal);
   options.signal?.throwIfAborted();
   const entries: WorkingTreeEntry[] = [];
   const matches = paths
-    .map((item) => ({ ...item, score: fileQueryScore(query, item.name, item.absolutePath) }))
+    .map((item) => ({ ...item, score: relativePathQueryScore(query, item.name, item.path, item.absolutePath) }))
     .filter((item) => item.score > 0);
   matches.sort((a, b) => b.score - a.score || a.path.localeCompare(b.path));
   for (const match of matches.slice(0, limit)) {

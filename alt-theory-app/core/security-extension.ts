@@ -51,7 +51,8 @@ import {
   writeTargets,
 } from "./approval-boundary.js";
 import { createApprover, type Approver, type ReviewAction } from "./approval-ask.js";
-import { canonicalPathKey, isPathInside, verdict } from "./path-verdict.js";
+import { MOVE_TO_TRASH_TOOL } from "./trash-tool.js";
+import { canonicalPathKey, isPathInside, samePath, verdict } from "./path-verdict.js";
 import type { PowerShellParser } from "./powershell-evidence.js";
 import { createNativePowerShellParser, nativePowerShellParse } from "./powershell-native.js";
 import type { Root } from "./root-policy.js";
@@ -405,7 +406,16 @@ export function createSecurityExtension(
           });
           return undefined;
         }
-        return blocked(rule, `${action} — not approved by the user`);
+        const denyNote =
+          typeof choice === "string" && choice.startsWith(`${APPROVAL_DENY}: `)
+            ? choice.slice(APPROVAL_DENY.length + 2).trim()
+            : "";
+        return blocked(
+          rule,
+          denyNote
+            ? `${action} — not approved by the user (user note: ${denyNote})`
+            : `${action} — not approved by the user`,
+        );
       };
       const reviewOne = (rule: string, key: string | null, title: string) =>
         review(rule, [{ reason: null, key }], title);
@@ -423,7 +433,7 @@ export function createSecurityExtension(
 
       const input = event.input as Record<string, unknown>;
       const path = typeof input.path === "string" ? input.path : undefined;
-      const createsFile = event.toolName === "write" || event.toolName === "imagegen";
+      const createsFile = event.toolName === "write" || event.toolName === "imagegen" || event.toolName === MOVE_TO_TRASH_TOOL;
       const isWrite = event.toolName === "edit" || createsFile;
       const reviewRead = (path: string) => {
         const resolved = toolPath(sessionCwd, path);
@@ -598,6 +608,27 @@ export function createSecurityExtension(
         if (system) {
           return blocked("system_folder", `Blocked — ${system} is a system folder the computer itself depends on.`);
         }
+        if (event.toolName === MOVE_TO_TRASH_TOOL) {
+          const roots = getWritableRoots();
+          const rootSelf = roots.find((root) => samePath(root.path, resolved));
+          const critical = rootSelf?.path ?? criticalDeletionTarget(
+            {
+              status: "ok",
+              invocations: [{ program: "trash", args: [resolved], cwds: [sessionCwd] }],
+              writes: [],
+              reads: [],
+              network: [],
+            } as unknown as Parameters<typeof criticalDeletionTarget>[0],
+            roots.map((root) => root.path),
+            toolPath,
+          );
+          if (critical) {
+            return blocked(
+              "critical_path",
+              `Blocked — this would delete or move ${critical}, which holds far more than any task here needs. If it really should go, ask the user to do it themselves.`,
+            );
+          }
+        }
         if (full) return undefined;
         const check = verdict(resolved, "write", {
           writable: getWritableRoots(),
@@ -617,7 +648,10 @@ export function createSecurityExtension(
         if (inDataFolder(resolved)) {
           return blocked("data_folder", `Blocked — ${summarize(resolved)} belongs to Alt Theory's own records, outside this conversation's workspace.`);
         }
-        const verb = event.toolName === "edit" ? "Edit" : "Write";
+        const isTrash = event.toolName === MOVE_TO_TRASH_TOOL;
+        const verb = event.toolName === "edit" ? "Edit" : isTrash ? "Move to Trash" : "Write";
+        const actionTitle = (target: string) =>
+          isTrash ? `Move to Trash: ${summarize(target)}` : `${verb} file: ${summarize(target)}`;
         if (isSettingsFile(resolved)) {
           const outcome = await review("app_settings", [settingsNeed], `${verb} Alt Theory settings: ${summarize(resolved)}`);
           if (outcome) return outcome;
@@ -628,7 +662,7 @@ export function createSecurityExtension(
           // Outside the roots, name the physical target (a symlinked parent
           // cannot make it look like a workspace path) and pass exactly it.
           const target = check.outcome === "outside" ? canonicalPathKey(resolved) : resolved;
-          const outcome = await reviewOne("read_only_write", null, `${verb} file: ${summarize(target)}`);
+          const outcome = await reviewOne("read_only_write", null, actionTitle(target));
           if (outcome) return outcome;
           // Only write is guarded by roots; an approved edit needs no pass.
           if (check.outcome === "outside" && createsFile) {
@@ -639,14 +673,14 @@ export function createSecurityExtension(
         if (check.outcome === "outside" && isSmartApproval?.() && approver.canReview) {
           // Smart approval passes this one write, not the folder.
           const target = canonicalPathKey(resolved);
-          const outcome = await reviewOne("path_boundary", null, `${verb} file: ${summarize(target)}`);
+          const outcome = await reviewOne("path_boundary", null, actionTitle(target));
           if (outcome) return outcome;
           if (createsFile) allowWriteOnce?.(target);
           return undefined;
         }
         if (check.outcome === "outside") {
           // Allow once passes this one file; for the conversation, its folder.
-          const outcome = await review("path_boundary", [outsideWrite(resolved)], `${verb} file: ${summarize(resolved)}`);
+          const outcome = await review("path_boundary", [outsideWrite(resolved)], actionTitle(resolved));
           if (outcome) return outcome;
           const still = verdict(resolved, "write", { writable: getWritableRoots() }).outcome === "outside";
           if (still && createsFile) allowWriteOnce?.(canonicalPathKey(resolved));
@@ -654,7 +688,7 @@ export function createSecurityExtension(
         }
         // Guardrail ③: a database file is looked at even inside the roots.
         if (isDatabaseFile(resolved)) {
-          return reviewOne("database_file", `db:${canonicalPathKey(resolved)}`, `${verb} file: ${summarize(resolved)}`);
+          return reviewOne("database_file", `db:${canonicalPathKey(resolved)}`, actionTitle(resolved));
         }
         return undefined;
       }

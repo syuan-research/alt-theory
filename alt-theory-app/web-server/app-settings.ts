@@ -63,10 +63,14 @@ export interface AppSettings {
   /** When a list click opens another workspace (owner 2026-11-26). */
   autoWorkspace?: AutoWorkspace;
   /**
-   * Auto-naming of conversations (v1.2.1). Absent = enabled, using the session's
-   * own model. A pinned `model` (recommended: a small one) overrides which model
-   * writes the title; at call time an unusable pin falls back to the session
-   * model, then to the first-words snippet. `enabled: false` turns it off.
+   * Unified lightweight helper model (v2.4): serves smart approval,
+   * auto-naming, compaction summary, and approval command explanations unless
+   * overridden. Absent = follow the conversation's model at low/off effort.
+   */
+  helperModel?: { model: string; fallbackModels: string[] };
+  /**
+   * Auto-naming of conversations (v1.2.1). Absent = enabled, inheriting
+   * `helperModel` (or legacy pinned `autoTitle.model`), else the session model.
    */
   autoTitle?: {
     enabled: boolean;
@@ -74,8 +78,10 @@ export interface AppSettings {
     /** Tried in order after the pinned model (subagent reference syntax). */
     fallbackModels?: string[];
   };
-  /** Absent means use the conversation's model, or the app default for imports. */
+  /** Absent means inherit `helperModel`, else the conversation's model (or app default for imports). */
   compactionModel?: { provider: string; modelId: string };
+  /** Explicit opt-out from `helperModel` for compaction: always use the conversation's main model. */
+  compactionFollowMain?: boolean;
   /**
    * Which permission a new conversation starts with. Absent = smart approval. The per-conversation control is
    * unaffected — this only seeds new drafts.
@@ -330,7 +336,11 @@ export function readAppSettingsWithWarning(dataDir: string): {
       ...(PERMISSIONS.includes(parsed.defaultPermission as Permission)
         ? { defaultPermission: parsed.defaultPermission }
         : {}),
+      ...(normalizeModelChain(parsed.helperModel)
+        ? { helperModel: normalizeModelChain(parsed.helperModel)! }
+        : {}),
       ...(compactionModel ? { compactionModel } : {}),
+      ...(parsed.compactionFollowMain === true ? { compactionFollowMain: true } : {}),
       ...(normalizeModelChain(parsed.approvalReviewer)
         ? { approvalReviewer: normalizeModelChain(parsed.approvalReviewer)! }
         : {}),
@@ -521,6 +531,45 @@ export function readCompactionModel(value: unknown): AppSettings["compactionMode
   const { provider, modelId } = value as { provider?: unknown; modelId?: unknown };
   if (typeof provider !== "string" || typeof modelId !== "string" || !provider.trim() || !modelId.trim()) return undefined;
   return { provider: provider.trim(), modelId: modelId.trim() };
+}
+
+function parseProviderModelRef(ref: string): { provider: string; modelId: string } | null {
+  const clean = ref.replace(/:(off|minimal|low|medium|high|xhigh|max)$/, "").trim();
+  if (!clean || clean === "inherit") return null;
+  const slash = clean.indexOf("/");
+  if (slash <= 0 || slash === clean.length - 1) return null;
+  return { provider: clean.slice(0, slash), modelId: clean.slice(slash + 1) };
+}
+
+/** Smart approval chain: explicit reviewer override → unified helperModel → auto (conversation model). */
+export function effectiveReviewerChain(settings: AppSettings): string[] {
+  const chain = settings.approvalReviewer ?? settings.helperModel;
+  return chain ? [chain.model, ...chain.fallbackModels] : [];
+}
+
+/** Auto-title chain: unified helperModel → legacy autoTitle pin → auto (conversation model). */
+export function effectiveAutoTitleChain(settings: AppSettings): string[] {
+  const helper = settings.helperModel;
+  if (helper) return [helper.model, ...helper.fallbackModels];
+  const pin = settings.autoTitle?.model ?? null;
+  return [
+    ...(pin ? [`${pin.provider}/${pin.modelId}:${pin.thinkingLevel ?? "off"}`] : []),
+    ...(settings.autoTitle?.fallbackModels ?? []),
+  ];
+}
+
+/** Compaction model: explicit follow-main → explicit compactionModel → unified helperModel head → null (conversation main). */
+export function effectiveCompactionModel(settings: AppSettings): { provider: string; modelId: string } | null {
+  if (settings.compactionFollowMain) return null;
+  if (settings.compactionModel) return settings.compactionModel;
+  if (settings.helperModel) return parseProviderModelRef(settings.helperModel.model);
+  return null;
+}
+
+/** Approval command explainer chain: unified helperModel → reviewer override → auto (conversation model). */
+export function effectiveExplainChain(settings: AppSettings): string[] {
+  const chain = settings.helperModel ?? settings.approvalReviewer;
+  return chain ? [chain.model, ...chain.fallbackModels] : [];
 }
 
 export function normalizeModelChain(

@@ -1,7 +1,8 @@
 import { sessionArtifactUrl } from "@/api/session-files";
 import { desktopFiles } from "@/lib/native";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent } from "react";
+import { createPortal } from "react-dom";
 import { renderMarkdown } from "@/lib/markdown";
 import { cn } from "@/lib/cn";
 import { t } from "@/i18n";
@@ -9,6 +10,7 @@ import { useConversationContext } from "@/context/ConversationContext";
 import { useContentLinks } from "@/components/conversation/useContentLinks";
 import { sessionLinkText, writeSessionDrag } from "@/lib/sessionDrag";
 import { MermaidViewer } from "@/components/conversation/MermaidViewer";
+import { ImageLightbox, type LightboxImage } from "@/components/conversation/ImageLightbox";
 import { contentLink, selectionMarkdown } from "@/lib/contentLinks";
 import type { FileRef } from "@/lib/fileContent";
 import { renderMermaidSvg } from "@/lib/mermaidRenderer";
@@ -66,6 +68,51 @@ export function MarkdownBody({
   const finishedRef = useRef<HTMLDivElement>(null);
   const tailRef = useRef<HTMLDivElement>(null);
   const frozenFinishedRef = useRef("");
+  const resolvedUrlsRef = useRef(new Map<string, string>());
+  const collapsedImagesRef = useRef(new Set<string>());
+  const [lightbox, setLightbox] = useState<{ images: LightboxImage[]; index: number } | null>(null);
+  const [hoverPreview, setHoverPreview] = useState<{ source: string; url: string; x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    resolvedUrlsRef.current.clear();
+  }, [fileOwner, baseFile?.root, baseFile?.path, baseFolderPath]);
+
+  useEffect(() => {
+    if (!hoverPreview) return;
+    const clear = () => setHoverPreview(null);
+    window.addEventListener("scroll", clear, true);
+    window.addEventListener("blur", clear);
+    return () => {
+      window.removeEventListener("scroll", clear, true);
+      window.removeEventListener("blur", clear);
+    };
+  }, [hoverPreview]);
+
+  useEffect(() => {
+    setHoverPreview(null);
+  }, [text, streaming]);
+
+  const resolveImageUrl = useCallback(async (source: string): Promise<string | null> => {
+    const cached = resolvedUrlsRef.current.get(source);
+    if (cached) return cached;
+    const local = desktopFiles();
+    if (fileOwner === null && !local) return null;
+    const link = contentLink(source);
+    if (link?.kind !== "file") return null;
+    try {
+      const { link: resolved, ref } = await resolve(source, true);
+      const url =
+        ref && fileOwner !== null
+          ? await sessionArtifactUrl(fileOwner, ref.root, ref.path)
+          : local && resolved?.kind === "file" && /^(?:[a-z]:[\\/]|\/)/i.test(resolved.address)
+            ? await local.artifactUrl(resolved.address)
+            : null;
+      if (url) resolvedUrlsRef.current.set(source, url);
+      return url;
+    } catch {
+      return null;
+    }
+  }, [fileOwner, resolve]);
 
   useLayoutEffect(() => {
     if (!streaming) {
@@ -79,16 +126,17 @@ export function MarkdownBody({
     const { finished, tail } = splitFinishedAndTail(text);
 
     // Only when a new finished block appears do we touch the frozen region.
+    // Auto-embed images only in finished blocks; keep the growing tail static.
     if (finished !== frozenFinishedRef.current) {
       frozenFinishedRef.current = finished;
-      finishedEl.innerHTML = finished ? renderMarkdown(finished) : "";
+      finishedEl.innerHTML = finished ? renderMarkdown(finished, { autoEmbedImages: true }) : "";
     }
 
-    tailEl.innerHTML = tail ? renderMarkdown(tail) : "";
+    tailEl.innerHTML = tail ? renderMarkdown(tail, { autoEmbedImages: false }) : "";
   }, [text, streaming]);
 
   const sourceHtml = useMemo(
-    () => (streaming ? "" : renderMarkdown(text)),
+    () => (streaming ? "" : renderMarkdown(text, { autoEmbedImages: true })),
     [text, streaming],
   );
 
@@ -163,27 +211,108 @@ export function MarkdownBody({
 
   useEffect(() => {
     const host = rootRef.current;
-    const local = desktopFiles();
-    if (!host || (fileOwner === null && !local)) return;
+    if (!host) return;
+    const markTallIfNeeded = (img: HTMLImageElement) => {
+      const frame = img.closest<HTMLElement>(".md-inline-image-frame");
+      if (!frame || img.naturalWidth <= 0) return;
+      if (img.naturalHeight / img.naturalWidth > 2.2) {
+        frame.classList.add("is-tall");
+        frame.querySelector<HTMLElement>(".md-tall-badge")?.removeAttribute("hidden");
+      }
+    };
+    const bindImageEvents = (img: HTMLImageElement) => {
+      if (img.dataset.imageBound) return;
+      img.dataset.imageBound = "true";
+      if (img.complete && img.naturalWidth > 0) {
+        markTallIfNeeded(img);
+      } else {
+        img.addEventListener("load", () => markTallIfNeeded(img), { once: true });
+        img.addEventListener("error", () => {
+          const card = img.closest<HTMLElement>(".md-inline-image-card");
+          if (card) card.hidden = true;
+        }, { once: true });
+      }
+    };
+    for (const card of host.querySelectorAll<HTMLElement>(".md-inline-image-card[data-image-source]")) {
+      const src = card.dataset.imageSource;
+      if (src && collapsedImagesRef.current.has(src)) {
+        card.classList.add("is-collapsed");
+        const btn = card.querySelector<HTMLButtonElement>("[data-inline-image-toggle]");
+        if (btn) btn.textContent = t("Show image");
+      }
+    }
     for (const img of host.querySelectorAll<HTMLImageElement>("img[data-image-source]:not([data-image-resolved])")) {
       const source = img.dataset.imageSource!;
+      bindImageEvents(img);
       const link = contentLink(source);
-      if (link?.kind !== "file") continue;
+      if (link?.kind !== "file") {
+        img.dataset.imageResolved = "true";
+        continue;
+      }
       img.dataset.imageResolved = "true";
-      void resolve(source, true).then(async ({ link: resolved, ref }) => {
-        const url =
-          ref && fileOwner !== null
-            ? await sessionArtifactUrl(fileOwner, ref.root, ref.path)
-            : local && resolved?.kind === "file" && /^(?:[a-z]:[\\/]|\/)/i.test(resolved.address)
-              ? await local.artifactUrl(resolved.address)
-              : null;
-        if (url && img.isConnected) img.src = url;
-      }).catch(() => { /* The caption and open action remain usable on load failure. */ });
+      void resolveImageUrl(source).then((url) => {
+        if (url && img.isConnected) {
+          img.src = url;
+        } else if (!url && img.isConnected) {
+          const card = img.closest<HTMLElement>(".md-inline-image-card");
+          if (card) card.hidden = true;
+        }
+      });
     }
-  }, [text, html, streaming, fileOwner, resolve]);
+  }, [text, html, streaming, resolveImageUrl]);
+
+  const openLightboxFor = (clickedImg: HTMLImageElement | null, fallbackSource?: string | null) => {
+    const host = rootRef.current;
+    if (!host) return;
+    const imgs = [...host.querySelectorAll<HTMLImageElement>(".markdown-image img, .md-inline-image-frame img")]
+      .filter((img) => Boolean(img.getAttribute("src")) && !img.closest("[hidden], .is-collapsed"));
+    const items: LightboxImage[] = imgs.map((img) => ({
+      source: img.dataset.imageSource || img.getAttribute("src") || "",
+      url: img.currentSrc || img.src,
+      alt: img.alt || "",
+    }));
+    const idx = clickedImg
+      ? imgs.indexOf(clickedImg)
+      : fallbackSource
+        ? items.findIndex((item) => item.source === fallbackSource)
+        : -1;
+    if (idx >= 0 && items.length > 0) {
+      setLightbox({ images: items, index: idx });
+    }
+  };
 
   const onClick = (event: MouseEvent<HTMLDivElement>) => {
-    const anchor = (event.target as Element).closest<HTMLAnchorElement>("a[href]");
+    setHoverPreview(null);
+    const target = event.target as Element;
+    const toggleBtn = target.closest<HTMLButtonElement>("[data-inline-image-toggle]");
+    if (toggleBtn) {
+      event.preventDefault();
+      const card = toggleBtn.closest<HTMLElement>(".md-inline-image-card");
+      if (card) {
+        const collapsed = card.classList.toggle("is-collapsed");
+        const src = card.dataset.imageSource;
+        if (src) {
+          if (collapsed) collapsedImagesRef.current.add(src);
+          else collapsedImagesRef.current.delete(src);
+        }
+        toggleBtn.textContent = collapsed ? t("Show image") : t("Hide image");
+      }
+      return;
+    }
+    const lightboxTrigger = target.closest<HTMLElement>("[data-lightbox-trigger]");
+    if (lightboxTrigger) {
+      event.preventDefault();
+      const img = lightboxTrigger.querySelector<HTMLImageElement>("img");
+      openLightboxFor(img, lightboxTrigger.dataset.imageSource);
+      return;
+    }
+    const mdImg = target.closest<HTMLImageElement>(".markdown-image img");
+    if (mdImg && mdImg.getAttribute("src")) {
+      event.preventDefault();
+      openLightboxFor(mdImg, mdImg.dataset.imageSource);
+      return;
+    }
+    const anchor = target.closest<HTMLAnchorElement>("a[href]");
     const href = anchor?.getAttribute("href");
     if (href && contentLink(href)?.kind !== "anchor") {
       event.preventDefault();
@@ -191,11 +320,39 @@ export function MarkdownBody({
       else links.open(href);
       return;
     }
-    const figure = (event.target as Element).closest<HTMLElement>(".mermaid-figure");
-    if (figure && !(event.target as Element).closest(".mermaid-open")) {
+    const figure = target.closest<HTMLElement>(".mermaid-figure");
+    if (figure && !target.closest(".mermaid-open")) {
       return;
     }
     onMermaidToggle(event);
+  };
+  const onMouseOver = (event: MouseEvent<HTMLDivElement>) => {
+    const anchor = (event.target as Element).closest<HTMLAnchorElement>("a[data-hover-image-source]");
+    if (!anchor) return;
+    const source = anchor.dataset.hoverImageSource;
+    if (!source) return;
+    const rect = anchor.getBoundingClientRect();
+    const x = Math.min(window.innerWidth - 220, Math.max(12, rect.left));
+    const y = rect.bottom + 8 + 160 > window.innerHeight ? Math.max(12, rect.top - 168) : rect.bottom + 8;
+    void resolveImageUrl(source).then((url) => {
+      if (url && anchor.matches(":hover")) {
+        setHoverPreview({ source, url, x, y });
+      }
+    });
+  };
+  const onMouseOut = (event: MouseEvent<HTMLDivElement>) => {
+    const anchor = (event.target as Element).closest<HTMLAnchorElement>("a[data-hover-image-source]");
+    if (!anchor) return;
+    const related = event.relatedTarget as Node | null;
+    if (related && anchor.contains(related)) return;
+    setHoverPreview((prev) => (prev?.source === anchor.dataset.hoverImageSource ? null : prev));
+  };
+  const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    const trigger = (event.target as Element).closest<HTMLElement>("[data-lightbox-trigger]");
+    if (!trigger) return;
+    event.preventDefault();
+    openLightboxFor(trigger.querySelector<HTMLImageElement>("img"), trigger.dataset.imageSource);
   };
   // A middle click would open a file link as a window of the app's own address.
   const onAuxClick = (event: MouseEvent<HTMLDivElement>) => {
@@ -240,13 +397,40 @@ export function MarkdownBody({
     event.clipboardData.setData("text/html", host.innerHTML);
   };
 
+  const hoverPortal = hoverPreview
+    ? createPortal(
+        <div
+          className="md-hover-image-preview"
+          style={{ left: hoverPreview.x, top: hoverPreview.y }}
+          aria-hidden="true"
+        >
+          <img src={hoverPreview.url} alt="" />
+        </div>,
+        document.body,
+      )
+    : null;
+
+  const lightboxPortal = lightbox ? (
+    <ImageLightbox
+      images={lightbox.images}
+      initialIndex={lightbox.index}
+      onClose={() => setLightbox(null)}
+      onOpenInPane={(source) => links.openImage(source)}
+      onOpenDefault={(source) => links.openDefault(source)}
+    />
+  ) : null;
+
   if (streaming) {
     return (
-      <div ref={rootRef} className={cn("markdown-body", className)} onClick={onClick} onAuxClick={onAuxClick} onContextMenu={onContextMenu} onCopy={onCopy} onDragStart={onDragStart}>
-        <div ref={finishedRef} className="md-stream-finished" />
-        <div ref={tailRef} className="md-stream-tail" />
-        {links.menu}
-      </div>
+      <>
+        <div ref={rootRef} className={cn("markdown-body", className)} onClick={onClick} onAuxClick={onAuxClick} onContextMenu={onContextMenu} onCopy={onCopy} onDragStart={onDragStart} onMouseOver={onMouseOver} onMouseOut={onMouseOut} onKeyDown={onKeyDown}>
+          <div ref={finishedRef} className="md-stream-finished" />
+          <div ref={tailRef} className="md-stream-tail" />
+          {links.menu}
+        </div>
+        {hoverPortal}
+        {lightboxPortal}
+      </>
     );
   }
 
@@ -277,9 +461,14 @@ export function MarkdownBody({
       onContextMenu={onContextMenu}
       onCopy={onCopy}
       onDragStart={onDragStart}
+      onMouseOver={onMouseOver}
+      onMouseOut={onMouseOut}
+      onKeyDown={onKeyDown}
       dangerouslySetInnerHTML={innerHtml}
     />
     {links.menu}
+    {hoverPortal}
+    {lightboxPortal}
     {viewerDiagram ? (
       <MermaidViewer
         svg={viewerDiagram.svg}

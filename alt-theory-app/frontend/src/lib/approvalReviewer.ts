@@ -43,6 +43,22 @@ export function setApprovalReviewer(reviewer: ModelChain | null): Promise<void> 
   return saveApprovalReviewer({ reviewer }).then(publish);
 }
 
+/** Keep the shared Composer/Settings reviewer store in sync when unified helper settings save. */
+export function syncApprovalReviewerFromHelper(next: {
+  helperModel: ModelChain | null;
+  reviewerOverride: ModelChain | null;
+  hintDismissed: boolean;
+  showAllModes: boolean;
+}): void {
+  publish({
+    reviewer: next.reviewerOverride ?? next.helperModel ?? null,
+    reviewerOverride: next.reviewerOverride,
+    helperModel: next.helperModel,
+    hintDismissed: next.hintDismissed,
+    showAllModes: next.showAllModes,
+  });
+}
+
 export function setShowAllApprovalModes(showAllModes: boolean): void {
   if (current) publish({ ...current, showAllModes });
   void saveApprovalReviewer({ showAllModes }).then(publish).catch(() => {});

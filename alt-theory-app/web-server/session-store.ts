@@ -28,6 +28,7 @@ import {
 } from "../core/data-dir.js";
 import { canonicalPathKey, isPathInside, verdict } from "../core/path-verdict.js";
 import { approvalFromResult } from "../core/approval-ask.js";
+import { classifyShellFailure } from "../shared/shell-outcome.js";
 import { TOOL_INPUT_PREVIEW, TOOL_RESULT_HEAD, TOOL_RESULT_TAIL } from "./limits.js";
 import type { Root } from "../core/root-policy.js";
 import { describeWorkingFolders } from "./workspace-files.js";
@@ -2645,6 +2646,7 @@ export function buildTranscriptFromEntries(
       // Smart approval's verdict rides on the result's details; a denial
       // blocks the call, and Pi's blocked result is only the reason text.
       const approval = approvalFromResult(value.message.details, !success, full);
+      const shellFailure = classifyShellFailure(toolName, !success, full);
       const subagentAction = success
         ? subagentActionFromResult(toolName, value.message.details, full) : undefined;
       const agentRefs = success ? agentReferencesFromResult(toolName, value.message.details, full) : [];
@@ -2653,6 +2655,7 @@ export function buildTranscriptFromEntries(
           ...transcript[callIndex],
           text: text || transcript[callIndex].text,
           success,
+          ...(shellFailure ? { shellFailure } : {}),
           ...(truncated ? { truncated } : {}),
           ...(approval ? { approval } : {}),
           ...(subagentAction ? { subagentAction } : {}),
@@ -2667,6 +2670,7 @@ export function buildTranscriptFromEntries(
         toolName,
         toolCallId,
         success,
+        ...(shellFailure ? { shellFailure } : {}),
         truncated,
         ...(approval ? { approval } : {}),
         ...(subagentAction ? { subagentAction } : {}),

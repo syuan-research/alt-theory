@@ -38,6 +38,8 @@ import {
   type SecurityExtensionOptions,
 } from "./security-extension.js";
 import { createSessionShellTool, selectSessionShell } from "./session-shell.js";
+import { osTrashItem } from "./os-trash.js";
+import { createMoveToTrashToolDefinition, MOVE_TO_TRASH_TOOL } from "./trash-tool.js";
 import {
   assertWritablePath,
   canonicalPathKey,
@@ -205,6 +207,8 @@ export interface AltTheoryConfig extends SessionDirectories {
   writableAssetDir?: string;
   runLabel?: string | null;
   testBatch?: string | null;
+  /** Optional OS Trash implementation (Electron injects shell.trashItem; defaults to osTrashItem). */
+  trashItem?: (absolutePath: string) => Promise<void>;
   /** App-wide behavior runtime. Never persisted as a per-session override. */
   runtimeMode?: RuntimeMode;
   /** Per-session Alt Theory mode, preserved while Native Pi is active. */
@@ -328,7 +332,7 @@ export interface AltTheoryOpenExistingConfig extends AltTheoryConfig {
 }
 
 /** Read-only permission: search tools stand in for the shell; writes ask each time. */
-const READ_ONLY_TOOLS = ["read", "ls", "grep", "find", "edit", "write"];
+const READ_ONLY_TOOLS = ["read", "ls", "grep", "find", "edit", "write", MOVE_TO_TRASH_TOOL];
 /** Bundled skills that need the shell, so read-only does not list them. */
 const SHELL_BUNDLED_SKILLS = new Set(["at-web-search", "at-page-fetch", "at-doc-convert"]);
 
@@ -357,7 +361,7 @@ export function isNoModelPlaceholder(model: Model<any> | undefined): boolean {
 }
 
 function activeToolsForMode(readOnly: boolean, shellTool: "bash" | "powershell"): string[] {
-  return readOnly ? READ_ONLY_TOOLS : ["read", shellTool, "edit", "write"];
+  return readOnly ? READ_ONLY_TOOLS : ["read", shellTool, "edit", "write", MOVE_TO_TRASH_TOOL];
 }
 
 // ---------------------------------------------------------------------------
@@ -839,6 +843,16 @@ async function createAltTheorySessionWithManager(
   const guardedWrites = createGuardedWriteOperations(
     writableRootsForMode, isFullAccessEffective, onceWritablePaths,
   );
+  const trashImpl = config.trashItem ?? osTrashItem;
+  const guardedTrash = async (target: string): Promise<void> => {
+    const key = canonicalPathKey(target);
+    const allowedOnce = onceWritablePaths.has(key);
+    if (!isFullAccessEffective() && !allowedOnce) {
+      assertWritablePath(target, writableRootsForMode());
+    }
+    await trashImpl(target);
+    onceWritablePaths.delete(key);
+  };
   const imageAuthPath = config.authPath && resolve(config.authPath);
   const imageTool = imageAuthPath ? createCodexImageTool(imageAuthPath, async (path, bytes) => {
     await guardedWrites.mkdir(dirname(path));
@@ -849,6 +863,7 @@ async function createAltTheorySessionWithManager(
     createWriteToolDefinition(cwd, {
       operations: guardedWrites,
     }),
+    createMoveToTrashToolDefinition(cwd, guardedTrash),
     // Web-access tools ship DISABLED: registered here so the plumbing and
     // security-extension SSRF coverage exist, but absent from every mode's
     // active set (activeToolsForMode). Enablement is a post-1.3 decision.

@@ -65,3 +65,80 @@ export function fileQueryScore(query: ReturnType<typeof parseFileQuery>, name: s
   }
   return score;
 }
+
+/**
+ * Folder-scoped search scorer:
+ * - Absolute pasted path: delegates to `fileQueryScore` against `absolutePath`.
+ * - Slash query (`track-a/report`): ordered subsequence across `relativePath`
+ *   segments (does not require adjacent trailing segments, and never matches
+ *   machine ancestor folders outside the project root).
+ * - Multi-word query (`s003 draft`): matches across both filename (higher weight)
+ *   and folder-relative path segments.
+ */
+export function relativePathQueryScore(
+  query: ReturnType<typeof parseFileQuery>,
+  name: string,
+  relativePath: string,
+  absolutePath?: string,
+): number {
+  if (!query.terms.length) return 0;
+  if (query.path) {
+    if (absolutePath && (/^[a-z]:$/i.test(query.terms[0]) || query.terms.length > relativePath.split("/").filter(Boolean).length)) {
+      const absScore = fileQueryScore(query, name, absolutePath);
+      if (absScore > 0) return absScore;
+    }
+    const parts = relativePath.toLocaleLowerCase().replace(/\\/g, "/").split("/").filter(Boolean);
+    if (parts.length < query.terms.length) return 0;
+    let cursor = 0;
+    let score = 0;
+    for (let i = 0; i < query.terms.length; i += 1) {
+      const term = query.terms[i];
+      const isLast = i === query.terms.length - 1;
+      let matchedIndex = -1;
+      let segScore = 0;
+      // For the last term, prefer matching the filename segment if possible.
+      for (let j = cursor; j < parts.length; j += 1) {
+        const part = parts[j];
+        const at = part.indexOf(term);
+        if (at < 0) continue;
+        const quality = part === term ? 30 : at === 0 ? 20 : 10;
+        const endBonus = isLast && j === parts.length - 1 ? 15 : 0;
+        if (matchedIndex < 0 || (isLast && j === parts.length - 1)) {
+          matchedIndex = j;
+          segScore = quality + endBonus;
+          if (!isLast) break;
+        }
+      }
+      if (matchedIndex < 0) return 0;
+      score += segScore;
+      cursor = matchedIndex + 1;
+    }
+    return score;
+  }
+  // Single ordinary word matches entry names only so searching a folder name
+  // ("notes") surfaces the folder instead of flooding results with every file inside it.
+  if (query.terms.length === 1) {
+    return quickFindScore(query.terms, [{ text: name, weight: 20 }]);
+  }
+  return quickFindScore(query.terms, [
+    { text: name, weight: 20 },
+    { text: relativePath, weight: 6 },
+  ]);
+}
+
+/**
+ * Shared sort order for working-folder and managed file trees:
+ * folders first; within folders and within files, dot-prefixed entries
+ * (like `.claude` or `.git`) sort after ordinary names so active work stays
+ * at the top without hiding dotfiles.
+ */
+export function compareTreeEntries(
+  left: { name: string; isDirectory: boolean },
+  right: { name: string; isDirectory: boolean },
+): number {
+  const folderOrder = Number(right.isDirectory) - Number(left.isDirectory);
+  if (folderOrder !== 0) return folderOrder;
+  const dotOrder = Number(left.name.startsWith(".")) - Number(right.name.startsWith("."));
+  if (dotOrder !== 0) return dotOrder;
+  return left.name.localeCompare(right.name);
+}

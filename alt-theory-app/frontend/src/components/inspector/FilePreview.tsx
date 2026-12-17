@@ -358,12 +358,20 @@ function TextFilePreview({
     return <SourcePre content={file.content} />;
   };
 
-  // If opening a deleted renderable file from Changes fails to load, fall back to Diff automatically.
+  // If opening a deleted renderable file from Changes fails to load, fall back to Diff once
+  // rather than snapping back on every later click of the Rendered button.
+  const fellBackToDiff = useRef<string | null>(null);
   useEffect(() => {
-    if (active === "rendered" && error && diff) {
+    const marker = error ? `${key}:${error}` : null;
+    if (!marker) {
+      fellBackToDiff.current = null;
+      return;
+    }
+    if (active === "rendered" && diff && fellBackToDiff.current !== marker) {
+      fellBackToDiff.current = marker;
       onModeChange("diff");
     }
-  }, [active, error, diff, onModeChange]);
+  }, [active, error, diff, key, onModeChange]);
 
   // Ctrl+F searches what is shown as text; rendered HTML (a sandboxed
   // iframe) is not searchable, so the bar closes there.

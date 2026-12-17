@@ -1,5 +1,6 @@
 import type { ToolDetail } from "@/api/types";
 import { t } from "@/i18n";
+import { isShellToolName, type ShellFailureKind } from "../../../shared/shell-outcome";
 
 export function isKbPath(path: string | null | undefined): boolean {
   if (!path) return false;
@@ -35,17 +36,30 @@ export function toolLabel(
   state: ToolState = "finished",
   skillDisplayName?: string,
   agentName?: string,
+  shellFailure?: ShellFailureKind,
 ): string {
   if (detail?.kind === "skill" && detail.skillName) {
     return t("Using the {skillName} skill", { skillName: skillDisplayName ?? detail.skillName });
   }
   const lines = (byState: Record<ToolState, string>) => byState[state];
-  if (name === "bash" || name === "powershell" || name === "shell") {
+  if (isShellToolName(name)) {
     const command = detail?.kind === "command" ? detail.body.split("\n")[0] : null;
+    if (state === "failed") {
+      if (shellFailure === "blocked") {
+        return command ? t("Did not run {command}", { command }) : t("Command did not run");
+      }
+      if (shellFailure === "timeout") {
+        return command ? t("Timed out: {command}", { command }) : t("Command timed out");
+      }
+      if (shellFailure === "aborted") {
+        return command ? t("Aborted {command}", { command }) : t("Command aborted");
+      }
+      return command ? t("Command failed: {command}", { command }) : t("Command failed");
+    }
     return lines({
       running: t("Running a command…"),
       finished: command ? t("Ran {command}", { command }) : t("Command finished"),
-      failed: command ? t("Did not run {command}", { command }) : t("Command did not run"),
+      failed: command ? t("Command failed: {command}", { command }) : t("Command failed"),
       pending: command ? t("{command} did not complete", { command }) : t("Command did not complete"),
     });
   }
@@ -99,6 +113,14 @@ export function toolLabel(
       finished: named ? t("Edited {name}", { name: named }) : t("Edited a file"),
       failed: named ? t("Did not edit {name}", { name: named }) : t("File was not edited"),
       pending: named ? t("Editing did not complete for {name}", { name: named }) : t("Editing did not complete"),
+    });
+  }
+  if (name === "move_to_trash") {
+    return lines({
+      running: named ? t("Moving {name} to Trash…", { name: named }) : t("Moving to Trash…"),
+      finished: named ? t("Moved {name} to Trash", { name: named }) : t("Moved to Trash"),
+      failed: named ? t("Could not move {name} to Trash", { name: named }) : t("Could not move to Trash"),
+      pending: named ? t("Moving {name} to Trash did not complete", { name: named }) : t("Moving to Trash did not complete"),
     });
   }
   if (name === "web_search" || name === "websearch") {

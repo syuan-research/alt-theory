@@ -54,12 +54,17 @@ export function useSlashCommands({
               name: "advisor",
               description: t("Open an advisor conversation on this one"),
               // The advisor starts from this conversation's Session ID and
-              // the words typed after the command; it reads the rest itself.
+              // any words typed after the command. Bare `/advisor` prefills
+              // the source reference in the draft instead of auto-running
+              // without a user prompt.
               run: (args: string) => {
                 if (!conversation.sessionId) return;
                 const words = args.trim();
                 const source = t("Source conversation: {sessionId}", { sessionId: conversation.sessionId });
-                void conversation.advise({ text: words ? `${source}\n\n${words}` : source, autoSend: true });
+                void conversation.advise({
+                  text: words ? `${source}\n\n${words}` : `${source}\n\n`,
+                  autoSend: Boolean(words),
+                });
               },
               immediate: true,
             },

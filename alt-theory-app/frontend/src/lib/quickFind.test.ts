@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fileQueryScore, parseFileQuery, quickFindScore, quickFindTerms } from "../../../shared/quick-find.ts";
+import { compareTreeEntries, fileQueryScore, parseFileQuery, quickFindScore, quickFindTerms, relativePathQueryScore } from "../../../shared/quick-find.ts";
 
 test("Quick Find matches unordered words, Chinese, and either path separator", () => {
   const fields = [{ text: "项目/采访/田野笔记.md", weight: 10 }];
@@ -43,4 +43,35 @@ test("file search keeps ordinary words in one name and path queries at the targe
   assert.equal(fileQueryScore(parseFileQuery("2026/deepseek"), "deck.pptx", path), 0);
   assert.ok(fileQueryScore(parseFileQuery("2026/deepseek"), "test-a-deepseek", "D:/research/20260825-ppt-skill-test/test-a-deepseek"));
   assert.ok(fileQueryScore(parseFileQuery('"D:\\research\\20260825-ppt-skill-test\\test-a-deepseek\\output\\deck.pptx"'), "deck.pptx", path));
+});
+
+test("relativePathQueryScore matches cross-path words and non-adjacent slash segments without leaking ancestor dirs", () => {
+  const rel = "track-a-data-analysis/output/20261216-s003/summary-draft.md";
+  const abs = "D:/OneDrive/cave26/" + rel;
+  assert.ok(relativePathQueryScore(parseFileQuery("s003 draft"), "summary-draft.md", rel, abs) > 0);
+  assert.ok(relativePathQueryScore(parseFileQuery("track-a/draft"), "summary-draft.md", rel, abs) > 0);
+  // Machine ancestor directory "OneDrive" must not match ordinary terms
+  assert.equal(relativePathQueryScore(parseFileQuery("onedrive draft"), "summary-draft.md", rel, abs), 0);
+  // Single word matches filename only (avoiding flooding with every child under a matching folder)
+  assert.equal(relativePathQueryScore(parseFileQuery("track-a"), "summary-draft.md", rel, abs), 0);
+  // Filename match outranks path-only match in multi-word queries
+  const byName = relativePathQueryScore(parseFileQuery("summary draft"), "summary-draft.md", rel, abs);
+  const byDir = relativePathQueryScore(parseFileQuery("track-a output"), "summary-draft.md", rel, abs);
+  assert.ok(byName > byDir);
+});
+
+test("compareTreeEntries puts folders first and sinks dot-prefixed entries after ordinary names", () => {
+  const items = [
+    { name: ".claude", isDirectory: true },
+    { name: "track-b", isDirectory: true },
+    { name: "data", isDirectory: true },
+    { name: ".env", isDirectory: false },
+    { name: "README.md", isDirectory: false },
+    { name: "AGENTS.md", isDirectory: false },
+  ];
+  items.sort(compareTreeEntries);
+  assert.deepEqual(
+    items.map((x) => x.name),
+    ["data", "track-b", ".claude", "AGENTS.md", "README.md", ".env"],
+  );
 });

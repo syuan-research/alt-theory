@@ -344,8 +344,12 @@ function TurnChangesCard() {
           {...fileRowMenu(absoluteOrWorkspacePath(file.path, conv.workspacePrimaryDir), shell, menu)}
           onClick={() => {
             // The change of the conversation drawn here (center or side).
+            // Resolve relative tool paths against the conversation's primary
+            // folder so the desktop reader receives a real absolute path and
+            // reuses the same open-file identity as Changes and file links.
             if (conv.sessionId) {
-              shell.openTarget({ kind: "change", sessionId: conv.sessionId, path: file.path, title: file.path });
+              const resolvedPath = absoluteOrWorkspacePath(file.path, conv.workspacePrimaryDir);
+              shell.openTarget({ kind: "change", sessionId: conv.sessionId, path: resolvedPath, title: file.path });
             }
           }}
         >
@@ -387,6 +391,17 @@ const TOOL_TONE: Record<ToolOutcome, "danger" | "ok" | "running" | "pending"> = 
   failed: "danger",
   pending: "pending",
 };
+
+function toolVisual(
+  outcome: ToolOutcome,
+  shellFailure?: TranscriptMessage["shellFailure"],
+): { icon: string; tone: "danger" | "ok" | "running" | "pending" } {
+  if (outcome === "failed") {
+    if (shellFailure === "aborted") return { icon: "ph ph-minus", tone: "pending" };
+    if (shellFailure === "blocked") return { icon: "ph ph-prohibit", tone: "pending" };
+  }
+  return { icon: TOOL_ICON[outcome], tone: TOOL_TONE[outcome] };
+}
 
 function RunElapsed({ since }: { since: number }) {
   const [now, setNow] = useState(Date.now);
@@ -517,18 +532,19 @@ function ToolLine({ tool }: { tool: ActiveToolState }) {
   const { discovery } = useApp();
   const preparing = tool.status === "preparing";
   const outcome = toolOutcome({ running: preparing || tool.status === "running", success: tool.success });
+  const visual = toolVisual(outcome, tool.shellFailure);
   return (
     <SysLine tool toolName={tool.toolName} filePath={toolFilePath(tool.toolName, tool.path)}
-      detail={outcome === "running" ? null : tool.detail} tone={TOOL_TONE[outcome]}
+      detail={outcome === "running" ? null : tool.detail} tone={visual.tone}
       input={tool.input ? { text: tool.input, agent: tool.subagentAction ?? tool.agentRefs?.[0] } : undefined}
       result={tool.result ? { text: tool.result, truncated: false } : undefined}>
       {tool.subagentAction ? <SubagentActionLabel agent={tool.subagentAction} /> : (
         <>
-          {outcome === "running" ? <RunMark /> : <i className={TOOL_ICON[outcome]} />}
+          {outcome === "running" ? <RunMark /> : <i className={visual.icon} />}
           {preparing
             ? tool.toolName === "write" ? t("Preparing to write…") : t("Preparing to edit…")
             : toolLabelWithAgents(tool.toolName, tool.agentRefs, (target) => toolLabel(tool.toolName, tool.path, tool.detail, outcome,
-              discovery?.skills.find((skill) => skill.name === tool.detail?.skillName)?.displayName, target))}
+              discovery?.skills.find((skill) => skill.name === tool.detail?.skillName)?.displayName, target, tool.shellFailure))}
         </>
       )}
       {tool.progressText ? ` — ${tool.progressText}` : ""}
@@ -713,6 +729,7 @@ export function TranscriptEntry({
   if (message.role === "tool") {
     if (isDuplicateToolCall) return null;
     const outcome = toolOutcome({ success: message.success });
+    const visual = toolVisual(outcome, message.shellFailure);
     const approval = message.approval;
     const resultText = toolResultText(message);
     return (
@@ -720,7 +737,7 @@ export function TranscriptEntry({
         tool
         toolName={message.toolName}
         filePath={toolFilePath(message.toolName, message.toolPath)}
-        tone={TOOL_TONE[outcome]}
+        tone={visual.tone}
         detail={message.toolDetail}
         input={message.toolInput ? {
           text: message.toolInput, toolCallId: message.toolCallId, entryId: message.entryId,
@@ -734,7 +751,7 @@ export function TranscriptEntry({
       >
         {message.subagentAction ? <SubagentActionLabel agent={message.subagentAction} /> : (
           <>
-            {outcome === "running" ? <RunMark /> : <i className={TOOL_ICON[outcome]} />}
+            {outcome === "running" ? <RunMark /> : <i className={visual.icon} />}
             {toolLabelWithAgents(message.toolName ?? "", message.agentRefs, (target) => toolLabel(
               message.toolName || message.text || "tool",
               message.toolPath,
@@ -742,6 +759,7 @@ export function TranscriptEntry({
               outcome,
               discovery?.skills.find((skill) => skill.name === message.toolDetail?.skillName)?.displayName,
               target,
+              message.shellFailure,
             ))}
           </>
         )}

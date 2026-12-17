@@ -104,6 +104,10 @@ import {
 } from "./session-store.js";
 import {
   defaultSessionPermission,
+  effectiveAutoTitleChain,
+  effectiveCompactionModel,
+  effectiveExplainChain,
+  effectiveReviewerChain,
   folderPolicyFor,
   readAppSettings,
   writeAppSettings,
@@ -155,6 +159,7 @@ import { TRANSCRIPT_PAGE_MAX, TRANSCRIPT_TAIL_ROWS } from "./limits.js";
 import { continueAgentTurnAfterModelSwitch } from "../core/model-switch.js";
 import { AGENT_MAIL_TAG } from "../core/agent-mail-frame.js";
 import { approvalFromResult, type Approver } from "../core/approval-ask.js";
+import { classifyShellFailure, type ShellFailureKind } from "../shared/shell-outcome.js";
 import {
   appendAgentMail,
   formatEnvelopeForContext,
@@ -215,6 +220,7 @@ export interface SessionServiceConfig {
   instructionsDir?: string;
   runLabel: string | null;
   testBatch: string | null;
+  trashItem?: (absolutePath: string) => Promise<void>;
   resolveRuntimeModelConfig?: () => RuntimeModelConfig;
   /**
    * Per-mode user-enabled external skill paths (spec §6.1). Read at every
@@ -352,7 +358,7 @@ export type SessionServiceEvent =
       };
     }
   | { type: "tool_updated"; payload: { callId: string; text?: string } }
-  | { type: "tool_finished"; payload: { callId: string; success: boolean; output?: string; approval?: TranscriptMessage["approval"]; subagentAction?: TranscriptMessage["subagentAction"]; agentRefs?: AgentReference[] } }
+  | { type: "tool_finished"; payload: { callId: string; success: boolean; shellFailure?: ShellFailureKind; output?: string; approval?: TranscriptMessage["approval"]; subagentAction?: TranscriptMessage["subagentAction"]; agentRefs?: AgentReference[] } }
   | {
       type: "run_completed";
       payload: { snapshot: SessionSnapshot } & TurnRows;
@@ -974,16 +980,10 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       if (!firstUser) return;
 
       // Naming defaults to thinking off; explicit effort choices still win.
-      const pin = settings.autoTitle?.model ?? null;
-      const steps = this.auxiliaryChain(
-        managed,
-        [
-          ...(pin ? [`${pin.provider}/${pin.modelId}:${pin.thinkingLevel ?? "off"}`] : []),
-          ...(settings.autoTitle?.fallbackModels ?? []).map((ref) =>
-            modelReferenceIdentity(ref) === ref ? `${ref}:off` : ref),
-        ],
-        "off",
+      const refs = effectiveAutoTitleChain(settings).map((ref) =>
+        modelReferenceIdentity(ref) === ref ? `${ref}:off` : ref,
       );
+      const steps = this.auxiliaryChain(managed, refs, "off");
       const answer = await this.completeDownChain(
         managed,
         steps,
@@ -3409,6 +3409,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         readAppSettings(this.config.dataDir).commandAllowlist ?? [],
       runLabel: this.config.runLabel,
       testBatch: this.config.testBatch,
+      ...(this.config.trashItem ? { trashItem: this.config.trashItem } : {}),
       externalSkillPaths: this.config.resolveExternalSkillPaths?.(),
       skillPrecedence: appSettings.skillPrecedence,
       extensionFactories: [
@@ -3422,7 +3423,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
   private compactionModelExtension(sessionId: string): ExtensionFactory {
     return (pi) => {
       pi.on("session_before_compact", async (event, ctx) => {
-        const selected = readAppSettings(this.config.dataDir).compactionModel;
+        const selected = effectiveCompactionModel(readAppSettings(this.config.dataDir));
         const managed = this.sessions.get(sessionId);
         if (!selected || !managed || !ctx.model) return;
         const runtime = managed.session.modelRuntime;
@@ -3720,10 +3721,10 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
   ): Promise<ReviewVerdict> {
     const managed = this.sessions.get(sessionId);
     if (!managed) return { outcome: "unavailable", reason: "the conversation is not open" };
-    const reviewer = readAppSettings(this.config.dataDir).approvalReviewer;
+    const settings = readAppSettings(this.config.dataDir);
     const steps = this.auxiliaryChain(
       managed,
-      reviewer ? [reviewer.model, ...reviewer.fallbackModels] : [],
+      effectiveReviewerChain(settings),
       "low",
     );
     const message = reviewerMessage(request, {
@@ -3744,6 +3745,41 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     );
     if ("failure" in result) return { outcome: "unavailable", reason: result.failure };
     return { ...result.value, model: result.step.label, reviewChars: message.length };
+  }
+
+  /** Plain-language explanation of an approval-gated command via the lightweight helper model. */
+  async explainCommand(
+    sessionId: string,
+    command: string,
+    context?: { reason?: string; lang?: string },
+  ): Promise<{ explanation: string; model: string }> {
+    const managed = this.sessions.get(sessionId);
+    if (!managed) throw new Error("Conversation is not open");
+    const settings = readAppSettings(this.config.dataDir);
+    const steps = this.auxiliaryChain(managed, effectiveExplainChain(settings), "low");
+    const langHint = context?.lang?.startsWith("zh-Hant")
+      ? "Reply in concise Traditional Chinese (Hong Kong)."
+      : context?.lang?.startsWith("zh")
+        ? "Reply in concise Simplified Chinese."
+        : "Reply in concise plain English.";
+    const prompt = [
+      "Explain what the following command does in 2-3 short plain sentences for a non-programmer researcher.",
+      "State clearly: (1) which files or folders it reads, writes, or deletes, (2) whether any deletion/overwrite is permanent (not sent to Trash), and (3) whether it accesses the network.",
+      "Do not give advice, do not add markdown headings or bullet lists, and do not mention shell syntax jargon.",
+      langHint,
+      ...(context?.reason ? [`Approval trigger: ${context.reason}`] : []),
+      "",
+      "Command:",
+      command.slice(0, 6000),
+    ].join("\n");
+    const result = await this.completeDownChain(
+      managed,
+      steps,
+      { message: prompt, timeoutMs: 30_000, task: t("Explain command") },
+      (raw) => raw.trim() || null,
+    );
+    if ("failure" in result) throw new Error(result.failure);
+    return { explanation: result.value, model: result.step.label };
   }
 
   /**
@@ -5645,12 +5681,14 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       case "tool_execution_end": {
         managed.counters.toolCallCount++;
         const text = contentToText(event.result.content);
+        const shellFailure = classifyShellFailure(event.toolName, event.isError, text);
         const subagentAction = !event.isError
           ? subagentActionFromResult(event.toolName, event.result.details, text) : undefined;
         const agentRefs = !event.isError ? agentReferencesFromResult(event.toolName, event.result.details, text) : [];
         this.emit(managed, {
           type: "tool_finished",
           payload: { callId: event.toolCallId, success: !event.isError,
+            ...(shellFailure ? { shellFailure } : {}),
             ...(isAgentTool(event.toolName) && { output: text }),
             approval: approvalFromResult(event.result.details, event.isError, text),
             ...(subagentAction ? { subagentAction } : {}),

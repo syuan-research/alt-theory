@@ -312,6 +312,8 @@ export interface TranscriptMessage {
   toolInput?: string;
   agentRefs?: AgentReference[];
   success?: boolean;
+  /** Distinguishes pre-execution blocks from runtime command errors/timeouts/aborts. */
+  shellFailure?: import("../../../shared/shell-outcome").ShellFailureKind;
   /** Smart approval's verdict on this tool call (the reviewer model's). */
   approval?: import("../../../core/approval-ask").ApprovalRecord;
   truncated?: boolean;
@@ -334,6 +336,8 @@ export interface TranscriptUserRow {
   preview: string;
   /** The turn's other rows (the answer and its tools), for what the rail marks. */
   replies?: string[];
+  /** Number of compaction boundaries recorded immediately after this turn (before the next user turn). */
+  compactedAfter?: number;
 }
 
 /** A conversation's opening rows: its tail, whether older rows exist, every user row. */
@@ -858,7 +862,7 @@ export type ServerMessage =
     }
   | { type: "tool_started"; payload: { toolName: string; callId: string; preparing?: true; path?: string | null; detail?: ToolDetail; input?: string; agentRefs?: AgentReference[] } }
   | { type: "tool_updated"; payload: { callId: string; text?: string; progress?: number } }
-  | { type: "tool_finished"; payload: { callId: string; success: boolean; output?: unknown; approval?: TranscriptMessage["approval"]; subagentAction?: SubagentAction; agentRefs?: AgentReference[] } }
+  | { type: "tool_finished"; payload: { callId: string; success: boolean; shellFailure?: import("../../../shared/shell-outcome").ShellFailureKind; output?: unknown; approval?: TranscriptMessage["approval"]; subagentAction?: SubagentAction; agentRefs?: AgentReference[] } }
   /** The turn ended: the post-settle snapshot and the settled rows, applied together. */
   | { type: "run_completed"; payload: { snapshot: SessionSnapshot } & TurnRows }
   /** The run ended failed or stopped; the snapshot (read after settle) carries its recovery. */
@@ -914,6 +918,7 @@ export interface ActiveToolState {
   /** Last output line of a running command. */
   progressText?: string;
   success?: boolean;
+  shellFailure?: import("../../../shared/shell-outcome").ShellFailureKind;
   approval?: TranscriptMessage["approval"];
   subagentAction?: SubagentAction;
   agentRefs?: AgentReference[];

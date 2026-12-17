@@ -32,7 +32,7 @@ test("read-only permission swaps tools and adds its note on the live session", a
   assert.ok(readOnlyPrompt.includes("Permission: Read-only"));
   assert.deepEqual(
     [...session.getActiveToolNames()].sort(),
-    ["edit", "find", "grep", "ls", "read", "write"]
+    ["edit", "find", "grep", "ls", "move_to_trash", "read", "write"]
   );
   const roots = [...result.manifest.writableRoots];
   assert.ok(roots.includes(result.manifest.sessionCwd));
@@ -43,7 +43,7 @@ test("read-only permission swaps tools and adds its note on the live session", a
   assert.ok(!session.systemPrompt.includes("Permission: Read-only"));
   assert.deepEqual(
     [...session.getActiveToolNames()].sort(),
-    ["bash", "edit", "read", "write"]
+    ["bash", "edit", "move_to_trash", "read", "write"]
   );
   assert.deepEqual(result.manifest.writableRoots, roots);
 
