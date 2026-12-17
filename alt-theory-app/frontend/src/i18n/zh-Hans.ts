@@ -1518,6 +1518,16 @@ const catalog: Record<string, string> = {
   "Tell Alt why or what to do instead…": "告诉 Alt 原因，或让它改做什么…",
   "Deny with note": "拒绝并发送",
   "Deny and tell Alt what to do instead": "拒绝并附言，告诉 Alt 改做什么",
+  "Insert into composer": "插入到输入框",
+  "Copy original text": "复制原文",
+  "Copy quote": "复制引用",
+  "Copy source ID": "复制来源 ID",
+  "Edit tags": "编辑标签",
+  "Export as note…": "导出为笔记…",
+  "Viewing: {name}": "正在看：{name}",
+  "Follow current": "切到当前对话",
+  "More": "更多",
+  "Jump to original message": "跳到原消息",
 };
 
 export default catalog;

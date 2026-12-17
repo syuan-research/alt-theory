@@ -225,6 +225,14 @@ export function NoteCard({
         aria-label={label}
         value={value}
         onChange={(event) => onChange(event.target.value)}
+        onBlur={() => {
+          if (!onSaveRef.current) return;
+          void flush().catch((reason) => {
+            const message = reason instanceof Error ? reason.message : String(reason);
+            if (mountedRef.current) setSaveError(message);
+            onErrorRef.current?.(reason);
+          });
+        }}
         placeholder={t("Note…")}
       />
       {onTagsChange ? (
