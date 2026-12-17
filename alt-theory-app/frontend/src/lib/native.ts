@@ -28,6 +28,8 @@ export interface HardwareAccelerationPreference {
 
 interface AltElectron {
   platform?: string;
+  /** Restore, show and focus the native app window (e.g. notification click). */
+  focusMainWindow?(): Promise<void>;
   pickDirectory(): Promise<string | null>;
   pickFiles(): Promise<string[]>;
   revealPath(target: string): Promise<void>;
@@ -76,6 +78,14 @@ interface AltElectron {
 
 function bridge(): AltElectron | null {
   return typeof window === "undefined" ? null : (window as unknown as { altElectron?: AltElectron }).altElectron ?? null;
+}
+
+/** Bring the desktop window to the front. False in a plain browser (no bridge). */
+export function focusMainWindow(): boolean {
+  const focus = bridge()?.focusMainWindow;
+  if (!focus) return false;
+  void focus().catch(() => undefined);
+  return true;
 }
 
 export function desktopFiles() {

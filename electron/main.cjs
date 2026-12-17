@@ -41,16 +41,26 @@ if (!process.env.ALT_THEORY_PORT && !process.env.ALT_THEORY_DATA_DIR) {
     app.exit(0);
   } else {
     app.on("second-instance", () => {
-      if (!mainWindow) return;
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.show();
-      mainWindow.focus();
+      bringMainWindowToFront();
     });
   }
 }
 
 const isMac = process.platform === "darwin";
 const isWindows = process.platform === "win32";
+
+/** Bring the existing app window back to the user: notification clicks,
+ *  a second launch, and the macOS dock all need the native window restored,
+ *  shown, and focused (the renderer's window.focus() cannot do this). */
+function bringMainWindowToFront() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  if (isMac && app.isHidden()) app.show();
+  mainWindow.show();
+  mainWindow.focus();
+  if (isMac) app.focus({ steal: true });
+  if (isWindows) mainWindow.moveTop();
+}
 
 // No window chrome. Windows/Linux: hidden title bar with OS-drawn overlay
 // buttons and no application menu at all (20260907 bundle-chrome issue).
@@ -398,6 +408,10 @@ const TITLEBAR_OVERLAY = {
     white: { color: "#ffffff", symbolColor: "#1f1e1a" },
   },
 };
+ipcMain.handle("alt:focusMainWindow", () => {
+  bringMainWindowToFront();
+});
+
 ipcMain.handle("alt:setTheme", (_event, theme, surface) => {
   // macOS draws its own traffic lights: no overlay band exists to recolor,
   // and setTitleBarOverlay throws there.
@@ -879,7 +893,7 @@ app.on("window-all-closed", () => {
 // clicking the dock icon (or ⌘Tab + reopen) must bring the window back.
 app.on("activate", () => {
   if (mainWindow) {
-    mainWindow.show();
+    bringMainWindowToFront();
     return;
   }
   createWindow();
