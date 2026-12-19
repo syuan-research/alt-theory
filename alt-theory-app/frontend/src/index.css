@@ -1831,7 +1831,8 @@
   }
   .change-preview-body pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: var(--fs-secondary); }
   .source-chunk { content-visibility: auto; contain-intrinsic-size: auto 1800px; }
-  .preview .change-preview-body .markdown-body > * { content-visibility: auto; contain-intrinsic-size: auto 64px; }
+  /* List markers sit outside the list's box and would be clipped by paint containment. */
+  .preview .change-preview-body .markdown-body > :not(ol, ul) { content-visibility: auto; contain-intrinsic-size: auto 64px; }
   .msgs > .msg, .child-msgs > .msg { content-visibility: auto; contain-intrinsic-size: auto 120px; }
   .find-active :is(.source-chunk, .markdown-body > *, .msg) { content-visibility: visible; }
   .change-preview-body.no-wrap pre { white-space: pre; overflow-wrap: normal; }
