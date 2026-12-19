@@ -647,7 +647,7 @@ export function MarksPanel() {
 
       <div className="marks-list">
         {groups.map((group) => (
-          <div key={group.tag !== undefined ? `tag:${group.tag ?? "__untagged"}` : (group.sessionId ?? "all")}>
+          <div className="marks-group" key={group.tag !== undefined ? `tag:${group.tag ?? "__untagged"}` : (group.sessionId ?? "all")}>
             {group.sessionId ? (
               <button
                 type="button"

@@ -835,15 +835,16 @@
   .marks-pin-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .marks-pin-follow { margin-left: auto; flex: 0 0 auto; border: 0; background: none; color: var(--blue-500); font: inherit; cursor: pointer; padding: 0 2px; border-radius: var(--r-sm); white-space: nowrap; }
   .marks-pin-follow:hover { color: var(--blue-700); text-decoration: underline; text-underline-offset: 3px; }
-  .marks-list { display: flex; flex-direction: column; gap: var(--space-hair); padding: var(--space-hair) var(--space-tight) var(--space-block); }
+  .marks-list { display: flex; flex-direction: column; gap: var(--space-control); padding: var(--space-tight) var(--space-tight) var(--space-block); }
+  .marks-group { display: flex; flex-direction: column; gap: var(--space-tight); }
   .marks-source { width: 100%; }
   .marks-source .marks-source-title, .marks-tag-head .marks-source-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .marks-tag-head.draggable { cursor: grab; }
   .marks-here { flex: none; font-size: var(--fs-secondary); font-weight: 400; color: var(--text-3); }
-  /* Cards: a white surface on the gray pane, separated by space, not hairlines (owner 2026-12-17). */
-  .mk-item { padding: 9px var(--space-control) 7px; border-radius: var(--r-md); background: var(--surface); cursor: default; }
+  /* Cards: slightly lifted off --panel without outshining the center --canvas (owner 2026-12-19). */
+  .mk-item { padding: 9px var(--space-control) 7px; border-radius: var(--r-md); background: var(--card); cursor: default; transition: box-shadow 0.12s, background 0.12s; }
   .mk-item.expandable { cursor: pointer; }
-  .mk-item:hover { background: var(--card); }
+  .mk-item:hover { box-shadow: 0 0 0 1px var(--hairline); }
   .mk-item.flagged { background: var(--blue-25); }
   .mk-item.flagged:hover { background: color-mix(in srgb, var(--blue-100) 55%, var(--blue-25)); }
   .mk-item.gone { cursor: default; opacity: 0.65; }
