@@ -461,14 +461,14 @@ test("asset registry lists safe sorted slugs and resolves known assets", () => {
   writeFileSync(join(souls, "ignore.txt"), "x", "utf-8");
 
   assert.deepEqual(listRolePresets(rolePresets), [
-    { slug: "alpha", displayName: "Alpha" },
-    { slug: "zeta_role", displayName: "Zeta Role" },
+    { slug: "alpha", displayName: "Alpha", path: join(rolePresets, "alpha.md") },
+    { slug: "zeta_role", displayName: "Zeta Role", path: join(rolePresets, "zeta_role.md") },
   ]);
   assert.deepEqual(listKbDomains(kb), [
     { slug: "urban", displayName: "Urban" },
   ]);
   assert.deepEqual(listSouls(souls), [
-    { slug: "soul-latest", displayName: "Soul Latest" },
+    { slug: "soul-latest", displayName: "Soul Latest", path: join(souls, "soul-latest.md") },
   ]);
   assert.equal(
     resolveRolePresetSlug(rolePresets, "alpha"),
@@ -1941,6 +1941,7 @@ test("every socket on a conversation keeps its events after an idle instance swa
     sendRequest("r-open", { type: "open_session", payload: { sessionId } });
     await openedAgain;
     sendRequest("r-missing", { type: "open_session", payload: { sessionId: "missing" } });
+    const switched = waitFor(ws1, (m) => m.payload?.requestId === "r-role");
     sendRequest("r-role", { type: "switch_role_preset", payload: { rolePresetSlug: null } });
     const compactEnded = waitFor(ws1, (m) => m.type === "extension_notice");
     sendRequest("r-compact", { type: "compact" });
@@ -1948,7 +1949,7 @@ test("every socket on a conversation keeps its events after an idle instance swa
     // Nothing to retry: refused before a run starts.
     sendRequest("r-retry", { type: "retry_latest" });
     await waitFor(ws1, (m) => m.payload?.requestId === "r-retry");
-    await new Promise((settleDelay) => setTimeout(settleDelay, 300));
+    await switched;
     const byId = new Map<string, string[]>();
     for (const answer of answers) {
       byId.set(answer.payload.requestId, [...(byId.get(answer.payload.requestId) ?? []), answer.type]);
@@ -2053,15 +2054,16 @@ test("REST discovery lists assets; a connection holds no draft and greets with t
     const rolePresetsResponse = await fetch(`${baseUrl}/api/role-presets`);
     assert.deepEqual(await rolePresetsResponse.json(), {
       rolePresets: [
-        { slug: "alternate", displayName: "Alternate" },
-        { slug: "role-conceptual-theory-companion-latest", displayName: "Role Conceptual Theory Companion Latest", },
+        { slug: "alternate", displayName: "Alternate", path: join(rolePresets, "alternate.md") },
+        { slug: "role-conceptual-theory-companion-latest", displayName: "Role Conceptual Theory Companion Latest",
+          path: join(rolePresets, "role-conceptual-theory-companion-latest.md") },
       ],
     });
     const soulsResponse = await fetch(`${baseUrl}/api/souls`);
     assert.deepEqual(await soulsResponse.json(), {
       souls: [
-        { slug: "soul-latest", displayName: "Soul Latest" },
-        { slug: "soul-test", displayName: "Soul Test" },
+        { slug: "soul-latest", displayName: "Soul Latest", path: join(souls, "soul-latest.md") },
+        { slug: "soul-test", displayName: "Soul Test", path: join(souls, "soul-test.md") },
       ],
     });
     const domainsResponse = await fetch(`${baseUrl}/api/kb-domains`);
@@ -2448,22 +2450,23 @@ test("a local Agent client starts, approves, and reopens the same Alt Theory con
     for await (const chunk of req) body += String(chunk);
     const { messages, model, tools } = JSON.parse(body);
     const latest = messages.findLast((message: { role: string; content: unknown }) =>
-      message.role === "tool" || (message.role === "user" && JSON.stringify(message.content)?.includes("write the evidence")));
+      message.role === "tool" || (message.role === "user" && /write the evidence|short budget/.test(JSON.stringify(message.content))));
     const input = JSON.stringify(latest?.content);
-    const operation = latest?.role === "user" && tools?.some((tool: { function?: { name: string } }) =>
+    const cut = latest?.role === "user" && input.includes("short budget");
+    const operation = !cut && latest?.role === "user" && tools?.some((tool: { function?: { name: string } }) =>
       tool.function?.name === "write");
     const name = input?.includes("unattended") ? "unattended.md" : "evidence.md";
-    const delta = operation ? {
+    const delta = cut ? { role: "assistant", reasoning_content: "Still considering the evidence" } : operation ? {
       role: "assistant",
       tool_calls: [{
         index: 0, id: "fixture-write", type: "function",
         function: { name: "write", arguments: JSON.stringify({ path: join(project, name), content: "Evidence." }) },
       }],
-    } : { role: "assistant", content: "Evidence reviewed." };
+    } : { role: "assistant", content: input?.includes("summarize instead") ? "Summary only." : "Evidence reviewed." };
     res.writeHead(200, { "Content-Type": "text/event-stream" });
     for (const choice of [
       { index: 0, delta, finish_reason: null },
-      { index: 0, delta: {}, finish_reason: operation ? "tool_calls" : "stop" },
+      { index: 0, delta: {}, finish_reason: cut ? "length" : operation ? "tool_calls" : "stop" },
     ]) {
       res.write("data: " + JSON.stringify({
         id: "fixture", object: "chat.completion.chunk", created: 1, model, choices: [choice],
@@ -2529,6 +2532,7 @@ test("a local Agent client starts, approves, and reopens the same Alt Theory con
       headers: { ...headers, "Content-Type": "application/json" },
       signal: AbortSignal.timeout(5_000),
     });
+    assert.equal((await request("/shutdown", {})).status, 403);
     const description = await (await request("/describe")).json();
     assert.ok(description.models.some(({ id }: { id: string }) => id === "fixture-model"));
     assert.ok(description.models.some(({ id }: { id: string }) => id === "env-fixture-model"));
@@ -2556,6 +2560,10 @@ test("a local Agent client starts, approves, and reopens the same Alt Theory con
     assert.equal(creation.status, 201, await creation.clone().text());
     const { sessionId } = await creation.json();
     const sessionPath = "/sessions/" + sessionId;
+    const recordsDir = join(dataDir, "sessions", sessionId, "records");
+    const manifest = () => JSON.parse(readFileSync(join(recordsDir, "assembly-manifest.json"), "utf8"));
+    assert.ok(manifest().effectiveThinking.level);
+    assert.equal(JSON.parse(readFileSync(join(recordsDir, "session.json"), "utf8")).modelOverride?.thinkingLevel, undefined);
     const configured = await request(sessionPath + "/config", {
       kind: "assets",
       rolePresetSlug: null,
@@ -2631,12 +2639,40 @@ test("a local Agent client starts, approves, and reopens the same Alt Theory con
 
     const changed = await request(sessionPath + "/config", { kind: "assets", rolePresetSlug: null }, "PATCH");
     assert.equal(changed.status, 200);
+    const effort = await request(sessionPath + "/config", { kind: "thinking", thinkingLevel: "high" }, "PATCH");
+    assert.equal((await effort.json()).snapshot.pending.thinkingLevel, "high");
     const reply = await request(sessionPath + "/requests/" + approval.approvalId + "/respond", { decision: "accept" });
     assert.equal(reply.status, 204);
     const completed = await waitForEvent("run_completed");
     assert.equal(completed.run.runId, first.runId);
+    assert.equal(completed.turnOutcome.hasFinalText, true);
+    assert.equal(completed.turnOutcome.stopReason, "stop");
+    assert.deepEqual(completed.turnOutcome, completed.run.turnOutcome);
+    assert.deepEqual(manifest().effectiveThinking, completed.snapshot.thinking);
+    assert.equal(completed.snapshot.modelOverride.thinkingLevel, "high");
+    assert.equal(readFileSync(join(recordsDir, "runs.jsonl"), "utf8").includes("Evidence reviewed."), false);
     assert.equal(readFileSync(join(project, "evidence.md"), "utf8"), "Evidence.");
     assert.equal(readFileSync(join(dataDir, "sessions", sessionId, "workspace", "uploads", "source.txt"), "utf8"), "Source context.");
+
+    await request(sessionPath + "/prompts", { text: "Please write the evidence again." });
+    const deny = await waitForEvent("approval_required");
+    const denied = await request(sessionPath + "/requests/" + deny.approvalId + "/respond", {
+      decision: "decline", text: "summarize instead",
+    });
+    assert.equal(denied.status, 204);
+    const summary = await waitForEvent("run_completed");
+    const resultPath = (runId: string) => "/runs/" + runId + "?include=result";
+    assert.equal((await (await request(sessionPath + resultPath(summary.run.runId))).json()).result, "Summary only.");
+    await request(sessionPath + "/prompts", { text: "Use a short budget." });
+    const cut = await waitForEvent("run_completed");
+    assert.equal(cut.run.status, "completed");
+    assert.deepEqual(cut.turnOutcome, {
+      stopReason: "length", truncated: true, hasFinalText: false,
+      finalAssistantEntryId: cut.rows.at(-1).entryId, finalAssistantRowId: cut.rows.at(-1).rowId,
+    });
+    assert.equal(cut.rows.at(-1).stopReason, "length");
+    assert.equal((await (await request(sessionPath + resultPath(cut.run.runId))).json()).result, null);
+    assert.equal((await (await request(sessionPath + resultPath(first.runId))).json()).result, "Evidence reviewed.");
 
     const bounded = await request(sessionPath + "/prompts", {
       text: "For an unattended task, write the evidence.",
@@ -2707,6 +2743,29 @@ test("a local Agent client starts, approves, and reopens the same Alt Theory con
     assert.equal(reopenedEmpty.snapshot.mode, "read-only");
     assert.equal(reopenedEmpty.snapshot.workspacePrimaryDir, project);
     assert.deepEqual(reopenedEmpty.transcript.messages, []);
+    const readCold = async (suffix: string) => (await fetch(restartApi + "/" + sessionId + suffix, { headers: restartHeaders })).json();
+    const resumePath = join(recordsDir, "resume-manifest.json");
+    rmSync(resumePath, { force: true });
+    const cold = await readCold("");
+    assert.equal(cold.live, null);
+    assert.deepEqual(cold.pending, []);
+    assert.equal(cold.run.runId, nextRun.runId);
+    assert.equal(cold.snapshot.workspacePrimaryDir, project);
+    assert.deepEqual(cold.snapshot.thinking, manifest().effectiveThinking);
+    assert.ok(cold.skills.length);
+    const page = await readCold("/timeline?before=" + encodeURIComponent(cut.turnOutcome.finalAssistantRowId));
+    assert.ok(page.messages.some((row: { text: string }) => row.text === "Summary only."));
+    assert.equal((await readCold(resultPath(first.runId))).result, "Evidence reviewed.");
+    assert.equal("result" in await readCold("/runs/" + first.runId), false);
+    assert.equal(existsSync(resumePath), false);
+
+    const shutdown = new URL("/api/external/v1/shutdown", restartApi);
+    assert.equal((await fetch(shutdown, { method: "POST" })).status, 401);
+    const closed = new Promise<void>((resolve) => instance!.httpServer.once("close", resolve));
+    assert.equal((await fetch(shutdown, { method: "POST", headers: restartHeaders })).status, 202);
+    await closed;
+    instance = undefined;
+    assert.equal(existsSync(path), false);
   } finally {
     eventsAbort.abort();
     if (instance) {

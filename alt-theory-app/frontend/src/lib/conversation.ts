@@ -843,7 +843,8 @@ export function latestMessageIndexes(messages: readonly DisplayMessage[]): {
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     const message = messages[i];
     if (latestUserIndex < 0 && message?.role === "user") latestUserIndex = i;
-    if (latestAssistantIndex < 0 && message?.role === "assistant" && message.text?.trim()) {
+    if (latestAssistantIndex < 0 && message?.role === "assistant" &&
+      (message.text?.trim() || message.stopReason === "length")) {
       latestAssistantIndex = i;
     }
     if (latestUserIndex >= 0 && latestAssistantIndex >= 0) break;

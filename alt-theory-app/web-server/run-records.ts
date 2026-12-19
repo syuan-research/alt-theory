@@ -32,6 +32,14 @@ export interface HumanInputNeeded {
   options?: string[];
 }
 
+export interface TurnOutcome {
+  stopReason: "stop" | "length" | "toolUse" | "aborted" | "error" | null;
+  truncated: boolean;
+  hasFinalText: boolean;
+  finalAssistantEntryId: string | null;
+  finalAssistantRowId: string | null;
+}
+
 export interface RunRecord {
   schemaVersion: 1;
   recordType: "run";
@@ -48,6 +56,7 @@ export interface RunRecord {
   piSessionFile: string | null;
   userEntryId: string | null;
   assistantEntryIds: string[];
+  turnOutcome?: TurnOutcome;
   supersedesRunId: string | null;
   acceptedAt: string;
   completedAt: string | null;

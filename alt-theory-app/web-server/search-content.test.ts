@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { readVisibleTranscript, visibleTranscriptMatches } from "./session-store.js";
+import { readAgentHistory, readVisibleTranscript, visibleTranscriptMatches } from "./session-store.js";
 
 test("content search uses only visible user and assistant text", () => {
   const transcript = [
@@ -28,6 +28,7 @@ test("content search reads the visible transcript and never writes to an empty h
   const empty = history("empty");
   writeFileSync(empty, "");
   assert.deepEqual(readVisibleTranscript(dataDir, "empty"), []);
+  assert.equal(readAgentHistory(dataDir, "empty")?.snapshot.thinking, null);
   assert.equal(statSync(empty).size, 0);
 
   const message = (id: string, parentId: string | null, role: "user" | "assistant", text: string) => JSON.stringify({
@@ -38,7 +39,9 @@ test("content search reads the visible transcript and never writes to an empty h
     JSON.stringify({ type: "session", version: 3, id: "full", timestamp: "2026-09-24T00:00:00.000Z", cwd: dataDir }),
     message("u1", null, "user", "访谈编码"),
     message("a1", "u1", "assistant", "memo draft"),
+    JSON.stringify({ type: "thinking_level_change", id: "effort", parentId: "a1", thinkingLevel: "high" }),
   ].join("\n") + "\n");
   const transcript = readVisibleTranscript(dataDir, "full");
   assert.ok(visibleTranscriptMatches(transcript, ["访谈", "memo"]));
+  assert.deepEqual(readAgentHistory(dataDir, "full")?.snapshot.thinking, { level: "high", source: "history" });
 });

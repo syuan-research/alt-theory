@@ -141,6 +141,7 @@ export interface AssemblyManifest {
   writableRoots: string[];
   model: string | null;
   provider: string | null;
+  effectiveThinking?: import("../web-server/thinking-level.js").ResolvedThinking;
   altMode: AltMode;
   resourceDiscovery: {
     mode: ResourceDiscoveryMode;

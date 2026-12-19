@@ -354,4 +354,6 @@ test("latestMessageIndexes skips blank stopped assistant turns for latestAssista
     latestUserIndex: 2,
     latestAssistantIndex: 1,
   });
+  rows[3] = { ...rows[3], text: "", thinking: "Still working", stopReason: "length" };
+  assert.equal(latestMessageIndexes(rows).latestAssistantIndex, 3);
 });

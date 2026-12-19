@@ -4,6 +4,9 @@ import {
   APPROVAL_DENY,
 } from "../core/security-extension.js";
 import { buildOutgoingPrompt } from "../shared/outgoing-prompt.js";
+import { pageBefore, transcriptWindow } from "../frontend/src/lib/transcriptWindow.js";
+import { TRANSCRIPT_PAGE_MAX, TRANSCRIPT_TAIL_ROWS } from "./limits.js";
+import { readAgentHistory, readVisibleTranscript } from "./session-store.js";
 import { adoptStagedAttachments, isStagedAttachment } from "./attachment-staging.js";
 import type { ApprovalResponse } from "./approval-bridge.js";
 import type { ExternalOrigin } from "./session-records.js";
@@ -64,6 +67,15 @@ export function createLocalAgentFacade(args: {
   }
 
   function read(sessionId: string) {
+    if (!sessions.isLoaded(sessionId)) {
+      const history = readAgentHistory(args.dataDir, sessionId);
+      if (!history) throw new AgentRequestError(404, "SESSION_NOT_FOUND", "Unknown conversation.");
+      return {
+        snapshot: history.snapshot, skills: history.skills,
+        run: run(sessionId), pending: [], live: null,
+        transcript: transcriptWindow(history.messages, TRANSCRIPT_TAIL_ROWS),
+      };
+    }
     return {
       ...current(sessionId),
       transcript: sessions.getTranscriptWindow(sessionId),
@@ -129,7 +141,8 @@ export function createLocalAgentFacade(args: {
       if (typeof choice !== "string" || !request.options?.includes(choice)) {
         throw new AgentRequestError(400, "INVALID_ANSWER", "Choose one of the options in this request.");
       }
-      reply = { choice };
+      const note = response.text ?? response.note;
+      reply = { choice, ...(choice === APPROVAL_DENY && typeof note === "string" ? { text: note } : {}) };
     } else {
       if (typeof response.text !== "string") {
         throw new AgentRequestError(400, "INVALID_ANSWER", "Enter an answer for this request.");
@@ -153,12 +166,18 @@ export function createLocalAgentFacade(args: {
 
   return {
     createSession, preparePrompt, open, run, read, current, sendPrompt, respond, interrupt,
-    timeline: (sessionId: string, before?: string, limit?: number) => before
-      ? sessions.getTranscriptPage(sessionId, before, limit)
-      : sessions.getTranscriptWindow(sessionId),
+    timeline(sessionId: string, before?: string, limit = TRANSCRIPT_PAGE_MAX) {
+      if (sessions.isLoaded(sessionId)) return before
+        ? sessions.getTranscriptPage(sessionId, before, limit)
+        : sessions.getTranscriptWindow(sessionId);
+      const messages = readVisibleTranscript(args.dataDir, sessionId);
+      return before ? pageBefore(messages, before, Math.min(limit, TRANSCRIPT_PAGE_MAX))
+        : transcriptWindow(messages, TRANSCRIPT_TAIL_ROWS);
+    },
     subscribe: (sessionId: string, listener: (event: SessionServiceEvent) => void) =>
       sessions.attach(sessionId, listener),
     setModel: sessions.setSessionModel.bind(sessions),
+    setThinking: sessions.setSessionThinking.bind(sessions),
     setDomain: sessions.setKbDomain.bind(sessions),
     setWorkspace: sessions.setSessionWorkspace.bind(sessions),
     setAssets: sessions.switchAssetSelectors.bind(sessions),

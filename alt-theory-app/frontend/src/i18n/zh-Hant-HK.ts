@@ -350,6 +350,8 @@ const catalog: Record<string, string> = {
   "Context usage is unknown until the next reply.": "上下文用量要等下一次回覆才知道。",
   "Context window": "上下文視窗",
   "Continue": "繼續",
+  "Continue output": "繼續輸出",
+  "Output limit reached before the reply began.": "思考已用完輸出額度，尚未產生正文。",
   "Continue without": "不選擇繼續",
   "Conversation": "對話",
   "Conversation actions": "對話操作",

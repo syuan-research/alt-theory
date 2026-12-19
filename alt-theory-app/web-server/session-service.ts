@@ -95,6 +95,8 @@ import {
   promoteToMainlineRecords,
   canRestoreEmptyExternalSession,
   readSessionDetail,
+  projectTurnResult,
+  readHistoryEntry,
   readSubagentDispatchOutcomes,
   readVisibleTranscript,
   familyMemberIds,
@@ -361,12 +363,12 @@ export type SessionServiceEvent =
   | { type: "tool_finished"; payload: { callId: string; success: boolean; shellFailure?: ShellFailureKind; output?: string; approval?: TranscriptMessage["approval"]; subagentAction?: TranscriptMessage["subagentAction"]; agentRefs?: AgentReference[] } }
   | {
       type: "run_completed";
-      payload: { snapshot: SessionSnapshot } & TurnRows;
+      payload: { snapshot: SessionSnapshot; runId: string } & TurnRows;
     }
   | { type: "session_updated"; payload: SessionSnapshot }
   | {
       type: "run_failed";
-      payload: { failure: Failure; snapshot: SessionSnapshot } & TurnRows;
+      payload: { failure: Failure; snapshot: SessionSnapshot; runId: string } & TurnRows;
     }
   | { type: "user_steered"; payload: { text: string } }
   /** Pi's prompt queue changed (card 11); `restored` (+ its staged paths) = what Stop handed back. */
@@ -633,6 +635,10 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
   /** Conversations whose runtime was released while idle (WP 2.1). */
   private readonly reclaimed = new Map<string, ReclaimedRuntime>();
 
+  isLoaded(sessionId: string): boolean {
+    return this.sessions.has(sessionId);
+  }
+
   /** Trash sweep guard — never delete a conversation that is open. */
   isOpen(sessionId: string): boolean {
     const managed = this.sessions.get(sessionId);
@@ -715,6 +721,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       actual === resolved.level
         ? resolved
         : { chosen: chosen ?? resolved.level, level: actual, source: "clamped" };
+    managed.manifest.effectiveThinking = managed.thinking;
     return managed.thinking;
   }
 
@@ -735,9 +742,9 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       thinkingLevel,
     );
     await managed.session.setModel(resolved);
-    this.applyThinking(managed, thinkingLevel, resolved, override?.exactThinking);
     managed.manifest.provider = resolved.provider;
     managed.manifest.model = resolved.id;
+    this.applyThinking(managed, thinkingLevel, resolved, override?.exactThinking);
     this.persistManifestModel(managed);
     this.writeHeaderModelOverride(managed, override);
   }
@@ -828,6 +835,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       ["mode", () => this.applyMode(current, drained.mode!)],
       ["fullAccess", () => this.applyFullAccess(current, drained.fullAccess!)],
       ["model", () => this.applyModel(current, drained.model!)],
+      ["thinkingLevel", () => this.applyThinkingChoice(current, drained.thinkingLevel!)],
       ["kbDomain", () => this.applyKbDomain(current, drained.kbDomain!)],
       ["runtime", () => this.applyRuntime(current, drained.runtime!)],
     ];
@@ -889,6 +897,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     managed: ManagedSession,
     outcome: RunOutcomeEvent,
     userEntryId: string | null,
+    runId: string,
   ): Promise<void> {
     if (outcome !== null) this.recordFailure(managed, outcome === "completed" ? null : outcome.failure);
     const current = await this.settle(managed);
@@ -914,7 +923,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     if (outcome === "completed") {
       this.emit(current, {
         type: "run_completed",
-        payload: { snapshot: this.snapshot(current), ...turn },
+        payload: { snapshot: this.snapshot(current), runId, ...turn },
       });
       this.emit(current, { type: "session_metrics", payload: this.persistMetrics(current) });
       return;
@@ -923,7 +932,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     // session its recovery is null, and Continue would vanish.
     this.emit(current, {
       type: "run_failed",
-      payload: { failure: outcome.failure, snapshot: this.snapshot(current), ...turn },
+      payload: { failure: outcome.failure, snapshot: this.snapshot(current), runId, ...turn },
     });
   }
 
@@ -1170,6 +1179,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       counters: stash.counters,
       transcript: detail.transcript,
       branchId: stash.branchId,
+      writeManifest: false,
     });
     managed.transcriptStamp = this.transcriptStamp(managed);
     return managed;
@@ -1917,18 +1927,8 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         pendingError = error;
       }
 
-      const assistantEntryIds = [
-        ...run.assistantEntryIds,
-        ...managed.session.sessionManager
-          .getEntries()
-          .filter(
-            (entry) =>
-              !beforeEntryIds.has(entry.id) &&
-              entry.type === "message" &&
-              (entry.message as { role?: string }).role === "assistant",
-          )
-          .map((entry) => entry.id),
-      ];
+      const attempt = projectTurnResult(managed.session.sessionManager.getEntries()
+        .filter((entry) => !beforeEntryIds.has(entry.id)));
       const { finalError, status, cause } = classifyRunEnd(
         managed.session.state.errorMessage, continueError, pendingError, managed.pendingInterruptionCause,
       );
@@ -1942,7 +1942,8 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         interruptionCause: cause,
         piSessionFile: managed.session.sessionFile ?? null,
         userEntryId: run.userEntryId,
-        assistantEntryIds,
+        assistantEntryIds: [...run.assistantEntryIds, ...attempt.assistantEntryIds],
+        turnOutcome: attempt.turnOutcome,
         supersedesRunId: run.runId,
         acceptedAt,
         completedAt: new Date().toISOString(),
@@ -1961,7 +1962,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         );
       }
       outcome = "completed";
-    })().finally(() => this.finishRun(managed, outcome, run.userEntryId));
+    })().finally(() => this.finishRun(managed, outcome, run.userEntryId, runId));
     managed.runSettlement = completion.catch(() => {});
 
     return {
@@ -2474,13 +2475,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
             entry.type === "message" &&
             (entry.message as { role?: string }).role === "user",
         )?.id ?? null;
-      const assistantEntryIds = entries
-        .filter(
-          (entry) =>
-            entry.type === "message" &&
-            (entry.message as { role?: string }).role === "assistant",
-        )
-        .map((entry) => entry.id);
+      const { assistantEntryIds, turnOutcome, text: answer } = projectTurnResult(entries);
       const { finalError, status, cause } = classifyRunEnd(
         managed.session.state.errorMessage, promptError, pendingError, managed.pendingInterruptionCause,
       );
@@ -2498,6 +2493,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
           piSessionFile: managed.session.sessionFile ?? null,
           userEntryId,
           assistantEntryIds,
+          turnOutcome,
           supersedesRunId: options.supersedesRunId ?? null,
           acceptedAt,
           completedAt: new Date().toISOString(),
@@ -2531,6 +2527,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         piSessionFile: managed.session.sessionFile ?? null,
         userEntryId,
         assistantEntryIds,
+        turnOutcome,
         supersedesRunId: options.supersedesRunId ?? null,
         acceptedAt,
         completedAt: new Date().toISOString(),
@@ -2538,14 +2535,6 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       dispatchOutcome = "completed";
 
       if (dispatch) {
-        const lastAssistant = entries
-          .filter(
-            (entry) =>
-              entry.type === "message" &&
-              (entry.message as { role?: string }).role === "assistant",
-          )
-          .at(-1) as { message?: { content?: unknown } } | undefined;
-        const answer = contentToText(lastAssistant?.message?.content).trim();
         const outcome = describeChildOutcome({ status: "completed" }, { answer });
         if (outcome) this.deliverMailOutcome(managed, dispatch, outcome);
       }
@@ -2560,7 +2549,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       if (dispatch && managed.pendingInterruptionCause !== "user_continuation") {
         this.endSubagentDispatch(sessionId, dispatch.id, dispatchOutcome);
       }
-      await this.finishRun(managed, outcome, userEntryId);
+      await this.finishRun(managed, outcome, userEntryId, runId);
       if (managed.unattendedRun === unattendedRun) managed.unattendedRun = undefined;
       if (outcome !== "completed") return;
       const live = this.sessions.get(managed.manifest.sessionId);
@@ -2996,15 +2985,28 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     return this.snapshot(this.requireSession(sessionId));
   }
 
-  getAgentRun(sessionId: string, runId?: string) {
-    const managed = this.requireSession(sessionId);
-    const unattended = managed.unattendedRun;
-    const runs = latestRunSnapshots(managed.manifest.recordsDir).filter((run) => run.branchId === managed.branchId);
-    const latest = runId === undefined ? runs.at(-1) : runs.find((run) => run.runId === runId);
+  getAgentRun(sessionId: string, runId?: string, includeResult = false) {
+    const managed = this.sessions.get(sessionId);
+    const recordsDir = managed?.manifest.recordsDir ?? getSessionDirs(this.config.dataDir, sessionId)?.recordsDir;
+    if (!recordsDir) return null;
+    const unattended = managed?.unattendedRun;
+    const runs = latestRunSnapshots(recordsDir);
+    const latest = runId === undefined
+      ? runs.reverse().find((run) => run.branchId === (managed?.branchId ?? "main"))
+      : runs.find((run) => run.runId === runId);
     if (!latest) return null;
     const humanInput = latest.humanInput ?? (unattended?.runId === latest.runId ? unattended.humanInput : undefined);
+    const entryId = latest.turnOutcome?.finalAssistantEntryId;
+    let result: string | null = null;
+    if (includeResult && entryId && latest.turnOutcome?.hasFinalText) {
+      const entry = managed?.session.sessionManager.getEntry(entryId)
+        ?? readHistoryEntry(this.config.dataDir, sessionId, entryId);
+      if (entry) result = projectTurnResult([entry]).text || null;
+    }
     return {
       runId: latest.runId,
+      turnOutcome: latest.turnOutcome,
+      ...(includeResult ? { result } : {}),
       turnId: latest.turnId,
       acceptedAt: latest.acceptedAt,
       completedAt: latest.completedAt,
@@ -3252,6 +3254,19 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     return { ...this.requireSession(sessionId).selectors };
   }
 
+  /** A deferred effort follows whichever model is active when the run settles. */
+  async setSessionThinking(sessionId: string, thinkingLevel: ThinkingLevel): Promise<SessionSnapshot> {
+    const managed = this.requireSession(sessionId);
+    await managed.runState.applyOrDefer({ thinkingLevel }, () => this.applyThinkingChoice(managed, thinkingLevel));
+    return this.publish(managed);
+  }
+
+  private applyThinkingChoice(managed: ManagedSession, thinkingLevel: ThinkingLevel) {
+    const model = managed.session.model;
+    if (!model || isNoModelPlaceholder(model)) throw new Error("Choose a conversation model first.");
+    return this.applyModel(managed, { provider: model.provider, modelId: model.id, thinkingLevel });
+  }
+
   /**
    * Per-session model choice (M7 §5b). Persists to the v0.4 header and, when
    * the model is resolvable in the live registry, switches the running
@@ -3263,6 +3278,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     override: SessionModelOverride | null,
   ): Promise<SessionSnapshot> {
     const managed = this.requireSession(sessionId);
+    managed.runState.drop("thinkingLevel");
     await managed.runState.applyOrDefer({ model: override }, () =>
       this.applyModel(managed, override),
     );
@@ -3294,6 +3310,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       // against the current model so a choice is never silently replaced.
       this.writeHeaderModelOverride(managed, override);
       this.applyThinking(managed, override?.thinkingLevel);
+      this.persistManifestModel(managed);
     }
     appendSessionEvent(managed.manifest.recordsDir, {
       sessionId,
@@ -5323,10 +5340,11 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     counters: SessionCounters;
     transcript: TranscriptMessage[];
     branchId?: string;
+    writeManifest?: boolean;
     /** Caller-held override. Fork has no child header yet; reopen falls back to disk. */
     modelOverride?: SessionModelOverride | null;
   }): Promise<ManagedSession> {
-    const { modelOverride, ...sessionArgs } = args;
+    const { modelOverride, writeManifest = true, ...sessionArgs } = args;
     const persistedRuns = latestRunSnapshots(sessionArgs.manifest.recordsDir);
     const approvalBridge = new ApprovalBridge({
       skipRequest: ({ kind, title, message, options }) => {
@@ -5415,6 +5433,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       undefined,
       (modelOverride ?? header?.modelOverride)?.exactThinking,
     );
+    if (writeManifest) this.persistManifestModel(managed);
     managed.internalUnsubscribe = managed.session.subscribe((event) =>
       this.handleAgentEvent(managed, event),
     );
@@ -5774,6 +5793,8 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
             level: event.level,
             source: "clamped",
           };
+          managed.manifest.effectiveThinking = managed.thinking;
+          this.persistManifestModel(managed);
           this.emit(managed, { type: "session_updated", payload: this.snapshot(managed) });
         }
         break;

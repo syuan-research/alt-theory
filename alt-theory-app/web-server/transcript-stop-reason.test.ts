@@ -1,13 +1,30 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildTranscriptFromEntries } from "./session-store.js";
+import { buildTranscriptFromEntries, projectTurnResult } from "./session-store.js";
+
+test("a process update before a tool cannot supply the final answer after a thinking cut", () => {
+  const entries = [
+    { id: "start", type: "message", message: { role: "assistant", stopReason: "toolUse", content: [
+      { type: "text", text: "I'll check." }, { type: "toolCall", id: "lookup", name: "read", arguments: {} },
+    ] } },
+    { id: "end", type: "message", message: { role: "assistant", stopReason: "length",
+      content: [{ type: "thinking", thinking: "Unfinished" }] } },
+  ] as Parameters<typeof projectTurnResult>[0];
+  const cut = projectTurnResult(entries);
+  assert.equal(cut.text, "");
+  assert.deepEqual(cut.turnOutcome, {
+    stopReason: "length", truncated: true, hasFinalText: false,
+    finalAssistantEntryId: "end", finalAssistantRowId: "end:0",
+  });
+  assert.equal(buildTranscriptFromEntries([...entries]).at(-1)?.stopReason, "length");
+});
 
 // Pi filters an aborted/error assistant from the model's context as a whole
 // message (verified against the installed transform in
 // pi-stop-filter-contract.test.ts). The projection therefore marks every
 // visible row of that message with its stop reason — rows share the entryId,
 // the UI groups them into one range. A length cut is not a drop: one line on
-// the attempt's last text, nothing else claimed.
+// the attempt's last assistant row.
 test("aborted/error mark every row of the attempt; length marks its last text; empty attempts leave nothing", () => {
   const entry = (id: string, stopReason: string | undefined, content: unknown[]) => ({
     type: "message",

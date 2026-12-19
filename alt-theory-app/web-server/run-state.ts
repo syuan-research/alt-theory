@@ -15,6 +15,7 @@ export type RunPhase = "idle" | "running" | "stopping" | "queued";
 export interface PendingChanges {
   /** Per-conversation model (+ user-chosen thinking); null = app default. */
   model?: SessionModelOverride | null;
+  thinkingLevel?: SessionModelOverride["thinkingLevel"];
   mode?: AltMode;
   /** Only `true` is ever deferred; turning Full Access off applies live. */
   fullAccess?: boolean;

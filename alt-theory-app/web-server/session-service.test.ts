@@ -3181,7 +3181,8 @@ test("SessionService continues a failed latest turn without losing earlier turns
       : null;
     managed.session.sessionManager.appendMessage({
       role: "assistant",
-      content: [{ type: "text", text: "answer:second" }],
+      content: [{ type: "thinking", thinking: "Still working" }],
+      stopReason: "length",
       timestamp: Date.now(),
     });
   };
@@ -3235,6 +3236,12 @@ test("SessionService continues a failed latest turn without losing earlier turns
     assert.equal(retryRecord.status, "completed");
     assert.equal(retryRecord.turnId, failed.turnId);
     assert.equal(retryRecord.supersedesRunId, failed.runId);
+    const finalId = retryRecord.assistantEntryIds.at(-1);
+    assert.deepEqual(retryRecord.turnOutcome, {
+      stopReason: "length", truncated: true, hasFinalText: false,
+      finalAssistantEntryId: finalId, finalAssistantRowId: finalId + ":0",
+    });
+    assert.equal(service.getAgentRun(created.sessionId, retried.ids.runId, true)?.result, null);
     // The replacement run adopts the failed attempt's entries (preserved
     // work) in addition to its own continuation entries.
     for (const entryId of failed.assistantEntryIds) {
@@ -3245,6 +3252,7 @@ test("SessionService continues a failed latest turn without losing earlier turns
     );
 
     const detail = readSessionDetail(fixture.dataDir, created.sessionId);
+    assert.equal(detail?.transcript.find((row) => row.entryId === finalId)?.stopReason, "length");
     assert.deepEqual(
       (detail?.transcript ?? [])
         .filter((message) => message.role === "user")
@@ -4088,6 +4096,10 @@ test("thinking resolver: a chosen level is kept or reported clamped; no choice â
       modelId: "reasoner",
     });
     assert.deepEqual(defaulted.thinking, { level: "medium", source: "model-default" });
+    const savedThinking = () => JSON.parse(readFileSync(
+      join(managed.manifest.recordsDir, "assembly-manifest.json"), "utf8",
+    )).effectiveThinking;
+    assert.deepEqual(savedThinking(), defaulted.thinking);
     assert.deepEqual(set.slice(-3), ["high", "medium", "medium"]);
 
     // Pi moving the level on its own is reported, never hidden.
@@ -4101,6 +4113,8 @@ test("thinking resolver: a chosen level is kept or reported clamped; no choice â
       source: "clamped",
     });
 
+    assert.deepEqual(savedThinking(), service.getSnapshot(created.sessionId).thinking);
+    assert.equal(readV4SessionHeader(managed.manifest.recordsDir)?.modelOverride?.thinkingLevel, undefined);
     const inherited = await service.setSessionModel(created.sessionId, null);
     assert.equal(inherited.thinking?.level, "low");
     assert.equal(set.at(-1), "low");

@@ -2658,6 +2658,7 @@ function assembleAltTheoryServer(
       dataDir,
       facade,
       instance: localAgent,
+      shutdownHeadless: options.localAgentMode === "headless" ? shutdown : undefined,
       upload: workspaceUpload.single("file"),
       sessionAccess(req, res, id) {
         if (!requireSessionRestContentAccess(req, res, id)) return false;
@@ -3579,26 +3580,28 @@ function assembleAltTheoryServer(
       }
     });
   });
+  async function shutdown() {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    sessionService.flushPendingAgentMailOnExit();
+    for (const client of wss.clients) client.terminate();
+    try {
+      await sessionService.stopAgents("all");
+    } finally {
+      sessionService.flushPendingAgentMailOnExit();
+      await new Promise<void>((done) => {
+        httpServer.close(() => done());
+        httpServer.closeAllConnections();
+      });
+    }
+  }
+
   return {
     app,
     httpServer,
     wss,
     flushPendingAgentMailOnExit: () => sessionService.flushPendingAgentMailOnExit(),
-    async shutdown() {
-      if (shuttingDown) return;
-      shuttingDown = true;
-      sessionService.flushPendingAgentMailOnExit();
-      for (const client of wss.clients) client.terminate();
-      try {
-        await sessionService.stopAgents("all");
-      } finally {
-        sessionService.flushPendingAgentMailOnExit();
-        await new Promise<void>((done) => {
-          httpServer.close(() => done());
-          httpServer.closeAllConnections();
-        });
-      }
-    },
+    shutdown,
     // Called in-process by the desktop shell. The HTTP API uses session-scoped addresses.
     desktopFiles: {
       locate(paths: string[]) {

@@ -3,6 +3,7 @@
 // development/architecture/branch-family-semantics.md before changing them.
 import {
   SessionManager,
+  type SessionEntry,
   generateDiffString,
   parseSkillBlock,
 } from "@earendil-works/pi-coding-agent";
@@ -70,6 +71,7 @@ import {
   latestRunSnapshots,
   readRunRecords,
   type RunRecord,
+  type TurnOutcome,
 } from "./run-records.js";
 import {
   deletedSessionDueAt,
@@ -1873,13 +1875,57 @@ function openVisibleTranscript(
  */
 export function readVisibleTranscript(dataDir: string, sessionId: string): TranscriptMessage[] {
   const parts = readSessionParts(dataDir, sessionId);
-  if (!parts?.sessionFile || statSync(parts.sessionFile).size === 0) return [];
+  return parts ? visibleHistory(parts)?.transcript ?? [] : [];
+}
+
+function visibleHistory(parts: SessionParts) {
+  if (!parts.sessionFile || statSync(parts.sessionFile).size === 0) return null;
   return openVisibleTranscript(
     parts.sessionFile,
     parts.historyDir,
     latestRunSnapshots(parts.recordsDir),
     existsSync(join(parts.recordsDir, "session-import-source.json")),
-  ).transcript;
+  );
+}
+
+/** Read the saved conversation without assembling an AgentSession or updating its catalog. */
+export function readAgentHistory(dataDir: string, sessionId: string) {
+  const parts = readSessionParts(dataDir, sessionId);
+  if (!parts) return null;
+  const history = visibleHistory(parts);
+  const { manifest, v4Session: header } = parts;
+  const thinking = manifest?.effectiveThinking;
+  let recordedLevel: string | undefined;
+  if (!thinking && history) {
+    // Alignment to the last run can leave later configuration changes off the end.
+    const { sessionManager, entries } = history;
+    const leafId = sessionManager.getLeafId();
+    const tail = sessionManager.getBranch(entries.at(-1)?.id);
+    const branch = tail.some((entry) => entry.id === leafId) ? tail : sessionManager.getBranch();
+    recordedLevel = branch.reverse().find((entry) => entry.type === "thinking_level_change")?.thinkingLevel;
+  }
+  return {
+    snapshot: {
+      sessionId, status: "idle" as const, pending: {},
+      currentDomain: manifest?.kbDomain,
+      rolePresetSlug: manifest?.rolePreset?.slug,
+      soulSlug: manifest?.soul?.slug,
+      customInstructionRef: manifest?.customInstruction?.ref ?? null,
+      mode: header?.mode ?? manifest?.altMode,
+      fullAccess: header?.fullAccess ?? false,
+      smartApproval: header?.smartApproval ?? false,
+      modelOverride: header?.modelOverride ?? null,
+      currentModel: manifest?.provider && manifest.model
+        ? { provider: manifest.provider, modelId: manifest.model } : undefined,
+      thinking: thinking ?? (recordedLevel ? { level: recordedLevel, source: "history" } : null),
+      externalOrigin: header?.externalOrigin,
+      workspace: header?.workspace ?? null,
+      workspacePrimaryDir: header?.workspace?.primaryDir ?? null,
+      lastFailure: header?.lastFailure ?? null,
+    },
+    skills: manifest?.skills?.map(({ name, source }) => ({ name, source })) ?? [],
+    messages: history?.transcript ?? [],
+  };
 }
 
 /**
@@ -1908,6 +1954,12 @@ export function readToolResultText(
   return null;
 }
 
+export function readHistoryEntry(dataDir: string, sessionId: string, entryId: string) {
+  const parts = readSessionParts(dataDir, sessionId);
+  if (!parts?.sessionFile || statSync(parts.sessionFile).size === 0) return null;
+  return SessionManager.open(parts.sessionFile, parts.historyDir).getEntry(entryId);
+}
+
 /** Full input for a tool row that has no other details to show. */
 export function readToolInputText(
   dataDir: string,
@@ -1915,9 +1967,7 @@ export function readToolInputText(
   toolCallId: string,
   entryId: string,
 ): string | null {
-  const parts = readSessionParts(dataDir, sessionId);
-  if (!parts?.sessionFile || statSync(parts.sessionFile).size === 0) return null;
-  const entry = SessionManager.open(parts.sessionFile, parts.historyDir).getEntry(entryId);
+  const entry = readHistoryEntry(dataDir, sessionId, entryId);
   if (entry?.type !== "message" || entry.message.role !== "assistant" || !Array.isArray(entry.message.content)) return null;
   const call = entry.message.content.find((part) => part.type === "toolCall" && part.id === toolCallId);
   return call?.type === "toolCall" && call.arguments !== undefined
@@ -2605,13 +2655,12 @@ export function buildTranscriptFromEntries(
       // An aborted/error assistant is filtered from the model's context as a
       // whole, so every visible row of that message carries its stopReason
       // (rows share the entryId; the UI groups them into one marked range).
-      // Length keeps a single line on the attempt's last text — nothing was
-      // dropped, and no other message's visibility changes.
+      // A length cut can exhaust the budget before the first visible word.
       const stopReason = (value.message as { stopReason?: unknown }).stopReason;
       if (stopReason === "error" || stopReason === "aborted") {
         for (const row of rows) row.stopReason = stopReason;
       } else if (stopReason === "length") {
-        const last = [...rows].reverse().find((row) => row.role === "assistant" && row.text);
+        const last = [...rows].reverse().find((row) => row.role === "assistant" && (row.text || row.thinking));
         if (last) last.stopReason = "length";
       }
       transcript.push(...rows);
@@ -2689,6 +2738,31 @@ export function buildTranscriptFromEntries(
     }
   }
   return transcript;
+}
+
+/** Use only this attempt's entries. A continuation also owns the prior attempt's
+ * rows for display, but those rows cannot supply its answer. */
+export function projectTurnResult(entries: readonly SessionEntry[]) {
+  const assistantEntryIds: string[] = [];
+  let final: SessionEntry | undefined;
+  let stopReason: TurnOutcome["stopReason"] = null;
+  for (const entry of entries) {
+    if (entry.type !== "message" || entry.message.role !== "assistant") continue;
+    assistantEntryIds.push(entry.id);
+    final = entry;
+    const reason = entry.message.stopReason;
+    stopReason = reason === "pending" || reason === "deferred" ? null : reason ?? null;
+  }
+  const rows = final ? buildTranscriptFromEntries([final]).filter((row) => row.role === "assistant") : [];
+  const text = rows.map((row) => row.text).filter(Boolean).join("\n");
+  const turnOutcome: TurnOutcome = {
+    stopReason,
+    truncated: stopReason === "length",
+    hasFinalText: Boolean(text),
+    finalAssistantEntryId: final?.id ?? null,
+    finalAssistantRowId: rows.at(-1)?.rowId ?? null,
+  };
+  return { assistantEntryIds, turnOutcome, text };
 }
 
 function assistantContentToTranscript(

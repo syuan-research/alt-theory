@@ -4,6 +4,7 @@ import type { ownLocalAgentInstance } from "./instance-discovery.js";
 import { AgentRequestError, type LocalAgentFacade } from "./local-agent-facade.js";
 import type { ExternalOrigin, SessionModelOverride } from "./session-records.js";
 import type { SessionSummary } from "./session-store.js";
+import { THINKING_LEVEL_ORDER } from "./thinking-level.js";
 import type { NewConversationSettings } from "./websocket-protocol.js";
 
 function invalid(message: string): never {
@@ -24,17 +25,19 @@ function optionalText(value: unknown, name: string): string | undefined {
   return value === undefined ? undefined : text(value, name);
 }
 
+function thinking(value: unknown) {
+  const level = THINKING_LEVEL_ORDER.find((candidate) => candidate === value);
+  if (!level) invalid("Unknown thinking level.");
+  return level;
+}
+
 function model(value: unknown): SessionModelOverride | null {
   if (value === null) return null;
   const { provider, modelId, thinkingLevel } = object(value);
-  if (thinkingLevel !== undefined &&
-    !["off", "minimal", "low", "medium", "high", "xhigh", "max"].includes(String(thinkingLevel))) {
-    invalid("Unknown thinking level.");
-  }
   return {
     provider: text(provider, "provider"),
     modelId: text(modelId, "modelId"),
-    ...(thinkingLevel === undefined ? {} : { thinkingLevel: thinkingLevel as SessionModelOverride["thinkingLevel"] }),
+    ...(thinkingLevel === undefined ? {} : { thinkingLevel: thinking(thinkingLevel) }),
   };
 }
 
@@ -173,6 +176,7 @@ function optionalBoolFlag(value: unknown, name: string): boolean | undefined {
 export function externalAgentRoutes(args: {
   facade: LocalAgentFacade;
   instance: ReturnType<typeof ownLocalAgentInstance>;
+  shutdownHeadless?: () => Promise<void>;
   describe: (workspaceDir?: string, include?: ReadonlySet<ExternalDescribeInclude>) => unknown;
   projectDirectory: (projectId: string) => string;
   listSessions: (req: Request) => SessionSummary[];
@@ -204,9 +208,13 @@ export function externalAgentRoutes(args: {
     }
   };
 
-  const session = (handler: (id: string, req: Request, res: Response) => unknown) => raw(async (req, res) => {
+  type SessionHandler = (id: string, req: Request, res: Response) => unknown;
+  const accessible = (handler: SessionHandler) => raw((req, res) => {
     const id = String(req.params.sessionId);
     if (!args.sessionAccess(req, res, id)) return;
+    return handler(id, req, res);
+  });
+  const session = (handler: SessionHandler) => accessible(async (id, req, res) => {
     await facade.open(id);
     if (res.destroyed) return;
     await handler(id, req, res);
@@ -221,6 +229,14 @@ export function externalAgentRoutes(args: {
     return args.projectDirectory(projectId);
   }
 
+  routes.post("/shutdown", raw((_req, res) => {
+    const shutdown = args.shutdownHeadless;
+    if (!shutdown) throw new AgentRequestError(403, "DESKTOP_INSTANCE", "Close the desktop app from its window.");
+    res.once("finish", () => {
+      void shutdown().catch((error) => console.error("Headless shutdown failed", error));
+    });
+    res.status(202).json({ status: "stopping" });
+  }));
   routes.get("/describe", raw((req, res) =>
     res.json(
       args.describe(
@@ -269,7 +285,7 @@ export function externalAgentRoutes(args: {
       : { snapshot: state.snapshot, run: state.run, pending: state.pending };
     res.status(201).json({ sessionId: snapshot.sessionId, externalOrigin, ...payload });
   }));
-  routes.get("/sessions/:sessionId", session((id, req, res) => {
+  routes.get("/sessions/:sessionId", accessible((id, req, res) => {
     const tail = req.query.tail === undefined ? undefined : Number(req.query.tail);
     if (tail !== undefined && (!Number.isInteger(tail) || tail < 1 || tail > 200)) {
       invalid("Use a tail between 1 and 200.");
@@ -295,7 +311,7 @@ export function externalAgentRoutes(args: {
       ...(includeLive ? { live: full.live } : {}),
     });
   }));
-  routes.get("/sessions/:sessionId/timeline", session((id, req, res) => {
+  routes.get("/sessions/:sessionId/timeline", accessible((id, req, res) => {
     const before = optionalText(req.query.before, "before");
     const limit = req.query.limit === undefined ? undefined : Number(req.query.limit);
     if (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > 200)) invalid("Use a limit between 1 and 200.");
@@ -306,8 +322,9 @@ export function externalAgentRoutes(args: {
   routes.post("/sessions/:sessionId/prompts", session(async (id, req, res) => {
     res.status(202).json(await facade.sendPrompt(id, prompt(req.body)));
   }));
-  routes.get("/sessions/:sessionId/runs/:runId", session((id, req, res) => {
-    const run = facade.run(id, String(req.params.runId));
+  routes.get("/sessions/:sessionId/runs/:runId", accessible((id, req, res) => {
+    if (req.query.include !== undefined && req.query.include !== "result") invalid("Use include=result.");
+    const run = facade.run(id, String(req.params.runId), req.query.include === "result");
     if (!run) throw new AgentRequestError(404, "RUN_NOT_FOUND", "Unknown run.");
     res.json(run);
   }));
@@ -322,6 +339,9 @@ export function externalAgentRoutes(args: {
   routes.patch("/sessions/:sessionId/config", session(async (id, req, res) => {
     const body = object(req.body);
     switch (body.kind) {
+      case "thinking":
+        await facade.setThinking(id, thinking(body.thinkingLevel));
+        break;
       case "model":
         await facade.setModel(id, model(body.modelOverride));
         break;
@@ -395,10 +415,10 @@ export function externalAgentRoutes(args: {
         }
       }
       const terminal = event.type === "run_completed" || event.type === "run_failed";
-      const run = terminal ? facade.run(id) : null;
+      const run = terminal ? facade.run(id, event.payload.runId) : null;
       const eventName = run?.status === "interrupted" || run?.status === "needs_human_input"
         ? "run_interrupted" : event.type;
-      send(eventName, terminal ? { ...event.payload, run } : event.payload);
+      send(eventName, terminal ? { ...event.payload, run, turnOutcome: run?.turnOutcome } : event.payload);
     });
     const heartbeat = setInterval(() => {
       if (!res.destroyed && res.writableLength === 0) res.write(": keepalive\n\n");

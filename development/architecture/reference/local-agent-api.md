@@ -27,15 +27,23 @@ Paths below are relative to `/api/external/v1`.
 | Discover options | `GET /describe` | Defaults, models and thinking levels, permissions, projects, roles, knowledge bases, Souls, instructions, and Skills (summaries only; companion file trees and prompt bodies are omitted). Pass `include=minimal` for routing fields only, or comma-separated sections (`roles,kb,souls,instructions,skills,prompts,projectSkills,steer,reviewer`). Pass `projectId` or `workspaceDir` for workspace Skill candidates. |
 | Find conversations | `GET /sessions` | Returns `sessions`, excluding Trash. Filter by `client`, `externalRef`, or `listVisibility`. `limit` accepts 1–200. |
 | Create | `POST /sessions` | Send `settings` and optionally `externalOrigin`. Save the returned `sessionId`. |
-| Reopen and read | `GET /sessions/:sessionId` | Returns `snapshot`, loaded `skills`, latest `run`, `pending` requests, a `transcript` window, and the `live` buffer. Optional query parameters: `tail` (1–200), `includeSkills=false`, `includeLive=false`. |
+| Read a conversation | `GET /sessions/:sessionId` | Returns `snapshot`, `skills`, latest `run`, `pending` requests, a `transcript` window, and the `live` buffer. Optional query parameters: `tail` (1–200), `includeSkills=false`, `includeLive=false`. |
 | Read older messages | `GET /sessions/:sessionId/timeline` | Send `before` with a transcript row ID and optionally `limit` (1–200). If the row is unavailable, read the latest window again. |
 | Change configuration | `PATCH /sessions/:sessionId/config` | Send one change described below. The response includes the current session snapshot. |
 | Upload a file | `POST /attachments` | Upload multipart field `file`. Put the returned `attachment` value in the prompt's `attachments` array. |
 | Send | `POST /sessions/:sessionId/prompts` | Send `text` with optional `skill`, `attachments`, `interactionMode`, or `expectedTurnId`. |
 | Observe or reconnect | `GET /sessions/:sessionId/events` | The first `session` event contains the snapshot, history window, in-flight buffer, and pending requests. |
-| Read a run | `GET /sessions/:sessionId/runs/:runId` | Read the run state and any recorded reason human input was needed. |
+| Read a run | `GET /sessions/:sessionId/runs/:runId` | Read state, `turnOutcome` and any human input request. Add `?include=result` for the final text of that run in `result` (string or null). |
 | Respond | `POST /sessions/:sessionId/requests/:requestId/respond` | Use the approval ID as the request ID. The reply body depends on the request kind. |
 | Stop | `POST /sessions/:sessionId/interrupt` | Include the displayed `runId` to target that run. |
+| Shut down | `POST /shutdown` | An authenticated headless instance replies 202 before closing and releasing discovery ownership. Desktop instances return 403. |
+
+Conversation, timeline and run reads use the loaded session when available.
+For unloaded conversations they read saved history without starting a runtime
+or delivering mail. The snapshot uses the saved workspace and configuration,
+with `live: null` and `pending: []` alongside it. The assembly manifest records
+`effectiveThinking` (level, source and optional chosen level). Earlier histories
+can supply a recorded level with source `history`, otherwise thinking is null.
 
 For a new conversation, `settings` accepts desktop draft fields including
 `projectId` for a named project or `workspacePrimaryDir` for a custom directory, plus `modelOverride` (provider, modelId, and optional
@@ -54,6 +62,7 @@ fields to its `config` route.
 | Kind | Fields |
 |---|---|
 | `model` | `modelOverride`, or `null` to return to the default |
+| `thinking` | `thinkingLevel` applies to the conversation model in use when the change takes effect. |
 | `permission` | `permission`: `read-only`, `ask`, `smart`, `strict`, or `full` |
 | `knowledge` | `kbDomain` |
 | `assets` | `rolePresetSlug`, `soulSlug`, or `customInstructionRef` |
@@ -73,12 +82,20 @@ runtime switch can be deferred while a run is active.
    returns a conflict. Both queue receipts identify the current run as `afterRunId`.
 3. For an interactive request, render `approval_required` using its `kind` and
    offered options. Respond with `accept` (boolean) for `confirm`, `choice` (the
-   offered string) for `select`, or `text` for `input`. To cancel, send
+   offered string) for `select`, or `text` for `input`. Include `text` with
+   `decision: "decline"` to explain a denied tool request. To cancel, send
    `{"decision":"cancel"}`. Pending requests are included when reconnecting.
 4. Track terminal events and keep the run ID. If disconnected, read that run and
    the conversation before deciding whether to resend a prompt. A
    `needs_human_input` event can arrive while the run finishes stopping. The run
    record lets the client read the reason again after it settles.
+
+The `run_completed` event and run record report `turnOutcome` from the final
+assistant entry added by that attempt. Check `stopReason`, `truncated` and
+`hasFinalText` before treating the result as complete. A length cut during
+thinking can leave a completed run with no text. Use `finalAssistantEntryId`
+and `finalAssistantRowId` to locate it. Run records store these pointers and
+the server retrieves the text on demand, even after later turns.
 
 The route implementation is in `alt-theory-app/web-server/external-agent-routes.ts`.
 The end-to-end client flow is in `backend-server.integration.ts`.

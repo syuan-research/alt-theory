@@ -242,6 +242,8 @@ export const SettledMessages = memo(function SettledMessages({
         message={message}
         isLatestUser={index === latestUserIndex}
         isLatestAssistant={index === latestAssistantIndex}
+        onContinueOutput={index === latestAssistantIndex && index > latestUserIndex && !isRunning
+          ? actions?.onContinueOutput : undefined}
         isDuplicateToolCall={duplicateToolCall[index]}
         isRunning={isRunning}
         actions={actions}
@@ -645,6 +647,7 @@ export interface TranscriptActions {
   onEdit: (text: string, entryId: string | null) => boolean;
   onPrepareCompare: (text: string, entryId: string | null) => boolean;
   onRetry: () => boolean;
+  onContinueOutput: () => boolean;
   isReplacementEdit: (entryId: string | null) => boolean;
 }
 
@@ -664,6 +667,7 @@ export function useTranscriptActions(): TranscriptActions {
     onPrepareCompare: (text, entryId) => Boolean(text.trim()) &&
       latest.current.prepareBranchRevision(entryId ?? undefined, { text, autoSend: false }),
     onRetry: () => Boolean(latest.current.sessionId) && latest.current.retryLatest(),
+    onContinueOutput: () => Boolean(latest.current.sessionId) && latest.current.prompt(t("Continue output")),
     isReplacementEdit: (entryId) => Boolean(entryId && recoveryEntryId === entryId),
   }), [recoveryEntryId]);
 }
@@ -672,12 +676,14 @@ export function TranscriptEntry({
   message,
   isLatestUser,
   isLatestAssistant = false,
+  onContinueOutput,
   isDuplicateToolCall = false,
   actions,
 }: {
   message: DisplayMessage;
   isLatestUser: boolean;
   isLatestAssistant?: boolean;
+  onContinueOutput?: () => boolean;
   /** Precomputed by SettledMessages: a later row for an already-shown call. */
   isDuplicateToolCall?: boolean;
   isRunning: boolean;
@@ -707,9 +713,9 @@ export function TranscriptEntry({
   }
 
   if (message.role === "assistant") {
-    // Range rows (aborted/error) get their line from the range wrapper; a
-    // length cut is not dropped, so it stays a plain line under the text.
-    const stopLine = message.stopReason === "length" ? replyStopLine("length") : null;
+    const emptyCut = message.stopReason === "length" && !message.text.trim();
+    const stopLine = emptyCut ? t("Output limit reached before the reply began.")
+      : message.stopReason === "length" ? replyStopLine("length") : null;
     return (
       <>
         {message.thinking ? (
@@ -721,7 +727,14 @@ export function TranscriptEntry({
           />
         ) : null}
         <AssistantBubble text={message.text} markRow={markRow} latest={isLatestAssistant} />
-        {stopLine ? <div className="reply-stop" data-find-skip="">{stopLine}</div> : null}
+        {stopLine ? (
+          <div className="reply-stop" data-find-skip="">
+            {stopLine}
+            {emptyCut && onContinueOutput ? (
+              <button className="link-btn" onClick={onContinueOutput}>{t("Continue output")}</button>
+            ) : null}
+          </div>
+        ) : null}
       </>
     );
   }
