@@ -1075,6 +1075,8 @@
   .msg.assistant .bubble { padding: 0 var(--space-hair); color: var(--ink-soft); }
   /* one grey line under a reply that did not finish (Pi stopReason) */
   .reply-stop { max-width: 660px; margin: -14px auto var(--space-column); padding: 0 var(--space-column); font-size: var(--fs-secondary); color: var(--text-2); }
+  .reply-stop .link-btn { background: none; border: none; margin-left: var(--space-tight); padding: 0; font: inherit; color: var(--blue-500); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+  .reply-stop .link-btn:hover { color: var(--blue-700); }
   /* every visible row of one stopped/failed assistant, tinted as one range
      (Owner direction 1, 2026-09-09 prototype): error = danger wash, user
      stop = neutral wash — no bars, they collide with sys-line's own edges. */

@@ -731,7 +731,7 @@ export function TranscriptEntry({
           <div className="reply-stop" data-find-skip="">
             {stopLine}
             {emptyCut && onContinueOutput ? (
-              <button className="link-btn" onClick={onContinueOutput}>{t("Continue output")}</button>
+              <button type="button" className="link-btn" onClick={onContinueOutput}>{t("Continue output")}</button>
             ) : null}
           </div>
         ) : null}
