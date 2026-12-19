@@ -167,18 +167,21 @@ page is the download source, so naming the file here is correct; the rule
 against naming files applies to `README.md` and the user docs, which point
 at the generic release page instead).
 
-Windows: download and launch
+Windows: install or run the portable app
 
-1. Download `AltTheory-{X.Y.Z}-win.zip`.
-2. Extract the complete `AltTheory` folder. This is a folder app, not an
-   installer. If extraction fails, extract into a folder with a shorter
-   path (Windows enforces a maximum path length).
-3. Run `AltTheory.exe`.
+- **Installer.** Download and run `AltTheory-{X.Y.Z}-win-setup.exe`. Choose
+  **Only for me** for a user-level install. The default folder is
+  `%LOCALAPPDATA%\Programs\AltTheory`. To upgrade, close Alt Theory and run
+  the new installer for the same user and installation folder. Setup and
+  uninstall preserve your conversations and settings under
+  `%USERPROFILE%\.alt-theory`.
+- **Portable ZIP.** Download `AltTheory-{X.Y.Z}-win.zip`, extract the complete
+  `AltTheory` folder, and run `AltTheory.exe`. If extraction fails because
+  the path is too long, extract to a folder with a shorter path.
 
-The app is not code-signed. Windows SmartScreen may show an
-unidentified-app warning; choose **More info → Run anyway** only for the
-ZIP downloaded from this release. The release's `BUILD-INFO-win.txt`
-carries the SHA-256.
+The installer and app are unsigned. Windows SmartScreen may show a warning.
+Check the download against its SHA-256 in this release's `BUILD-INFO-win.txt`
+before choosing **More info → Run anyway** if Windows offers it.
 
 macOS: download and launch
 
@@ -194,9 +197,10 @@ Alternatively, run
 Terminal; replace the path if needed. Use either fix only for this release's
 ZIP. Apple Silicon only; `BUILD-INFO-mac.txt` carries the SHA-256.
 
-The same download-and-launch content is the install template used in four
-places that must stay in step; when the install block changes, update all
-of them:
+When releasing the Windows installer for the first time, update the
+following user-facing guides alongside the release page. The existing
+Windows guides describe the portable ZIP until that release. Keep the
+download-and-launch content in step across these locations:
 
 1. this file's blocks above (tag-page source);
 2. `README.md` / `README.zh-Hans.md` / `README.zh-Hant-HK.md` (minus the
@@ -344,6 +348,14 @@ Electron Builder for the current platform's unpacked directory:
 - Windows x64: `dist/win-unpacked/`
 - macOS arm64: `dist/mac-arm64/AltTheory.app`
 
+For a Windows release that ships the installer, run
+`npm run build:electron:nsis` on Windows. It produces both
+`dist/AltTheory-{X.Y.Z}-win-setup.exe` and `dist/win-unpacked/`. Use that
+same unpacked directory to make the portable ZIP below. The Windows
+installation directory and the portable folder both contain
+`alt-theory.cmd` beside `AltTheory.exe`. Users install the external Agent
+Skill from **Settings → Skills & Prompts → For other agents**.
+
 `compile-bundle` uses the shared TypeScript baseline gate before building
 `dist-bundle/alt-theory-app/web-server/server.js` and its chunks. Verify the
 packaged app separately from this compile step.
@@ -411,6 +423,11 @@ Earlier releases used mixed forms — short channel labels
 (`AltTheory-b1-win.zip`) and long architecture-stamped names
 (`AltTheory-1.4.0-beta.1-mac-arm64.zip`). Both are retired. The form
 above is the standard for every release from 1.4.1 on.
+
+The Windows x64 installer uses `AltTheory-{X.Y.Z}-win-setup.exe`. Attach it
+alongside `AltTheory-{X.Y.Z}-win.zip`. List the exact filename, byte size and
+SHA-256 of each file in `BUILD-INFO-win.txt`. Run
+`Get-FileHash -Algorithm SHA256` on the final files that will be uploaded.
 
 The Windows ZIP must contain one top-level `AltTheory/` folder, with
 `README-How-to-Install-安装指南-Windows.md` beside the app files (not buried under
@@ -481,16 +498,23 @@ Manual acceptance:
 4. open an existing conversation and confirm saved provider/config state;
 5. confirm packaged agent assets and Help files are ordinary browsable files.
 
+For the Windows installer, extract its embedded application payload into a
+temporary directory. Check that `AltTheory.exe` and `alt-theory.cmd` are
+at the same level and run `alt-theory.cmd --help` from that copy. Expect
+exit code 0. Use a disposable Windows profile for any installed upgrade or
+uninstall check. Seed a test conversation in that profile and confirm it
+survives both actions before removing the test installation.
+
 If extraction is incomplete, stop at packaging. If extraction is complete but
 launch fails, diagnose startup; do not change archive format to hide it.
 
 ## Current decisions and later maintenance
 
-- Folder ZIP is the distribution format.
+- Windows ships the user-level NSIS installer and the portable folder ZIP.
+  macOS ships the folder ZIP.
 - Portable self-extracting EXE is removed: it runs from a temporary directory.
 - Application code uses ASAR; path-addressed agent assets and Help docs remain
   external `extraResources`.
-- An installer is not the current path.
 - Bundle filenames are uniform (`AltTheory-{version}-{platform}.zip`); the
   mixed short-label and architecture-stamped names used by 1.3.0–1.4.0 are
   retired.
