@@ -88,6 +88,14 @@ export async function headless(action: string, flags: Flags, dataDir: string) {
       closeSync(fd);
     }
   }
+  const isProcessAlive = (targetPid: number): boolean => {
+    try {
+      process.kill(targetPid, 0);
+      return true;
+    } catch (reason) {
+      return (reason as NodeJS.ErrnoException).code === "EPERM";
+    }
+  };
   const deadline = Date.now() + 30_000;
   while (!error && !exited && Date.now() < deadline) {
     const running = optionalClient(dataDir);
@@ -95,6 +103,10 @@ export async function headless(action: string, flags: Flags, dataDir: string) {
       return receipt("started", 0, {
         ...describe(running.instance), piScope: option === undefined ? "reused" : "explicit", log,
       });
+    }
+    if (pid !== undefined && !isProcessAlive(pid)) {
+      exited = true;
+      break;
     }
     await delay(100);
   }

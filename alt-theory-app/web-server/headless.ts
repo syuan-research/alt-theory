@@ -1,11 +1,19 @@
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ensureLocalModeDefaults } from "./local-mode-paths.js";
 
+function resolvePackageRoot(): string {
+  for (const rel of ["../../", "../../../"]) {
+    const candidate = fileURLToPath(new URL(rel, import.meta.url));
+    if (existsSync(resolve(candidate, "package.json"))) return candidate;
+  }
+  return fileURLToPath(new URL("../../", import.meta.url));
+}
+
 export async function startHeadless(appVersion: string): Promise<number> {
   process.env.ALT_THEORY_MODE = "local";
-  process.env.ALT_THEORY_RESOURCE_ROOT ??= fileURLToPath(new URL("../../", import.meta.url));
+  process.env.ALT_THEORY_RESOURCE_ROOT ??= resolvePackageRoot();
   ensureLocalModeDefaults();
   const port = Number(process.env.ALT_THEORY_PORT ?? process.env.PORT ?? 0);
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Invalid listen port.");
@@ -43,7 +51,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   }
   try {
     const version = process.env.ALT_THEORY_APP_VERSION ??
-      JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).version;
+      JSON.parse(readFileSync(resolve(resolvePackageRoot(), "package.json"), "utf8")).version;
     process.exitCode = await startHeadless(version);
   } catch (error) {
     console.error(error);

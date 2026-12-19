@@ -1146,9 +1146,9 @@ function AutoWorkspaceCard() {
           ariaLabel={t("New desk")}
           value={app.autoWorkspace}
           options={[
-            { value: "project", label: t("Across projects") },
-            { value: "family", label: t("Across families") },
             { value: "always", label: t("Every conversation") },
+            { value: "family", label: t("Across families") },
+            { value: "project", label: t("Across projects") },
             { value: "never", label: t("Never automatically") },
           ]}
           onChange={(value) => app.setAutoWorkspace(value as typeof app.autoWorkspace)}
@@ -1570,20 +1570,7 @@ function HelperModelCard() {
         </div>
       ) : null}
 
-      <div className="row2" style={{ marginTop: "var(--space-block)", paddingTop: "var(--space-control)", borderTop: "1px solid var(--hairline)" }}>
-        <div>
-          <h4>{t("Auto-name conversations")}</h4>
-          <p>{t("Names are generated after the first message using the helper model.")}</p>
-        </div>
-        <button
-          className={`toggle${settings.autoTitleEnabled ? " on" : ""}`}
-          aria-pressed={settings.autoTitleEnabled}
-          disabled={saving}
-          onClick={() => persist({ autoTitleEnabled: !settings.autoTitleEnabled })}
-        />
-      </div>
-
-      <details className="helper-overrides" style={{ marginTop: "var(--space-control)", paddingTop: "var(--space-tight)", borderTop: "1px solid var(--hairline)" }}>
+      <details className="helper-overrides" style={{ marginTop: "var(--space-block)", paddingTop: "var(--space-tight)", borderTop: "1px solid var(--hairline)" }}>
         <summary className="helper-overrides-summary">
           <span>{t("Override by task")}</span>
           {overrideCount > 0 ? (

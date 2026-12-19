@@ -20,9 +20,13 @@ function listDestinations(home) {
 }
 
 function cliInvocation({ packaged, codeRoot, executable, platform }) {
-  const quote = (text) => "'" + text.replaceAll("'", platform === "win32" ? "''" : "'\\''") + "'";
+  if (platform === "win32") {
+    const doubleQuote = (text) => '"' + text + '"';
+    if (!packaged) return "npm --prefix " + doubleQuote(codeRoot) + " run --silent alt-theory --";
+    return doubleQuote(join(dirname(executable), "alt-theory.cmd"));
+  }
+  const quote = (text) => "'" + text.replaceAll("'", "'\\''") + "'";
   if (!packaged) return "npm --prefix " + quote(codeRoot) + " run --silent alt-theory --";
-  if (platform === "win32") return "& " + quote(join(dirname(executable), "alt-theory.cmd"));
   return quote(executable) + " --cli";
 }
 
@@ -36,7 +40,8 @@ function installSkill({ home, resourceRoot, invocation }, id) {
   }));
   const commandLine = "**CLI command.** `alt-theory`";
   if (!files[0].content.includes(commandLine)) throw new Error("The bundled skill is missing its CLI command.");
-  files[0].content = files[0].content.replace(commandLine, () => "**CLI command.** `" + invocation + "`");
+  const shellHint = invocation.startsWith('"') ? " (prefix with `&` in PowerShell)" : "";
+  files[0].content = files[0].content.replace(commandLine, () => "**CLI command.** `" + invocation + "`" + shellHint);
   const references = join(destination.path, "references");
   for (const dir of [destination.path, references]) {
     if (lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink()) {

@@ -21,12 +21,22 @@ test("the external skill installs and updates its docs with the current executab
     const invocation = cliInvocation({
       packaged: true, codeRoot: resourceRoot, executable: join(home, "Test app", "AltTheory.exe"), platform: "win32",
     });
+    assert.ok(invocation.startsWith('"') && invocation.endsWith('alt-theory.cmd"') && !invocation.startsWith("& "));
+    const devWin = cliInvocation({ packaged: false, codeRoot: resourceRoot, executable: "node.exe", platform: "win32" });
+    assert.equal(devWin, `npm --prefix "${resourceRoot}" run --silent alt-theory --`);
+    const macPackaged = cliInvocation({
+      packaged: true, codeRoot: resourceRoot, executable: "/Applications/AltTheory.app/Contents/MacOS/AltTheory", platform: "darwin",
+    });
+    assert.equal(macPackaged, "'/Applications/AltTheory.app/Contents/MacOS/AltTheory' --cli");
     const source = { home, resourceRoot, invocation };
     const installed = installSkill(source, "agents");
-    assert.ok((await readFile(join(installed.path, "SKILL.md"), "utf8")).includes(invocation));
+    const installedSkill = await readFile(join(installed.path, "SKILL.md"), "utf8");
+    assert.ok(installedSkill.includes("`" + invocation + "` (prefix with `&` in PowerShell)"));
     assert.match(await readFile(join(installed.path, "references", "session-data-format.md"), "utf8"), /skip thinking/);
     installSkill({ ...source, invocation: "new-app --cli" }, "agents");
-    assert.match(await readFile(join(installed.path, "SKILL.md"), "utf8"), /new-app --cli/);
+    const updatedSkill = await readFile(join(installed.path, "SKILL.md"), "utf8");
+    assert.match(updatedSkill, /`new-app --cli`\./);
+    assert.doesNotMatch(updatedSkill, /prefix with `&` in PowerShell/);
     assert.deepEqual((await readdir(installed.path)).sort(), ["SKILL.md", "references"]);
     assert.throws(() => installSkill(source, "../outside"), /unavailable/);
   } finally {

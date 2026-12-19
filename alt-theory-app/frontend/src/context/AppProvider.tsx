@@ -424,7 +424,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [refreshWorkingFolders]);
 
   // --- Pins and workspaces (owner 2026-11-26), kept in app settings ---
-  const [navigation, setNavigation] = useState<NavigationSettings>({ pinnedSessions: [], autoWorkspace: "project" });
+  const [navigation, setNavigation] = useState<NavigationSettings>({ pinnedSessions: [], autoWorkspace: "always" });
   const navRef = useRef(navigation);
   navRef.current = navigation;
   const navQueueRef = useRef(Promise.resolve());
