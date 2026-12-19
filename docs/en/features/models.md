@@ -28,14 +28,12 @@ To compare two models, enter `/branch`, switch models in the branch, and ask aga
 
 ## Models used elsewhere
 
-Four features have their own model choice:
+Two areas have their own model choice:
 
 - **Subagents**: Settings → Subagents gives each tier a primary model and fallbacks (see Coordination).
-- **Smart approval**: Settings → General → Smart approval reviewer. "Auto" uses the current conversation's model at low effort; you can also pin a model with fallback order. The page lists suggested reviewers and marks which are already configured on this machine.
-- **Auto-naming**: Settings → General lets you pin a model for generating titles, or turn auto-naming off.
-- **Compaction model**: Settings → General lets you pin a dedicated model for context compaction and import summaries; when unset, the conversation's own model is used.
+- **Helper model**: Settings → General → Helper model sets one fast model for smart approval, auto-naming, and context compaction (including import summaries), with collapsible per-task overrides when you want a different model for one of those tasks. "Auto" uses the conversation's own model (at low effort for smart approval).
 
-These jobs suit a fast, lightweight model; the settings page says so.
+These jobs suit a fast, lightweight model; the settings page lists suggestions and marks which are already configured on this machine.
 
 ## Images
 

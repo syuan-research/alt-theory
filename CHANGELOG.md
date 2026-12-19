@@ -5,6 +5,34 @@
 
 ---
 
+## v2.4.0 — 2026-12-20
+
+This update ships the Alt Theory command-line tool and external agent skill with the desktop app, unifies helper model settings with per-task overrides, adds native Trash deletion and a two-layer approval dock with command explanations, and improves bookmarks, inline image reading, file search, and the bundled writing skills.
+
+### External agents and CLI
+
+- Shipped the Alt Theory CLI with the desktop bundle (`AltTheory --cli` and `alt-theory.cmd` on Windows) so external agents can search and read conversations offline, inspect bookmarks and full tool rows, and collaborate through the running desktop app or an isolated headless server.
+- Added the bundled `drive-alt-theory` skill and a **Settings → Skills & Prompts → For other agents** installer for `~/.agents/skills` and detected Claude Code, Codex, and Gemini CLI skill folders, generating cross-shell commands on Windows.
+- Added a per-user Windows NSIS installer target alongside the portable build.
+
+### Models and approvals
+
+- Unified smart approval, auto-naming, and context compaction under a single **Helper model** setting in **Settings → General**, with collapsible per-task overrides and the redundant GUI auto-naming toggle removed.
+- Upgraded the approval dock with two-layer command details, plain explanations, and an optional reason when denying a request; tool rows now distinguish completed, failed, cancelled, and interrupted runs more clearly.
+- Added native `move_to_trash` support so agents send deleted drafts and output folders to the system Trash instead of permanently removing them via shell commands.
+
+### Reading, files, and navigation
+
+- Reworked the Bookmarks panel with spaced cards, a cleaner card menu, a single-row filter bar, jump pinning, and clipboard copy helpers.
+- Rendered local and inline images directly inside messages with a lightbox viewer (zoom, fit, and navigation), and kept Markdown list markers visible in file previews.
+- Added quick search across the main folder in the right-pane file tree, compacted the right-side scrub rail for long conversations, and changed **Settings → General → New desk** to default to **Every conversation**.
+- Clicking a desktop notification now brings the Alt Theory window to the front, and the **Continue output** button inside truncated replies is styled properly.
+
+### Skills and prompts
+
+- Upgraded the bundled writing skills (`at-academic-writing`, `at-readable-prose`, and `at-prompt-and-skill-writing`) to replace `at-precise-edit`, refined prose rules in `ALTTHEORY.md` with default skill guidance, and updated product tips and user documentation.
+- Refreshed the bundled `models.dev` offline snapshot.
+
 ## v2.3.0 — 2026-12-16
 
 Continuing V2's compounding-experience theme, this update adds reusable saved prompts and a customizable Steer bar, expands Conversation files into Assets with a cross-project Process & plan records index, and ships illustrated Getting Started and Guides documentation with a redesigned Help center.

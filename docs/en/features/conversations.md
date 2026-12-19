@@ -71,13 +71,13 @@ The conversation row menu also offers "Pin": pinned conversations show in their 
 
 Conversations created by other local Agent tools are gathered in a separate "Background conversations" group, collapsed by default; move one back to the main list with "Show in conversation list" in its menu.
 
-Conversations auto-name after the first turn. The naming model can be set under Settings → General, or auto-naming turned off.
+Conversations auto-name after the first turn using the helper model configured under Settings → General → Helper model (with optional per-task overrides).
 
 ## Desks
 
 Unlike the full list lower in the left rail, "Desks" at the top holds only the handful of conversations you are actively working on. Each desk keeps its own conversation and right-pane state, so switching back and forth does not require reopening files.
 
-By default, switching to a conversation in another project separates it onto its own desk (adjustable under Settings → General → "New desk"); Cmd/Ctrl-click, or "Open on a new desk" in the menu, opens any conversation on a new desk manually.
+By default, opening a conversation opens it on its own desk (adjustable under Settings → General → "New desk"); Cmd/Ctrl-click, or "Open on a new desk" in the menu, opens any conversation on a new desk manually.
 
 ## Deleting and recovering
 

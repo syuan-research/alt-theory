@@ -30,9 +30,9 @@ description: app-settings.json 中各项设置的作用、默认值与界面入�
 | `defaultPermission` | 新对话默认开启的权限档位：`read-only`、`ask`、`smart`、`full` | `smart`（「智能审批」） | 设置 → 通用 → 新对话默认权限 |
 | `showAllApprovalModes` | 在权限菜单中额外显示「严格智能审批」选项 | `false` | 设置 → 通用 → 全部审批方式（高级） |
 | `commandAllowlist` | 在「询问」和「智能审批」模式下无需审批即可直接运行的命令前缀（字符串数组）。可填写完整命令、`前缀 …` 或 `前缀*`。受保护的高危动作依然会受到限制 | 无 | 设置 → 通用 → 无需批准即可运行的命令 |
-| `approvalReviewer` | 智能审批所使用的评估模型：`{"model": "<服务商>/<模型>", "fallbackModels": [...]}` | 自动（使用当前对话的模型，并设为低思考强度） | 设置 → 通用 → 智能审批模型 |
-| `autoTitle` | 自动命名配置：`{"enabled": true, "model": {"provider": ..., "modelId": ..., "thinkingLevel": ...} 或 null, "fallbackModels": [...]}` | 开启，使用当前对话自身的模型 | 设置 → 通用 → 自动命名对话 |
-| `compactionModel` | 上下文压缩与导入摘要专用模型：`{"provider": ..., "modelId": ...}` | 自动（沿用当前对话自身的模型） | 设置 → 通用 → 压缩模型 |
+| `approvalReviewer` | 智能审批所使用的评估模型：`{"model": "<服务商>/<模型>", "fallbackModels": [...]}` | 自动（辅助模型，或当前对话模型低思考强度） | 设置 → 通用 → 辅助模型（按用途覆盖） |
+| `autoTitle` | 自动命名配置：`{"enabled": true, "model": {"provider": ..., "modelId": ..., "thinkingLevel": ...} 或 null, "fallbackModels": [...]}` | 开启，沿用辅助模型或当前对话自身模型 | 设置 → 通用 → 辅助模型（按用途覆盖） |
+| `compactionModel` | 上下文压缩与导入摘要专用模型：`{"provider": ..., "modelId": ...}` | 自动（辅助模型，或当前对话自身模型） | 设置 → 通用 → 辅助模型（按用途覆盖） |
 | `runtimeMode` | 运行模式，可选 `alt-theory` 或 `native-pi`。后者不会加载 Alt Theory 的应用上下文、Soul、角色与知识库说明，但安全权限控制照常生效 | `alt-theory` | 设置 → 通用 → 智能体行为 |
 | `nativePiScanAltSkills` | 在 `native-pi` 模式下，是否同时扫描并发现 Alt Theory 内置的技能 | 不扫描 | 设置 → 通用 → Native Pi：扫描 Alt Theory 内置技能 |
 | `modelHooks` | 针对特定模型（GPT-5/6、DeepSeek V4 Flash、MiniMax 3.1 Flash）的系统行为提醒 | 开启 | 无，只能手动修改文件 |
@@ -45,7 +45,7 @@ description: app-settings.json 中各项设置的作用、默认值与界面入�
 | `steer` | 引导栏（Steer）固定按钮与布局：`{"buttons": [...], "layout": "single" 或 "two-row"}`。`buttons` 按显示顺序保存技能名和 `prompt:<名字>` 形式的提示词项 | 首次使用时固定 4 个自带技能按钮（`at-adaptive-aligning`、`at-show-working-understanding`、`at-clear-misunderstanding`、`at-guided-next-steps`）；`layout` 缺省为 `single` | 输入框上方「引导」的齿轮（管理引导栏按钮） |
 | `workingFolders` | 包含 `projects`（每个项目的 `id`、`name`、主文件夹 `primaryDir`、配套文件夹 `secondaryDirs`）和 `global`（`path` 与三档 `access`：`index-only`、`read` 或 `read-write`，同时向下兼容旧的 `writable` 字段） | 无 | 设置 → 项目与文件夹 |
 | `pinnedSessions` | 置顶的对话列表，按置顶顺序排列 | 无 | 对话行菜单「置顶」 |
-| `autoWorkspace` | 点击列表中的对话时，若它已在某个工作位打开，就转到该工作位。否则按设置决定是否另用工作位：`always`（每个对话）、`family`（跨对话家族时）、`project`（跨项目时，默认）、`never`（不自动另用）。⌘/Ctrl 点击可为尚未打开的对话新开工作位 | `project` | 设置 → 通用 → 新工作位 |
+| `autoWorkspace` | 点击列表中的对话时，若它已在某个工作位打开，就转到该工作位。否则按设置决定是否另用工作位：`always`（每个对话，默认）、`family`（跨对话家族时）、`project`（跨项目时）、`never`（不自动另用）。⌘/Ctrl 点击可为尚未打开的对话新开工作位 | `always` | 设置 → 通用 → 新工作位 |
 
 **模型引用的书写格式**（适用于 `approvalReviewer`、`autoTitle.fallbackModels` 以及 `subagents.json`）：
 

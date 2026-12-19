@@ -30,9 +30,9 @@ App settings live in `<data dir>/app-settings.json`, standard JSON. Changes in t
 | `defaultPermission` | Permission a new conversation starts with: `read-only`, `ask`, `smart`, `full` | `smart` | Settings → General → Default permission |
 | `showAllApprovalModes` | Also show "Strict smart approval" in the permission menu | `false` | Settings → General → All approval modes (advanced) |
 | `commandAllowlist` | Command prefixes that run without approval under Ask and smart approval (string array). Accepts a full command, `prefix …`, or `prefix*`. Protected high-risk actions stay restricted | none | Settings → General → Commands that run without asking |
-| `approvalReviewer` | Smart approval's reviewer: `{"model": "<provider>/<model>", "fallbackModels": [...]}` | auto (the conversation's model at low thinking) | Settings → General → Smart approval model |
-| `autoTitle` | Auto-naming: `{"enabled": true, "model": {"provider": ..., "modelId": ..., "thinkingLevel": ...} or null, "fallbackModels": [...]}` | enabled, using the conversation's own model | Settings → General → Auto-name conversations |
-| `compactionModel` | Dedicated model for context compaction and import summaries: `{"provider": ..., "modelId": ...}` | auto (uses the conversation's own model) | Settings → General → Compaction model |
+| `approvalReviewer` | Smart approval's reviewer: `{"model": "<provider>/<model>", "fallbackModels": [...]}` | auto (helper model, or the conversation's model at low thinking) | Settings → General → Helper model (Override by task) |
+| `autoTitle` | Auto-naming: `{"enabled": true, "model": {"provider": ..., "modelId": ..., "thinkingLevel": ...} or null, "fallbackModels": [...]}` | enabled, using the helper model or conversation's own model | Settings → General → Helper model (Override by task) |
+| `compactionModel` | Dedicated model for context compaction and import summaries: `{"provider": ..., "modelId": ...}` | auto (helper model, or the conversation's own model) | Settings → General → Helper model (Override by task) |
 | `runtimeMode` | `alt-theory` or `native-pi`. The latter skips app context, Soul, roles, and knowledge-base descriptions; safety permissions still apply | `alt-theory` | Settings → General → Agent behavior |
 | `nativePiScanAltSkills` | Under `native-pi`, also discover Alt Theory's bundled skills | off | Settings → General → Native Pi: scan Alt Theory skills |
 | `modelHooks` | Per-model behavioral reminders (GPT-5/6, DeepSeek V4 Flash, MiniMax 3.1 Flash) | on | none; file-only |
@@ -45,7 +45,7 @@ App settings live in `<data dir>/app-settings.json`, standard JSON. Changes in t
 | `steer` | Pinned Steer buttons and layout: `{"buttons": [...], "layout": "single" or "two-row"}`. `buttons` holds skill names and `prompt:<name>` prompt entries in display order | On first use, the four bundled skill buttons (`at-adaptive-aligning`, `at-show-working-understanding`, `at-clear-misunderstanding`, `at-guided-next-steps`); `layout` defaults to `single` | The gear on Steer above the composer (Manage Steer buttons) |
 | `workingFolders` | `projects` (each: `id`, `name`, main folder `primaryDir`, companion folders `secondaryDirs`) and `global` (`path` and 3-tier `access`: `index-only`, `read`, or `read-write`; legacy `writable` stays backward-compatible) | none | Settings → Projects & Folders |
 | `pinnedSessions` | Pinned conversations, in pin order | none | conversation row menu "Pin" |
-| `autoWorkspace` | Clicking a conversation in the list takes you to its desk if it is already open. Otherwise, this setting controls when to use a separate desk: `always` (every conversation), `family` (across conversation families), `project` (across projects; default), or `never`. Cmd/Ctrl-click opens a new desk for a conversation that is not already open | `project` | Settings → General → New desk |
+| `autoWorkspace` | Clicking a conversation in the list takes you to its desk if it is already open. Otherwise, this setting controls when to use a separate desk: `always` (every conversation; default), `family` (across conversation families), `project` (across projects), or `never`. Cmd/Ctrl-click opens a new desk for a conversation that is not already open | `always` | Settings → General → New desk |
 
 **Model reference syntax** (used by `approvalReviewer`, `autoTitle.fallbackModels`, and `subagents.json`):
 
