@@ -1,7 +1,8 @@
 **v2.4.0 Beta · 2026-12**
-- [External agents] Desktop bundle now ships the Alt Theory CLI (`AltTheory --cli` / `alt-theory.cmd`) and the `drive-alt-theory` skill, installable from Settings → Skills & Prompts → For other agents for offline reading or peer collaboration
-- [Models & approvals] Consolidated smart approval, auto-naming, and compaction under a single Helper model setting with per-task overrides; upgraded the two-layer approval dock with command explanations and denial notes, and added native `move_to_trash` deletion
-- [Reading & files] Reworked bookmark cards with a single-row filter and card menu, added inline message images with a lightbox, right-pane main-folder search, compacted scrub rail, and upgraded bundled writing skills (`at-academic-writing`, `at-readable-prose`, `at-prompt-and-skill-writing`)
+- [Coordination] Other local agent tools can now read and continue your Alt Theory conversations, with one-click skill setup under Settings → Skills & Prompts → For other agents
+- [Permissions and safety] Agents now move deleted drafts and output folders to your computer's Trash, and approval prompts add plain explanations alongside command details with optional decline notes
+- [Models] Smart approval, auto-naming, and context compaction now share a single Helper model under Settings → General with per-task overrides
+- [Interface] Redesigned bookmark cards with a single-row filter bar, inline images that open larger when clicked, right-pane main-folder search, and three updated built-in writing skills
 
 **v2.3.0 Beta · 2026-12**
 - [Skills] Save recurring instructions as reusable prompts from conversations, bookmarks, or files, ask Alt to refine them, and pin prompts and personal skills to the Steer bar above the composer; Settings adds on-demand scanning for local skill folders and side-pane reading and editing
