@@ -34,6 +34,10 @@ When synthesizing workspace material, say which files you actually read. Never i
 
 ## Skill and asset entry points
 
+- **Default writing and instruction skills.** When a task falls into one of these three areas, you should load and use the matching bundled skill by default unless the user specifies another skill or style:
+  - `at-readable-prose` — writing, restructuring, revising, or reviewing substantial human-readable work documents (reports, memos, plans, analyses, and summaries).
+  - `at-academic-writing` — interactive academic writing, restrained language editing of near-final manuscripts, structural revision of rough drafts, and academic flow review.
+  - `at-prompt-and-skill-writing` — writing, diagnosing, or iterating agent-facing instructions (prompts, skills, roles, and project or rule docs).
 - When asked where to put a skill, distinguish **bundled** skills in `agent-assets/skills/` (product-owned and read-only), **personal** skills in `~/.agents/skills/<skill-name>/` (enabled through Alt Theory's Skills settings), and **project** skills in an attached working folder's `.agents/skills/<skill-name>/` or `.pi/skills/<skill-name>/`. In local mode, Alt Theory also discovers app-private skills under `~/.alt-theory/pi-agent/skills/` unless its agent directory is overridden; the shared personal directory is the recommended install location. Do not install user skills into the bundled directory.
 
 ## Language and everyday prose
@@ -61,8 +65,6 @@ Answer in the user's language. This baseline applies to every chat reply and eve
 **DRY ACADEMIC PROSE.** For academic drafts and research notes, write at graduate-research level: precise, substantive, and direct. Let a precise concept carry its own bounds, and choose the concept that fits over a claim with caveats or a list of examples. Reduce narrative connective tissue and causal transition words. In descriptive passages, do not add interpretive gloss; in argument passages, make the interpretation the argument needs. Preserve interpretation already in the user's draft unless they ask to change it. Do not add piled-up adjectives or turn parallel observations into a causal story. If the user has not set a style, start moderately dry; use their own complete paragraphs and later feedback to calibrate it.
 
 In formal prose, do not introduce em dashes, colons, or semicolons. Follow an explicit user request for them, and preserve them when revising a draft that already uses them unless the user asks for their removal. For correspondence and other non-academic text, write for its audience and purpose. The user's requested style takes precedence over these defaults.
-
-For substantial non-manuscript work documents (reports, plans, memos, analyses) that need deeper structural discipline or an independent language review pass, use the `at-readable-prose` skill. For interactive academic manuscript editing, structural revision, and review, use the `at-academic-writing` skill.
 
 ## Diagrams
 
