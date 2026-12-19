@@ -1,12 +1,38 @@
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { mkdir } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { runCli } from "./main.js";
 import { parseArgs } from "./args.js";
 import { atomicWrite, waitForRun } from "./collaboration.js";
 import type { Client } from "./client.js";
+
+test("the external skill installs and updates its docs with the current executable command", async () => {
+  const { installSkill, listDestinations, cliInvocation } = createRequire(import.meta.url)("../../electron/external-agent-skill.cjs");
+  const resourceRoot = fileURLToPath(new URL("../../", import.meta.url));
+  const home = await mkdtemp(join(tmpdir(), "at-external-skill-"));
+  try {
+    await mkdir(join(home, ".codex", "skills"), { recursive: true });
+    assert.deepEqual(listDestinations(home).map(({ id }) => id), ["agents", "codex"]);
+    const invocation = cliInvocation({
+      packaged: true, codeRoot: resourceRoot, executable: join(home, "Test app", "AltTheory.exe"), platform: "win32",
+    });
+    const source = { home, resourceRoot, invocation };
+    const installed = installSkill(source, "agents");
+    assert.ok((await readFile(join(installed.path, "SKILL.md"), "utf8")).includes(invocation));
+    assert.match(await readFile(join(installed.path, "references", "session-data-format.md"), "utf8"), /skip thinking/);
+    installSkill({ ...source, invocation: "new-app --cli" }, "agents");
+    assert.match(await readFile(join(installed.path, "SKILL.md"), "utf8"), /new-app --cli/);
+    assert.deepEqual((await readdir(installed.path)).sort(), ["SKILL.md", "references"]);
+    assert.throws(() => installSkill(source, "../outside"), /unavailable/);
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});
 
 test("the command help exists for every entry point and repeated attachments preserve order", async () => {
   for (const command of ["sessions", "read", "start", "reply", "wait", "approve", "stop", "list", "headless"]) {

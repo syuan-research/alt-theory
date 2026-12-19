@@ -107,3 +107,14 @@ conversation access checks before using the same functions. For online
 collaboration the CLI uses the local instance record and the routes above.
 Use `alt-theory wait <sessionId> --run-id <runId>` after a timeout. A successful
 run with final text can write `--out` atomically, after the run settles.
+
+The desktop bundle runs the same CLI via `AltTheory --cli`. Windows also ships
+`alt-theory.cmd` next to the executable. The launcher uses the embedded Node
+runtime so Windows terminal pipes carry UTF-8 through the CLI. On macOS the command uses the
+executable in `AltTheory.app/Contents/MacOS`. CLI and headless launches branch
+outside the desktop single-instance lock. The headless backend runs in its
+own process with the selected data and Pi directories.
+
+**Settings → Skills & Prompts → For other agents** installs the bundled
+Drive Alt Theory skill via the native desktop bridge. The selected folder
+receives the two Markdown files and the command for the current app path.

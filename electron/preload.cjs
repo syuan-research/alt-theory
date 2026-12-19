@@ -18,6 +18,10 @@ contextBridge.exposeInMainWorld("altElectron", {
   pickFiles: () => ipcRenderer.invoke("alt:pickFiles"),
   revealPath: (target) => ipcRenderer.invoke("alt:revealPath", target),
   openPath: (target) => ipcRenderer.invoke("alt:openPath", target),
+  externalAgentSkill: {
+    list: () => ipcRenderer.invoke("alt:externalAgentSkill:list"),
+    install: (id) => ipcRenderer.invoke("alt:externalAgentSkill:install", id),
+  },
   desktopFiles: {
     locate: (paths) => ipcRenderer.invoke("alt:desktopFiles:locate", paths),
     read: (path, edit) => ipcRenderer.invoke("alt:desktopFiles:read", path, edit),

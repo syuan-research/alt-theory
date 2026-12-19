@@ -12,7 +12,7 @@ async function convertDocument(source: string, signal?: AbortSignal): Promise<Ex
   signal?.throwIfAborted();
   const workerUrl = import.meta.url.endsWith(".ts")
     ? new URL("./workspace-extract-worker.ts", import.meta.url)
-    : new URL("./workspace-extract-worker.js", import.meta.url);
+    : new URL("../web-server/workspace-extract-worker.js", import.meta.url);
   const worker = new Worker(workerUrl, { workerData: source });
   let abort: ReturnType<typeof addAbortListener> | undefined;
   try {

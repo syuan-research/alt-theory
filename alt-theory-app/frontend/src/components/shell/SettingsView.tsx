@@ -64,6 +64,8 @@ import { FilePreview } from "@/components/inspector/FilePreview";
 import type { PreviewMode } from "@/lib/fileContent";
 import {
   applyTitlebarVar,
+  externalAgentSkill,
+  type ExternalAgentSkillDestination,
   getViewSize,
   hardwareAccelerationSettings,
   type HardwareAccelerationPreference,
@@ -1665,6 +1667,66 @@ function defaultSkillDirLabel(path: string): string {
   return folderLabel(path);
 }
 
+function ExternalAgentSkillCard() {
+  const native = externalAgentSkill();
+  const [destinations, setDestinations] = useState<ExternalAgentSkillDestination[]>([]);
+  const [selected, setSelected] = useState("agents");
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!native) return;
+    let active = true;
+    void native.list().then(
+      (items) => { if (active) setDestinations(items); },
+      () => { if (active) setError(t("Could not load skill folders.")); },
+    );
+    return () => { active = false; };
+  }, [native]);
+  if (!native) return null;
+
+  const target = destinations.find((item) => item.id === selected);
+  async function install() {
+    if (!native || !target || busy) return;
+    setBusy(true);
+    setError(null);
+    setSaved(null);
+    try {
+      const result = await native.install(target.id);
+      setDestinations((items) => items.map((item) => item.id === result.id ? result : item));
+      setSaved(result.path);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="set-card">
+      <div className="row2 set-card-head">
+        <div>
+          <h4>{t("For other agents")}</h4>
+          <p>{t("Install the Drive Alt Theory skill so other agents can read and continue conversations.")}</p>
+        </div>
+        <div className="set-card-actions">
+          <MenuSelect
+            value={target?.id ?? ""}
+            options={destinations.map((item) => ({ value: item.id, label: item.label, detail: item.path }))}
+            onChange={(id) => { setSelected(id); setSaved(null); setError(null); }}
+            ariaLabel={t("Skill destination")}
+            disabled={busy || !destinations.length}
+          />
+          <button className="flat" disabled={busy || !target} onClick={() => void install()}>
+            {busy ? t("Installing…") : target?.installed ? t("Update skill") : t("Install skill")}
+          </button>
+        </div>
+      </div>
+      {saved ? <p className="fine" role="status">{t("Skill saved to {path}", { path: saved })}</p> : null}
+      {error ? <p className="fine danger" role="alert">{t("Skill installation failed.")} {error}</p> : null}
+    </div>
+  );
+}
+
 function SkillsPanel({
   onOpenFile,
   activeFilePath,
@@ -2028,6 +2090,8 @@ function SkillsPanel({
 
         <SkillPrecedenceRow />
       </div>
+
+      <ExternalAgentSkillCard />
 
       {/* Card 2: Prompts (actions + prompt folders + collapsible saved prompts) */}
       <div className="set-card">

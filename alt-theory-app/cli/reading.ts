@@ -26,7 +26,7 @@ export async function sessions(dataDir: string, flags: Flags, query = "") {
   const family = value(flags, "family");
   const relatives = family === undefined ? undefined : new Set(familyMemberIds(dataDir, family));
   const ref = value(flags, "ref");
-  const markedSession = value(flags, "marks");
+  const markedSession = value(flags, "marks") || undefined;
   const summaries = listSessionSummaries(dataDir, { writeCache: false }).sessions
     .filter((item) => (markedSession === undefined || markedSession === item.sessionId) &&
       (!relatives || relatives.has(item.sessionId)) &&
@@ -34,7 +34,7 @@ export async function sessions(dataDir: string, flags: Flags, query = "") {
       (ref === undefined || item.externalOrigin?.externalRef === ref))
     .sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
   const terms = queryTerms(query);
-  if (flags.marks) {
+  if (flags.marks !== undefined) {
     const items = markedItems(dataDir, summaries.map((item) => item.sessionId))
       .filter((item) => matchesTerms([item.text, item.note, ...(item.tags ?? [])].filter(Boolean).join(" "), terms)).slice(0, limit);
     return receipt("ok", 0, { items, lines: items.map((item) => [

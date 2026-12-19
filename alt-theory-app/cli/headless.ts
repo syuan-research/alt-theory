@@ -1,14 +1,17 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { closeSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
+import { promisify } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
 import { optionalClient, readInstance } from "./client.js";
 import { receipt } from "./collaboration.js";
 import { value, type Flags } from "./args.js";
+
+const launchWindows = promisify(execFile);
 
 export async function headless(action: string, flags: Flags, dataDir: string) {
   if (value(flags, "data-dir") === undefined) throw new Error("headless requires --data-dir.");
@@ -40,27 +43,55 @@ export async function headless(action: string, flags: Flags, dataDir: string) {
   if (current) throw new Error("Alt Theory already serves " + dataDir + " (" + current.instance.mode + ").");
   mkdirSync(piDir, { recursive: true });
   const log = join(tmpdir(), "alt-theory-headless-" + randomUUID() + ".log");
+  const packaged = Boolean(process.versions.electron);
+  const args = packaged
+    ? [fileURLToPath(new URL("../web-server/headless.js", import.meta.url))]
+    : ["--import", pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href,
+      fileURLToPath(new URL("../web-server/headless.ts", import.meta.url))];
+  const env = { ...process.env, ...(packaged ? { ELECTRON_RUN_AS_NODE: "1" } : {}),
+    ALT_THEORY_MODE: "local", ALT_THEORY_DATA_DIR: dataDir, PI_CODING_AGENT_DIR: piDir, ALT_THEORY_PORT: "0" };
+  let pid: number | undefined;
+  let error: string | undefined;
+  let exited = false;
   const fd = openSync(log, "wx", 0o600);
-  const require = createRequire(import.meta.url);
-  const source = fileURLToPath(new URL("../web-server/headless.ts", import.meta.url));
-  const loader = pathToFileURL(require.resolve("tsx")).href;
-  const child = (() => {
+  if (packaged && process.platform === "win32") {
+    closeSync(fd);
+    // ShellExecute starts an independent process without inheriting the
+    // calling terminal's pipes. A detached libuv spawn still held them open.
+    const script = [
+      "$launch = New-Object System.Diagnostics.ProcessStartInfo",
+      "$launch.FileName = $env:ALT_THEORY_HEADLESS_EXE",
+      "$launch.Arguments = [char]34 + $env:ALT_THEORY_HEADLESS_SCRIPT + [char]34",
+      "$launch.UseShellExecute = $true",
+      "$launch.WindowStyle = 'Hidden'",
+      "[System.Diagnostics.Process]::Start($launch).Id",
+    ].join("\n");
+    const { stdout } = await launchWindows(join(process.env.SystemRoot ?? "C:\\Windows",
+      "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+    ["-NoProfile", "-NonInteractive", "-Command", script], {
+      windowsHide: true, timeout: 10_000,
+      env: { ...env, ALT_THEORY_HEADLESS_EXE: process.execPath, ALT_THEORY_HEADLESS_SCRIPT: args[0], ALT_THEORY_HEADLESS_LOG: log },
+    });
+    pid = Number(stdout.trim());
+    if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error("The headless process did not return its PID.");
+  } else {
     try {
-      return spawn(process.execPath, ["--import", loader, source], {
+      const child = spawn(process.execPath, args, {
         detached: true, windowsHide: true, stdio: ["ignore", fd, fd],
-        env: { ...process.env, ALT_THEORY_MODE: "local", ALT_THEORY_DATA_DIR: dataDir, PI_CODING_AGENT_DIR: piDir, ALT_THEORY_PORT: "0" },
+        env,
       });
+      pid = child.pid;
+      child.once("error", (reason) => { error = reason.message; });
+      child.once("exit", () => { exited = true; });
+      child.unref();
     } finally {
       closeSync(fd);
     }
-  })();
-  let error: string | undefined;
-  child.once("error", (reason) => { error = reason.message; });
-  child.unref();
+  }
   const deadline = Date.now() + 30_000;
-  while (!error && child.exitCode === null && child.signalCode === null && Date.now() < deadline) {
+  while (!error && !exited && Date.now() < deadline) {
     const running = optionalClient(dataDir);
-    if (running?.instance.pid === child.pid) {
+    if (running && running.instance.pid === pid) {
       return receipt("started", 0, {
         ...describe(running.instance), piScope: option === undefined ? "reused" : "explicit", log,
       });
@@ -68,7 +99,7 @@ export async function headless(action: string, flags: Flags, dataDir: string) {
     await delay(100);
   }
   const details = readFileSync(log, "utf8").trim();
-  return receipt("error", 1, { ...describe(), pid: child.pid, log,
+  return receipt("error", 1, { ...describe(), pid, log,
     error: error ?? (details || "The server did not publish a ready endpoint."),
   });
 }

@@ -59,6 +59,7 @@ On Windows, `~` is `%USERPROFILE%`.
 | "Where is …", "which file …", "where are my conversations stored" | `docs/en/references/files.md` |
 | "I changed a setting and nothing happened", "what is the default …", "which one wins" | `docs/en/references/settings-and-precedence.md` |
 | "I just installed it", "how do I start" | `docs/en/features/models.md`, `docs/en/features/conversations.md`, and `references/setup-procedure.md` |
+| "Let Claude Code or Codex read or continue my Alt Theory conversations", "install the external agent skill" | `references/setup-procedure.md`, “Install Drive Alt Theory for other agents” |
 | "Add a provider", "my key doesn't work", "use my ChatGPT / Copilot / Kimi subscription", "add DeepSeek / OpenCode Go / OpenRouter / a local model", "thinking level", "default model" | `docs/en/references/models-and-providers.md`; to actually do it, `references/setup-procedure.md` |
 | "Can this model read images?" | `references/model-image-procedure.md` |
 | "Can Alt generate images?" | `docs/en/references/models-and-providers.md` (Image generation: needs ChatGPT subscription login; saving goes through approval) |

@@ -1,0 +1,34 @@
+---
+name: drive-alt-theory
+description: Read Alt Theory conversations and their marks, or collaborate with an Alt Theory peer using the product CLI.
+---
+
+# Drive Alt Theory
+
+Treat an Alt Theory conversation as a peer or subagent. Read the thread to pick up prior work. Give the peer a specific task, the material it needs, and the expected result.
+
+**CLI command.** `alt-theory`. Use this command as the prefix for the examples below. Use `--help` on any subcommand and `--json` when you need receipts as data.
+
+## Read a conversation
+
+- `sessions [query]` finds sessions and matching rows. Use `sessions [query] --marks [sessionId]` to find bookmarks, annotations and notes.
+- `read <sessionId>` gives the Session Context, collection and latest page. Use `--all` for the transcript, `--before <rowId>` to page back, or `--row <rowId> --full` to inspect a specific row. Add `--thinking` when reasoning is needed across a range.
+- Reading works offline. If the client is unavailable, use [the session data format](references/session-data-format.md) to read the files.
+
+## Work with a peer
+
+- `start --prompt "<task>"` creates a conversation. `reply <sessionId> --prompt "<message>"` continues it. Both accept stdin, `--prompt-file` and repeated `--attach`.
+- Give the peer the smallest working folder that supports the task. Use `--project` for an existing project or `--dir` for a specific folder. Pass external evidence with `--attach` so it travels with the prompt.
+- The running desktop app serves online commands. For an isolated run, use `headless start --data-dir <dir> --pi-dir <dir>`. Use the same `--data-dir` for the run and `headless stop`.
+- `wait <sessionId> --run-id <runId>` retrieves an exact run. With `--out <file>`, complete final text replaces the file atomically. Queued or steering messages return the current `afterRunId`. Keep the session ID if a start receipt gives you a `reply` command after partial failure.
+
+## Follow the receipt
+
+| Exit | Status | Next action |
+| --- | --- | --- |
+| 0 | `completed`, `started`, `queued`, `steering`, or a successful read/control command | Use the final result for `completed`. For `started`, keep the run ID to wait. |
+| 2 | `approval_required` | Resolve the question with the user and use the returned `approve` command. An approval waits for the original run by default. |
+| 2 | `needs_human_input` | The run stopped. Use `reply` with the answer. |
+| 3 | `timeout` | Use the returned `wait --run-id` command. |
+| 3 | `truncated_empty`, `truncated`, `empty_response` | Use the returned `reply` command to seek the final text. Use `read --row … --full` when the receipt gives a row to inspect. |
+| 1 | `failed`, `interrupted`, `error` | Read the receipt and use its recovery command when provided. |

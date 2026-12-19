@@ -116,6 +116,9 @@
     },
     "win": {
       "icon": "electron/assets/icon.ico",
+      "extraFiles": [
+        { "from": "electron/alt-theory.cmd", "to": "alt-theory.cmd" }
+      ],
       "target": [
         {
           "target": "dir",

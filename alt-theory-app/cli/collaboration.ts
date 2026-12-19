@@ -148,7 +148,8 @@ export async function send(client: Client, flags: Flags, sessionId?: string): Pr
       value(flags, "prompt") !== undefined ? " --prompt " + quote(value(flags, "prompt")!) : " --prompt \"<message>\"";
     const reply = commandPrefix(flags) + " reply " + quote(sessionId) + promptOption +
       files.map((file) => " --attach " + quote(file)).join("") + (skill ? " --skill " + quote(skill) : "") +
-      (approval === "stop" ? " --on-approval stop" : "") + (expectedTurnId ? " --steer " + quote(expectedTurnId) : "");
+      (approval === "stop" ? " --on-approval stop" : "") + (expectedTurnId ? " --steer " + quote(expectedTurnId) : "") +
+      (value(flags, "out") ? " --out " + quote(value(flags, "out")!) : "");
     return receipt("error", 1, {
       ...base, step, file: currentFile, error: failure(error), ...outputState(flags),
       next: retry ? reply : commandPrefix(flags) + " read " + quote(sessionId),

@@ -224,12 +224,16 @@ export function readConversationRows(
     const original = transcript.find((row) => row.rowId === anchor)!;
     const expanded = { ...original };
     if (original.role === "tool" && original.toolCallId) {
-      expanded.text = readToolResultText(dataDir, sessionId, original.toolCallId, original.entryId ?? undefined) ?? expanded.text;
+      if (original.success !== undefined) {
+        expanded.text = readToolResultText(dataDir, sessionId, original.toolCallId, original.entryId ?? undefined) ?? expanded.text;
+      }
       if (original.entryId) {
         expanded.toolInput = readToolInputText(dataDir, sessionId, original.toolCallId, original.entryId) ?? expanded.toolInput;
         const entry = readHistoryEntry(dataDir, sessionId, original.entryId);
         const ownerRows = entry ? buildTranscriptFromEntries([entry]) : [];
-        expanded.thinking = ownerRows.map((row) => row.thinking).filter(Boolean).join("\n") || undefined;
+        const visibleThinking = new Set(rows.filter((row) => row.thinking).map((row) => row.rowId));
+        expanded.thinking = ownerRows.filter((row) => !visibleThinking.has(row.rowId))
+          .map((row) => row.thinking).filter(Boolean).join("\n") || undefined;
       }
     }
     rows[index(anchor) - start] = expanded;

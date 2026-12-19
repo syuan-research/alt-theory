@@ -26,6 +26,13 @@ export interface HardwareAccelerationPreference {
   autoFallback: boolean;
 }
 
+export interface ExternalAgentSkillDestination {
+  id: string;
+  label: string;
+  path: string;
+  installed: boolean;
+}
+
 interface AltElectron {
   platform?: string;
   /** Restore, show and focus the native app window (e.g. notification click). */
@@ -34,6 +41,10 @@ interface AltElectron {
   pickFiles(): Promise<string[]>;
   revealPath(target: string): Promise<void>;
   openPath?(target: string): Promise<void>;
+  externalAgentSkill?: {
+    list(): Promise<ExternalAgentSkillDestination[]>;
+    install(id: string): Promise<ExternalAgentSkillDestination>;
+  };
   desktopFiles?: {
     locate(paths: string[]): Promise<string | null>;
     read(path: string, edit?: FileRef & { owner: FileOwner }): Promise<{
@@ -90,6 +101,10 @@ export function focusMainWindow(): boolean {
 
 export function desktopFiles() {
   return bridge()?.desktopFiles;
+}
+
+export function externalAgentSkill() {
+  return bridge()?.externalAgentSkill;
 }
 
 /** True when running inside the Electron bundle (native dialogs available).

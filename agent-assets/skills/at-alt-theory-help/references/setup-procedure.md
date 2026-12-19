@@ -22,3 +22,7 @@ definitions and skills worth copying, and ask what to bring across. Copy only
 the approved pieces into Alt Theory's own `~/.alt-theory/pi-agent/` or the
 shared skills directory. Never change Pi's source files and never create
 ongoing sync.
+
+## Install Drive Alt Theory for other agents
+
+Guide the user to **Settings → Skills & Prompts → For other agents**. Choose the shared skills folder or one of the detected agent-specific folders, then select **Install skill** or **Update skill**. The app shows the installed path and fills in the CLI command for this copy of Alt Theory. Ask the user to reload their other agent’s skills if it already has a conversation open.
