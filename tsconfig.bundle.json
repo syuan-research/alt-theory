@@ -15,6 +15,7 @@
   },
   "include": [
     "alt-theory-app/core/**/*.ts",
+    "alt-theory-app/cli/**/*.ts",
     "alt-theory-app/web-server/**/*.ts"
   ],
   "exclude": [

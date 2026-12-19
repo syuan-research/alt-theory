@@ -116,6 +116,12 @@ export function latestRunSnapshots(recordsDir: string): RunRecord[] {
   return [...latest.values()];
 }
 
+export function findSessionRun(recordsDir: string, runId?: string, branchId?: string): RunRecord | undefined {
+  const runs = latestRunSnapshots(recordsDir);
+  if (runId !== undefined) return runs.find((run) => run.runId === runId);
+  return branchId === undefined ? runs.at(-1) : runs.reverse().find((run) => run.branchId === branchId);
+}
+
 function runsPath(recordsDir: string): string {
   return join(recordsDir, "runs.jsonl");
 }

@@ -6,7 +6,8 @@ import {
 import { buildOutgoingPrompt } from "../shared/outgoing-prompt.js";
 import { pageBefore, transcriptWindow } from "../frontend/src/lib/transcriptWindow.js";
 import { TRANSCRIPT_PAGE_MAX, TRANSCRIPT_TAIL_ROWS } from "./limits.js";
-import { readAgentHistory, readVisibleTranscript } from "./session-store.js";
+import { readAgentHistory, readSessionSummary, readVisibleTranscript } from "./session-store.js";
+import { readConversationRows, type ReadOptions } from "./history-reading.js";
 import { adoptStagedAttachments, isStagedAttachment } from "./attachment-staging.js";
 import type { ApprovalResponse } from "./approval-bridge.js";
 import type { ExternalOrigin } from "./session-records.js";
@@ -166,6 +167,25 @@ export function createLocalAgentFacade(args: {
 
   return {
     createSession, preparePrompt, open, run, read, current, sendPrompt, respond, interrupt,
+    reading(sessionId: string, options: ReadOptions) {
+      const loaded = sessions.isLoaded(sessionId);
+      const history = loaded ? null : readAgentHistory(args.dataDir, sessionId);
+      if (!loaded && !history) throw new AgentRequestError(404, "SESSION_NOT_FOUND", "Unknown conversation.");
+      const snapshot = loaded ? sessions.getSnapshot(sessionId) : history!.snapshot;
+      const rows = loaded ? sessions.getTranscript(sessionId) : history!.messages;
+      const live = loaded && !options.before && !options.row ? sessions.getLiveRun(sessionId) : null;
+      return {
+        snapshot, run: run(sessionId),
+        summary: readSessionSummary(args.dataDir, sessionId, false),
+        view: readConversationRows(args.dataDir, sessionId, options, rows),
+        live: live ? {
+          text: live.events.map((event) => event.type === "assistant_delta" ? event.payload.text : "").join(""),
+          ...(options.thinking ? {
+            thinking: live.events.map((event) => event.type === "thinking_delta" ? event.payload.text : "").join(""),
+          } : {}),
+        } : null,
+      };
+    },
     timeline(sessionId: string, before?: string, limit = TRANSCRIPT_PAGE_MAX) {
       if (sessions.isLoaded(sessionId)) return before
         ? sessions.getTranscriptPage(sessionId, before, limit)

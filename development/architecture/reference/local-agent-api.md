@@ -29,6 +29,7 @@ Paths below are relative to `/api/external/v1`.
 | Create | `POST /sessions` | Send `settings` and optionally `externalOrigin`. Save the returned `sessionId`. |
 | Read a conversation | `GET /sessions/:sessionId` | Returns `snapshot`, `skills`, latest `run`, `pending` requests, a `transcript` window, and the `live` buffer. Optional query parameters: `tail` (1–200), `includeSkills=false`, `includeLive=false`. |
 | Read older messages | `GET /sessions/:sessionId/timeline` | Send `before` with a transcript row ID and optionally `limit` (1–200). If the row is unavailable, read the latest window again. |
+| Read with collections | `GET /sessions/:sessionId/reading` | Get the session snapshot, latest run, selected transcript and marks in one response. Supports `all`, `before`, `row`, `count`, `full`, `thinking`, and `export`. In-flight output is returned separately from settled rows. |
 | Change configuration | `PATCH /sessions/:sessionId/config` | Send one change described below. The response includes the current session snapshot. |
 | Upload a file | `POST /attachments` | Upload multipart field `file`. Put the returned `attachment` value in the prompt's `attachments` array. |
 | Send | `POST /sessions/:sessionId/prompts` | Send `text` with optional `skill`, `attachments`, `interactionMode`, or `expectedTurnId`. |
@@ -99,3 +100,10 @@ the server retrieves the text on demand, even after later turns.
 
 The route implementation is in `alt-theory-app/web-server/external-agent-routes.ts`.
 The end-to-end client flow is in `backend-server.integration.ts`.
+
+The source CLI runs via `npm run alt-theory -- <command>`. It uses
+`history-reading.ts` for offline reading and search. The model tools apply
+conversation access checks before using the same functions. For online
+collaboration the CLI uses the local instance record and the routes above.
+Use `alt-theory wait <sessionId> --run-id <runId>` after a timeout. A successful
+run with final text can write `--out` atomically, after the run settles.

@@ -22,6 +22,8 @@ export interface ViewSelection {
     | { from?: string; to?: string };
   /** Kinds kept; all when absent. */
   kinds?: readonly ViewKind[];
+  /** Keep selected thinking-only rows as anchors when thinking is hidden. */
+  keepEmptyAssistant?: ReadonlySet<string>;
   /** Per-kind character cap; the cut is marked with the count left out. */
   maxChars?: Partial<Record<ViewKind, number>>;
   /** With `range.last`: at most this many rows of a kind, the latest kept;
@@ -85,7 +87,7 @@ export function selectRows(all: readonly TranscriptMessage[], selection: ViewSel
       out.text = fit(row.text, "assistant");
       if (row.thinking && has("thinking")) out.thinking = fit(row.thinking, "thinking");
       else delete out.thinking;
-      if (!out.text.trim() && !out.thinking) return;
+      if (!out.text.trim() && !out.thinking && !selection.keepEmptyAssistant?.has(out.rowId ?? "")) return;
     } else if (kind === "tool") {
       const result = has("toolResult") ? toolResultOf(row) : "";
       out.text = result ? fit(result, "toolResult") : "";

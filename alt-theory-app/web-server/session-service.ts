@@ -131,6 +131,7 @@ import {
 import { loadInstructionAsset } from "./instruction-assets.js";
 import {
   appendRunRecord,
+  findSessionRun,
   latestRunSnapshots,
   runInterruptionCause,
   runOutcome,
@@ -2990,10 +2991,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     const recordsDir = managed?.manifest.recordsDir ?? getSessionDirs(this.config.dataDir, sessionId)?.recordsDir;
     if (!recordsDir) return null;
     const unattended = managed?.unattendedRun;
-    const runs = latestRunSnapshots(recordsDir);
-    const latest = runId === undefined
-      ? runs.reverse().find((run) => run.branchId === (managed?.branchId ?? "main"))
-      : runs.find((run) => run.runId === runId);
+    const latest = findSessionRun(recordsDir, runId, managed?.branchId);
     if (!latest) return null;
     const humanInput = latest.humanInput ?? (unattended?.runId === latest.runId ? unattended.humanInput : undefined);
     const entryId = latest.turnOutcome?.finalAssistantEntryId;

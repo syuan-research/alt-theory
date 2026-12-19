@@ -56,6 +56,8 @@ export function ownLocalAgentInstance(dataDir: string, mode: LocalAgentMode, app
             host: address.address,
             port: address.port,
             mode,
+            ...(mode === "headless" && process.env.PI_CODING_AGENT_DIR
+              ? { piDir: process.env.PI_CODING_AGENT_DIR } : {}),
             startedAt,
             appVersion,
             token,

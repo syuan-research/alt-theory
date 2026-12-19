@@ -103,6 +103,7 @@ export interface SessionSummary {
   provider: string | null;
   model: string | null;
   thinkingLevel?: string | null;
+  effectiveThinking?: AssemblyManifest["effectiveThinking"];
   contextUsage?: SessionMetrics["contextUsage"];
   messageCount: number | null;
   turnCount: number | null;
@@ -220,8 +221,8 @@ export function withChangesProjectionCounts<T>(
   }
 }
 
-export function listSessionSummaries(dataDir: string): SessionListResponse {
-  return listSessionSummariesByDeletion(dataDir, false);
+export function listSessionSummaries(dataDir: string, { writeCache = true } = {}): SessionListResponse {
+  return listSessionSummariesByDeletion(dataDir, false, writeCache);
 }
 
 export function listDeletedSessionSummaries(dataDir: string): SessionListResponse {
@@ -244,11 +245,12 @@ export function listDeletedSessionSummaries(dataDir: string): SessionListRespons
 function listSessionSummariesByDeletion(
   dataDir: string,
   deleted: boolean,
+  writeCache = true,
 ): SessionListResponse {
   const resolvedDataDir = resolve(dataDir);
   return {
     dataDir: resolvedDataDir,
-    sessions: allSessionSummaries(resolvedDataDir).filter(
+    sessions: allSessionSummaries(resolvedDataDir, writeCache).filter(
       (summary) => Boolean(summary.deletedAt) === deleted,
     ),
   };
@@ -1147,6 +1149,7 @@ interface SessionSummaryRead {
 function readSessionSummaryEntry(
   dataDir: string,
   sessionId: string,
+  writeCache = true,
 ): SessionSummaryRead {
   // A purged tombstone (permanent delete / retention expiry) is neither an
   // active conversation nor a Trash entry; recognize it from deleted.json
@@ -1165,18 +1168,19 @@ function readSessionSummaryEntry(
         ? relative(sessionRoot, parts.sessionFile)
         : parts.sessionFile)
     : null;
-  const summary = buildSummary(sessionId, parts);
+  const summary = buildSummary(sessionId, parts, writeCache);
   if (!isDurableCatalogSession(summary, parts)) {
     return { summary: null, sessionFileRef };
   }
   return { summary, sessionFileRef };
 }
 
-function readSessionSummary(
+export function readSessionSummary(
   dataDir: string,
   sessionId: string,
+  writeCache = true,
 ): SessionSummary | null {
-  return readSessionSummaryEntry(dataDir, sessionId).summary;
+  return readSessionSummaryEntry(dataDir, sessionId, writeCache).summary;
 }
 
 /** Session directory names under sessions/, no summary build — for deletion
@@ -1387,11 +1391,11 @@ function projectCatalog(rows: Iterable<SessionSummary | null>): SessionSummary[]
   return withLineage(summaries.sort(compareSessionActivity));
 }
 
-function allSessionSummaries(dataDir: string): SessionSummary[] {
+function allSessionSummaries(dataDir: string, writeCache = true): SessionSummary[] {
   const root = resolve(dataDir);
   const catalog = sessionCatalogs.get(root);
-  if (!catalog) {
-    return projectCatalog(listSessionDirIds(root).map((id) => readSessionSummary(root, id)));
+  if (!catalog || !writeCache) {
+    return projectCatalog(listSessionDirIds(root).map((id) => readSessionSummary(root, id, writeCache)));
   }
 
   // Directory changes can add or drop conversation folders. Only the names
@@ -1637,14 +1641,14 @@ function readSessionParts(
   };
 }
 
-function buildSummary(sessionId: string, parts: SessionParts): SessionSummary {
+function buildSummary(sessionId: string, parts: SessionParts, writeCache = true): SessionSummary {
   const createdAt = parts.v4Session?.createdAt ?? parts.manifest?.createdAt ?? null;
   const warnings = [...parts.state.warnings];
   if (!parts.manifest) warnings.push("assembly manifest is missing");
   const runs = readRunRecords(parts.recordsDir);
   const emptyExternal = !parts.sessionFile && parts.manifest && isUnstartedExternalSession(parts.v4Session, runs);
   if (!parts.sessionFile && !emptyExternal) warnings.push("Pi session JSONL is missing");
-  const { alias, snippet } = readSessionDisplayName(parts);
+  const { alias, snippet } = readSessionDisplayName(parts, writeCache);
 
   return {
     sessionId,
@@ -1666,6 +1670,9 @@ function buildSummary(sessionId: string, parts: SessionParts): SessionSummary {
     kbDomain: parts.manifest?.kb?.domain ?? parts.manifest?.kbDomain ?? null,
     provider: parts.manifest?.provider ?? null,
     model: parts.manifest?.model ?? null,
+    ...(parts.manifest?.effectiveThinking
+      ? { effectiveThinking: parts.manifest.effectiveThinking }
+      : {}),
     ...(parts.v4Session?.modelOverride?.thinkingLevel
       ? { thinkingLevel: parts.v4Session.modelOverride.thinkingLevel }
       : {}),
@@ -1694,7 +1701,7 @@ function buildSummary(sessionId: string, parts: SessionParts): SessionSummary {
   };
 }
 
-function readSessionDisplayName(parts: SessionParts): {
+function readSessionDisplayName(parts: SessionParts, writeCache: boolean): {
   alias: string;
   snippet: string;
 } {
@@ -1710,7 +1717,7 @@ function readSessionDisplayName(parts: SessionParts): {
   } catch {
     // Optional metadata; fall back to the first user message.
   }
-  if (!parts.sessionFile) return { alias: "", snippet: "" };
+  if (!parts.sessionFile || statSync(parts.sessionFile, { throwIfNoEntry: false })?.size === 0) return { alias: "", snippet: "" };
   // The snippet is kept on the v4 header, keyed by the leaf the transcript
   // uses, so list and guard reads parse the Pi JSONL only after the branch
   // moved — not on every read (perf plan WP 1.1).
@@ -1729,7 +1736,7 @@ function readSessionDisplayName(parts: SessionParts): {
     ).transcript.find((message) => message.role === "user");
     const text = String(first?.text ?? "").trim().replace(/\s+/g, " ");
     const snippet = text.length > 32 ? `${text.slice(0, 32)}...` : text;
-    if (header) writeSessionSnippet(parts.recordsDir, snippet, leafId);
+    if (header && writeCache) writeSessionSnippet(parts.recordsDir, snippet, leafId);
     return { alias: "", snippet };
   } catch {
     return { alias: "", snippet: "" };

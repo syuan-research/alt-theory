@@ -311,6 +311,19 @@ export function externalAgentRoutes(args: {
       ...(includeLive ? { live: full.live } : {}),
     });
   }));
+  routes.get("/sessions/:sessionId/reading", accessible((id, req, res) => {
+    const count = req.query.count === undefined ? undefined : Number(req.query.count);
+    if (count !== undefined && (!Number.isInteger(count) || count < 0 || count > 200)) invalid("Use a count between 0 and 200.");
+    res.json(facade.reading(id, {
+      count,
+      row: optionalText(req.query.row, "row"),
+      before: optionalText(req.query.before, "before"),
+      full: optionalBoolFlag(req.query.full, "full"),
+      all: optionalBoolFlag(req.query.all, "all"),
+      thinking: optionalBoolFlag(req.query.thinking, "thinking"),
+      export: optionalBoolFlag(req.query.export, "export"),
+    }));
+  }));
   routes.get("/sessions/:sessionId/timeline", accessible((id, req, res) => {
     const before = optionalText(req.query.before, "before");
     const limit = req.query.limit === undefined ? undefined : Number(req.query.limit);

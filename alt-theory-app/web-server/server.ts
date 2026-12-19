@@ -180,7 +180,7 @@ import { externalAgentRoutes } from "./external-agent-routes.js";
 import { ownLocalAgentInstance, type LocalAgentMode } from "./instance-discovery.js";
 import { AgentRequestError, createLocalAgentFacade } from "./local-agent-facade.js";
 import { patchMarks, readMarks, writeMarks, readBookmarks, writeBookmark, readSessionAnnotations } from "./session-marks.js";
-import { latestMessage, markedItems } from "./history-tools.js";
+import { latestMessage, markedItems } from "./history-reading.js";
 import { reviewerRecommendations } from "./reviewer-recommendations.js";
 import {
   readSubagentConfig,

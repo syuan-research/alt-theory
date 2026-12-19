@@ -21,7 +21,7 @@ const steps = [
   {
     name: "unit",
     display:
-      "tsx --test alt-theory-app/core/**/*.test.ts alt-theory-app/web-server/**/*.test.ts",
+      "tsx --test alt-theory-app/core/**/*.test.ts alt-theory-app/web-server/**/*.test.ts alt-theory-app/cli/**/*.test.ts",
     argv: [
       process.execPath,
       [
@@ -29,15 +29,16 @@ const steps = [
         "--test",
         "alt-theory-app/core/**/*.test.ts",
         "alt-theory-app/web-server/**/*.test.ts",
+        "alt-theory-app/cli/**/*.test.ts",
       ],
     ],
   },
   {
     name: "integration",
-    display: "tsx --test alt-theory-app/web-server/backend-server.integration.ts",
+    display: "tsx --test --test-concurrency=1 alt-theory-app/web-server/backend-server.integration.ts alt-theory-app/cli/cli.integration.ts",
     argv: [
       process.execPath,
-      [tsx, "--test", "alt-theory-app/web-server/backend-server.integration.ts"],
+      [tsx, "--test", "--test-concurrency=1", "alt-theory-app/web-server/backend-server.integration.ts", "alt-theory-app/cli/cli.integration.ts"],
     ],
   },
 ];
