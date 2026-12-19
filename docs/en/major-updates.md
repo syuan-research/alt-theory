@@ -1,8 +1,7 @@
 **v2.4.0 Beta · 2026-12**
-- [Coordination] Other local agent tools can now read and continue your Alt Theory conversations, with one-click skill setup under Settings → Skills & Prompts → For other agents
-- [Permissions and safety] Agents now move deleted drafts and output folders to your computer's Trash, and approval prompts add plain explanations alongside command details with optional decline notes
-- [Models] Smart approval, auto-naming, and context compaction now share a single Helper model under Settings → General with per-task overrides
-- [Interface] Redesigned bookmark cards with a single-row filter bar, inline images that open larger when clicked, right-pane main-folder search, and three updated built-in writing skills
+- [Skills] Upgraded three built-in skills used by default: readable prose for work documents, academic writing and revision for manuscripts and proposals, and prompt and skill writing for agent instructions
+- [Coordination] Other local agent tools can now read and continue your Alt Theory conversations, with one-click setup under Settings → Skills & Prompts → For other agents
+- [Other new and fixed] Added a Windows installer alongside the portable folder build, with desktop and Start menu shortcuts; upgrading or uninstalling preserves your conversations and settings
 
 **v2.3.0 Beta · 2026-12**
 - [Skills] Save recurring instructions as reusable prompts from conversations, bookmarks, or files, ask Alt to refine them, and pin prompts and personal skills to the Steer bar above the composer; Settings adds on-demand scanning for local skill folders and side-pane reading and editing

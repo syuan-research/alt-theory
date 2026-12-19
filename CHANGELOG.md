@@ -30,7 +30,11 @@ This update lets other agent tools read and continue your Alt Theory conversatio
 
 ### Skills
 
-- The built-in writing skills are reorganized into three guides for everyday work documents, academic writing, and writing prompts or skills, replacing the previous editing skill.
+These three skills replace the previous editing skill and are used by default.
+
+- Added a readable prose skill for reports, memos, and plans that keeps structure clear, avoids patched rewrites, and trims filler.
+- Added an academic writing skill for manuscripts, chapters, and proposals supporting light edits, restructuring, and flow checks while keeping citations and notes intact.
+- Added a prompt and skill writing skill for drafting and refining prompts, roles, and skills without stacking defensive patches.
 
 ### Other new and fixed
 
