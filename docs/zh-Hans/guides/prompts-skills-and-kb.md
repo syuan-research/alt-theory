@@ -31,7 +31,7 @@ Alt Theory 内置了一批面向研究协作与人机对齐的技能，平时不
 
 - **对齐与纠偏**：默认固定在「引导」栏上的 `adaptive-aligning`、`show-working-understanding`、`clear-misunderstanding` 和 `guided-next-steps`。点击一次在接下来五轮对话内生效，再次点击可以锁定为持续生效。
 - **计划与收尾**：跨阶段工作用 `adaptive-planning` 维护计划记录，只把当下确定的步骤写细，将后续方向标为暂定，避免新对话把旧计划当作死板契约机械执行。对话收尾或需要交接时可以使用 `conversation-summary`。
-- **写作与文档处理**：接近定稿的文字润色使用 `precise-edit`，尽量不动原有结构与口吻。遇到 Word、PowerPoint、Excel、PDF 和 Markdown 互转时使用 `doc-convert`。
+- **写作与文档处理**：面向人阅读的工作文档使用 `readable-prose`；学术文稿的克制润色或粗稿结构调整使用 `academic-writing`；编写或修改提示词、技能与角色设定使用 `prompt-and-skill-writing`；遇到 Word、PowerPoint、Excel、PDF 和 Markdown 互转时使用 `doc-convert`。
 
 ### 加入和制作自己的技能
 

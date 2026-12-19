@@ -36,8 +36,10 @@ Well-aligned conversations are more likely to grow into long-term collaborators 
 - **Planning (`adaptive-planning`)**: builds a plan record for multi-stage, uncertain work. It writes only what is settled in detail, marks future directions as provisional, stays ready to reflect and revise with you, and links the related outputs. The plan, its revisions, and its execution record together become the exploration's high-level archive. Without this skill, models easily write plans as rigid contracts that a new or re-compacted conversation executes mechanically from disk, even when the steps have long drifted from what you need.
 - **Conversation summary (`conversation-summary`)**: summarizes the current conversation as a Markdown document, or as a handoff note, saved in the conversation's working folder.
 
-### 3. Writing
-- **Precise edit (`precise-edit`)**: for text close to final. It makes restrained language polish only, without touching the author's structure, voice, or intent.
+### 3. Writing and instructions
+- **Readable prose (`readable-prose`)**: for human-readable working documents (reports, memos, plans, analyses, and summaries), keeping structure clear, scannable, and free of AI slop.
+- **Academic writing (`academic-writing`)**: replaces the earlier `precise-edit` skill; unifies restrained language editing of near-final academic manuscripts, structural revision of rough drafts, and language/flow review.
+- **Prompt and skill writing (`prompt-and-skill-writing`)**: for drafting, diagnosing, and refining agent-facing prompts, skills, roles, and project instructions.
 
 ### 4. Tools and retrieval
 These skills call external tools to extend capability:

@@ -50,7 +50,7 @@ Alt Theory 針對的是研究者長期使用 AI 時反覆碰到的幾處瓶頸�
 ### 固定常用做法：提示詞、技能、角色與知識庫
 
 - **常用提示詞與引導欄**：從任意已發訊息、收藏夾條目或右欄 `.md` 檔案點擊「存為提示詞」（也可請 Alt 精簡為通用版本），或直接將 `.md` / `.txt` 檔案拖到輸入框上方的單行或兩行「引導」欄，點擊即可原樣隨本輪訊息發出。
-- **內置與個人技能**：內置面向研究協作與對齊的技能（`adaptive-aligning`、`show-working-understanding`、`clear-misunderstanding`、`adaptive-planning`、`precise-edit`、`knowledge-base`、`doc-convert`、`alt-theory-help` 等）。支援只讀掃描本機其他工具的技能目錄，並在設定頁右側直接檢視和編輯個人技能。
+- **內置與個人技能**：內置面向研究協作、對齊與寫作的技能（`adaptive-aligning`、`show-working-understanding`、`clear-misunderstanding`、`adaptive-planning`、`readable-prose`、`academic-writing`、`prompt-and-skill-writing`、`knowledge-base`、`doc-convert`、`alt-theory-help` 等）。支援只讀掃描本機其他工具的技能目錄，並在設定頁右側直接檢視和編輯個人技能。
 - **角色（Role）**：當整條對話都需要保持統一的互動立場、輸出解釋習慣或預設技能搭配時，可按對話選用或自訂角色。
 - **可讀的本地知識庫**：透過內置的 `knowledge-base` 技能，將論文整理為保留核心發現、方法細節、省略說明與原文連結的 Markdown 總結（篇幅約壓縮至原文八分之一），存放在便於分享的普通資料夾中。
 

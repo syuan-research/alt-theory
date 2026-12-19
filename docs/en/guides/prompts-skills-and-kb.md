@@ -31,7 +31,7 @@ Alt Theory ships with bundled skills built for research collaboration and humanâ
 
 - **Alignment and course correction**: `adaptive-aligning`, `show-working-understanding`, `clear-misunderstanding`, and `guided-next-steps`, pinned to **Steer** by default. One tap keeps a skill active for the next five turns; a second tap locks it on continuously.
 - **Planning and handoff**: `adaptive-planning` maintains a plan record across stagesâ€”detailing only what is settled now and marking later directions as provisional so new conversations do not execute stale plans as rigid contracts. `conversation-summary` wraps up a conversation or prepares a handoff note.
-- **Writing and documents**: `precise-edit` handles restrained polish on near-final text without disturbing your structure or voice. `doc-convert` converts between Word, PowerPoint, Excel, PDF, and Markdown.
+- **Writing and documents**: `readable-prose` writes, restructures, and reviews working documents; `academic-writing` handles both restrained polish on near-final manuscripts and structural revision of rough drafts; `prompt-and-skill-writing` drafts and refines prompts, skills, and roles; `doc-convert` converts between Word, PowerPoint, Excel, PDF, and Markdown.
 
 ### Adding and creating your own skills
 

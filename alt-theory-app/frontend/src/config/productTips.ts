@@ -276,10 +276,22 @@ export const BUNDLED_SKILL_GUIDES: BundledSkillGuide[] = [
     summary: localized("Lay out concrete next options after finishing a stage of work."),
   },
   {
-    name: "at-precise-edit",
-    label: localized("Precise edit"),
-    trigger: "/at-precise-edit",
-    summary: localized("Change only the passages you marked while leaving the rest of the document untouched."),
+    name: "at-readable-prose",
+    label: localized("Readable prose"),
+    trigger: "/at-readable-prose",
+    summary: localized("Write, structure, revise, and review human-readable work documents so they stay clear and free of AI slop."),
+  },
+  {
+    name: "at-academic-writing",
+    label: localized("Academic writing"),
+    trigger: "/at-academic-writing",
+    summary: localized("Edit near-final academic prose, restructure rough manuscript drafts, and run language or flow reviews."),
+  },
+  {
+    name: "at-prompt-and-skill-writing",
+    label: localized("Prompt and skill writing"),
+    trigger: "/at-prompt-and-skill-writing",
+    summary: localized("Write, diagnose, and refine prompts, skills, roles, and project instructions for agents."),
   },
   {
     name: "at-knowledge-base",

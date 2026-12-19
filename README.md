@@ -50,7 +50,7 @@ Alt Theory is shaped around recurring bottlenecks in real research with AI:
 ### Reusable practices: Prompts, Skills, Roles, and Knowledge Bases
 
 - **Saved prompts & Steer bar**: turn any sent message, bookmark, or `.md` file into a reusable prompt—optionally refined by Alt—or drop `.md`/`.txt` files onto the one-row or two-row **Steer** bar to send verbatim on demand.
-- **Built-in and personal Skills**: includes research alignment and workflow skills (`adaptive-aligning`, `show-working-understanding`, `clear-misunderstanding`, `adaptive-planning`, `precise-edit`, `knowledge-base`, `doc-convert`, `alt-theory-help`). Scan existing local skill folders from other tools and inspect or edit skills in Settings.
+- **Built-in and personal Skills**: includes research alignment, writing, and workflow skills (`adaptive-aligning`, `show-working-understanding`, `clear-misunderstanding`, `adaptive-planning`, `readable-prose`, `academic-writing`, `prompt-and-skill-writing`, `knowledge-base`, `doc-convert`, `alt-theory-help`). Scan existing local skill folders from other tools and inspect or edit skills in Settings.
 - **Roles**: set a standing stance, explanation style, or default skill habit across every turn of a conversation.
 - **Human-readable Knowledge Bases**: the bundled `knowledge-base` skill distills papers into structured Markdown summaries (about one-eighth the length of the original, noting omissions and linking source PDFs) stored in ordinary shareable folders.
 
