@@ -29,6 +29,9 @@ workspace layout from this public file.
 - `alt-theory-app/web-server/` owns HTTP, WebSocket, auth, local configuration,
   and static frontend serving.
 - `alt-theory-app/frontend/` owns the current React frontend.
+- `alt-theory-app/cli/` (plus desktop `--cli` / `alt-theory.cmd`) owns the
+  product CLI; `agent-assets/external-skill/drive-alt-theory/` stays pure
+  Markdown without embedded scripts; `~/.alt-theory/data/` holds user data only.
 - `agent-assets/` contains runtime-loaded product assets. Do not treat it as
   contributor documentation or move it under `development/`.
 - Treat Pi packages as upstream dependencies. Never patch installed or vendored
@@ -85,6 +88,11 @@ and launch checks.
   Access to conversations goes through `web-server/access-policy.ts`; never
   add an inline access rule to a route.
 - Do not weaken approval, workspace, or path guards to make a test pass.
+- `read-only` is for traditional chatbot users, not an external-agent
+  sandbox—do not use it in external-agent designs or examples.
+- Users are non-programmer researchers: keep UI copy free of shell/dev jargon
+  and alarmist phrasing, and verify existing permission rationale before adding
+  safety gates.
 
 ## Change Discipline
 
