@@ -84,9 +84,9 @@ export function fileMenuItems(
   };
   return [
     ...(options?.extraTop ?? []),
-    ...(isPromptTextFile ? [{ label: t("Save as prompt"), icon: "ph-note-pencil", onSelect: saveFileAsPrompt }] : []),
+    ...(isPromptTextFile ? [{ label: t("Save as prompt"), icon: "ph-chat-centered-text", onSelect: saveFileAsPrompt }] : []),
     { label: t("Copy path"), icon: "ph-copy", onSelect: () => void copyText(path) },
-    ...(showInTree ? [{ label: t("Show in file tree"), icon: "ph-tree-structure", onSelect: showInTree }] : []),
+    ...(showInTree ? [{ label: t("Show in file tree"), icon: "ph-tree-view", onSelect: showInTree }] : []),
     { label: t("Open with default app"), icon: "ph-arrow-square-out", onSelect: openDefault },
     { label: t("Show in file manager"), icon: "ph-folder-open", onSelect: () => void revealPath(path) },
     ...(options?.onRename ? [{ label: t("Rename"), icon: "ph-pencil-simple", onSelect: options.onRename }] : []),

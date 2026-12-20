@@ -143,7 +143,7 @@ export function useSessionActions() {
           }] : []),
           {
             label: t("Copy Session ID"),
-            icon: "ph-identification-card",
+            icon: "ph-link-simple",
             onSelect: () => void copyText(sessionId),
           },
         ];
@@ -199,7 +199,7 @@ export function useSessionActions() {
         }] : []),
         {
           label: pinned ? t("Unpin") : t("Pin"),
-          icon: pinned ? "ph-push-pin-slash" : "ph-push-pin",
+          icon: "ph-push-pin",
           onSelect: () => app.togglePin(session.sessionId),
         },
         ...(canShowInList ? [{
@@ -208,7 +208,7 @@ export function useSessionActions() {
           onSelect: () => void main.setRelatedSessionListed(session.sessionId, true),
         }] : canHideFromList ? [{
           label: t("Hide from conversation list"),
-          icon: "ph-list-minus",
+          icon: "ph-list-plus",
           onSelect: () => void main.setRelatedSessionListed(session.sessionId, false),
         }] : []),
         ...(app.sessionIndex.canTakeMainline(session) ? [{
@@ -226,7 +226,7 @@ export function useSessionActions() {
         }] : []),
         {
           label: t("Duplicate"),
-          icon: "ph-copy",
+          icon: "ph-files",
           onSelect: () => main.duplicateSession(session.sessionId),
         },
         {
@@ -249,7 +249,7 @@ export function useSessionActions() {
         },
         {
           label: t("Copy Session ID"),
-          icon: "ph-identification-card",
+          icon: "ph-link-simple",
           onSelect: () => void copyText(session.sessionId),
         },
         {

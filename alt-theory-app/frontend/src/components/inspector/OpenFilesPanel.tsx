@@ -142,7 +142,7 @@ export function OpenFilesPanel() {
           <div className="open-file-list-head">
             {sessionId || workspacePrimaryDir ? (
               <button type="button" className="flat" disabled={creatingNote} onClick={() => void newNote()}>
-                <i className="ph ph-plus" aria-hidden="true" /> {t("New note")}
+                <i className="ph ph-file-plus" aria-hidden="true" /> {t("New note")}
               </button>
             ) : <span />}
             {files.length > 1 ? (

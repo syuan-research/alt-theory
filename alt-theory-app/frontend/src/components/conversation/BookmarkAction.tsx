@@ -101,7 +101,7 @@ export function BookmarkAction({ row }: { row: string }) {
               { label: t("Bookmark"), icon: "ph-bookmark-simple", onSelect: () => void openEditor(source) },
               ...(bookmark ? [{
                 label: t("Remove bookmark"),
-                icon: "ph-bookmark-simple-slash",
+                icon: "ph-bookmark",
                 onSelect: () => {
                   setBusy(true);
                   void setBookmark(sessionId, row, null).catch(report).finally(() => setBusy(false));
@@ -109,7 +109,7 @@ export function BookmarkAction({ row }: { row: string }) {
               }] : []),
               ...(promptText ? [{
                 label: t("Save as prompt"),
-                icon: "ph-note-pencil",
+                icon: "ph-chat-centered-text",
                 onSelect: () => openPromptQuickSave({ body: promptText, fromChat: true, pinByDefault: true }),
               }] : []),
               // The model reads this back in one call (read_conversation).

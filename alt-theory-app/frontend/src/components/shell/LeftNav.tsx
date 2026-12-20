@@ -777,7 +777,7 @@ function UserNav({ onImport }: { onImport: () => void }) {
               data-tip={conv.workspacePrimaryDir ?? t("Standalone conversations")}
               onClick={(event) => {
                 const items: ContextMenuItem[] = [
-                  { label: t("Import conversations…"), icon: "ph-download-simple", onSelect: onImport },
+                  { label: t("Import conversations…"), icon: "ph-arrow-square-in", onSelect: onImport },
                   { label: t("Add project…"), icon: "ph-folder-plus", onSelect: () => void addFolder() },
                   {
                     label: t("Standalone conversations"),

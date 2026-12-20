@@ -274,7 +274,7 @@ export function WorkspaceTree() {
             data-tip={t("New note")}
             onClick={() => setNaming({ from: null, name: `${t("Untitled {date}", { date: fileNameDate(new Date(), currentLang()) })}.md` })}
           >
-            <i className="ph ph-note-pencil" aria-hidden="true" />
+            <i className="ph ph-file-plus" aria-hidden="true" />
           </button>
         ) : null}
         {...(!recent && (workingFolders.some((folder) => folder.available && !folder.managed) || (entries?.length ?? 0) > 0)

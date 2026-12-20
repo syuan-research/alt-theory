@@ -373,7 +373,7 @@ export function MarksPanel() {
       },
       {
         label: t("Insert into composer"),
-        icon: "ph-arrow-square-in",
+        icon: "ph-cursor-text",
         onSelect: () => conv.setDraftText((current) => appendDraft(current, markAgentPointer(item))),
       },
       {
@@ -392,7 +392,7 @@ export function MarksPanel() {
       },
       {
         label: t("Copy source ID"),
-        icon: "ph-identification-card",
+        icon: "ph-link-simple",
         onSelect: () => void copyText(markSourceId(item)),
       },
       {
@@ -413,7 +413,7 @@ export function MarksPanel() {
       },
       {
         label: t("Save as prompt"),
-        icon: "ph-bookmark-simple",
+        icon: "ph-chat-centered-text",
         onSelect: () => saveAsPrompt(item),
       },
       {

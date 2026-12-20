@@ -628,7 +628,7 @@ export function Composer({ variant, placement = "center" }: {
                 aria-label={t("Save draft as prompt")}
                 onClick={() => openPromptQuickSave({ body: draft.trim(), fromChat: variant === "live", pinByDefault: true })}
               >
-                <i className="ph ph-note-pencil" aria-hidden="true" />
+                <i className="ph ph-chat-centered-text" aria-hidden="true" />
               </button>
             ) : null}
             {/* First-level attach, in every conversation. */}

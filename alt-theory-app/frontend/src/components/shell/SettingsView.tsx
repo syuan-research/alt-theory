@@ -1861,7 +1861,7 @@ function SkillsPanel({
                 })
               }
             >
-              <i className="ph ph-plus" /> {t("Add skill folder")}
+              <i className="ph ph-folder-plus" /> {t("Add skill folder")}
             </button>
           </div>
         </div>
@@ -2456,7 +2456,7 @@ function RoleKbPanel({
             <p>{t("Knowledge sets supplement domain knowledge. Alt consults them first.")}</p>
           </div>
           <button className="flat" onClick={addKbDir}>
-            <i className="ph ph-plus" aria-hidden="true" /> {t("Add knowledge folder")}
+            <i className="ph ph-folder-plus" aria-hidden="true" /> {t("Add knowledge folder")}
           </button>
         </div>
         <ul className="asset-list">
@@ -2890,7 +2890,7 @@ function WorkingFoldersPanel() {
                 )}
                 <span className="sp" />
                 <button className="flat" onClick={() => addCompanion(project)}>
-                  <i className="ph ph-plus" aria-hidden="true" /> {t("Add a folder")}
+                  <i className="ph ph-folder-plus" aria-hidden="true" /> {t("Add a folder")}
                 </button>
               </div>
               <div className="sf">
@@ -2940,7 +2940,7 @@ function WorkingFoldersPanel() {
             <p>{t("Cross-project folders. Choose whether each folder is indexed in Assets only, read-only in chats, or readable and writable in chats.")}</p>
           </div>
           <button className="flat" onClick={addGlobal} disabled={!folders}>
-            <i className="ph ph-plus" aria-hidden="true" /> {t("Add a folder")}
+            <i className="ph ph-folder-plus" aria-hidden="true" /> {t("Add a folder")}
           </button>
         </div>
         {folders?.global.map((folder) => {

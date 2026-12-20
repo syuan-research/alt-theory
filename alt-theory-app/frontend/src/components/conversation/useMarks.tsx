@@ -141,7 +141,7 @@ export function useMarks(
       ...(color ? [swatches((kind) => recolorMark(sessionId!, color, kind).catch(onError), color.kind)] : []),
       {
         label: target.note ? t("Edit note") : t("Add note"),
-        icon: "ph-note-pencil",
+        icon: "ph-pencil-simple",
         separator: Boolean(color),
         onSelect: () => {
           const row = host.querySelector<HTMLElement>(`[data-mark-row="${CSS.escape(target.row)}"]`);
