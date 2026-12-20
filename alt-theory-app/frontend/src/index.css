@@ -1065,7 +1065,7 @@
   .agent-tool-fields dt { color: var(--text-3); white-space: nowrap; }
   .agent-tool-fields dd { margin: 0; }
   .find-bar .find-more { white-space: nowrap; font-size: var(--fs-secondary); }
-  .msg { max-width: 660px; margin: 0 auto var(--space-column); padding: 0 var(--space-column); display: flex; flex-direction: column; }
+  .msg { max-width: 660px; margin: 0 auto var(--space-block); padding: 0 var(--space-column); display: flex; flex-direction: column; }
   .msg .who { font-size: var(--fs-secondary); color: var(--text-3); margin-bottom: var(--space-hair); }
   .msg.user { align-items: flex-end; }
   .msg.user .who { align-self: flex-end; }
@@ -1074,20 +1074,20 @@
   .msg.user .bubble { margin-left: auto; max-width: 82%; width: fit-content; background: var(--card-2); border-radius: var(--r-md); padding: var(--space-control) var(--space-control); }
   .msg.assistant .bubble { padding: 0 var(--space-hair); color: var(--ink-soft); }
   /* one grey line under a reply that did not finish (Pi stopReason) */
-  .reply-stop { max-width: 660px; margin: -14px auto var(--space-column); padding: 0 var(--space-column); font-size: var(--fs-secondary); color: var(--text-2); }
+  .reply-stop { max-width: 660px; margin: 0 auto var(--space-block); padding: 0 var(--space-column); font-size: var(--fs-secondary); color: var(--text-2); }
   .reply-stop .link-btn { background: none; border: none; margin-left: var(--space-tight); padding: 0; font: inherit; color: var(--blue-500); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
   .reply-stop .link-btn:hover { color: var(--blue-700); }
   /* every visible row of one stopped/failed assistant, tinted as one range
      (Owner direction 1, 2026-09-09 prototype): error = danger wash, user
      stop = neutral wash — no bars, they collide with sys-line's own edges. */
-  .reply-range { max-width: 660px; margin: 0 auto var(--space-column); padding: var(--space-hair) 0 var(--space-tight); border-radius: var(--r-sm); }
+  .reply-range { max-width: 660px; margin: 0 auto var(--space-block); padding: var(--space-hair) 0 0; border-radius: var(--r-sm); }
   .reply-range.error { background: color-mix(in srgb, var(--danger) 6%, transparent); }
   .reply-range.aborted { background: color-mix(in srgb, var(--ink) 5%, transparent); }
-  .reply-range > .msg, .reply-range > .sys-line, .reply-range > .think-block { margin-bottom: var(--space-control); }
-  .reply-range > .proc-group { max-width: none; margin: 0 0 var(--space-control); }
+  .reply-range > .msg, .reply-range > .sys-line, .reply-range > .think-block { margin-bottom: var(--space-block); }
+  .reply-range > .proc-group { max-width: none; margin: 0 0 var(--space-block); }
   .reply-range > :last-child { margin-bottom: 0; }
-  .reply-range-line { font-size: var(--fs-secondary); color: var(--text-2); padding: 0 var(--space-column); margin: var(--space-hair) 0 0; }
-  .sys-line { max-width: 660px; margin: 0 auto var(--space-column); padding: 0 var(--space-column); text-align: left; font-size: var(--fs-secondary); color: var(--text-3); display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-tight); overflow-wrap: anywhere; }
+  .reply-range-line { font-size: var(--fs-secondary); color: var(--text-2); padding: 0 var(--space-column); margin: var(--space-block) 0 0; }
+  .sys-line { max-width: 660px; margin: 0 auto var(--space-block); padding: 0 var(--space-column); text-align: left; font-size: var(--fs-secondary); color: var(--text-3); display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-tight); overflow-wrap: anywhere; }
   .sys-line i { font-size: 0.8rem; }
   /* Its text takes the line; its actions sit under it, from the text's left edge. */
   .sys-line .sys-text { flex: 1 1 100%; min-width: 0; }
@@ -1114,7 +1114,7 @@
   .tool-detail .passage-after { white-space: pre-wrap; color: var(--ink-soft); margin-top: var(--space-hair); }
 
   /* turn-end changed-files card (alpha.3): machine facts, one click to the diff */
-  .turn-changes { max-width: 660px; margin: 0 auto var(--space-column); padding: var(--space-tight) var(--space-column); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-tight) var(--space-control); font-size: var(--fs-secondary); color: var(--text-3); }
+  .turn-changes { max-width: 660px; margin: 0 auto var(--space-block); padding: var(--space-tight) var(--space-column); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-tight) var(--space-control); font-size: var(--fs-secondary); color: var(--text-3); }
   .turn-changes .tc-head { display: inline-flex; align-items: center; gap: var(--space-tight); }
   .turn-changes .tc-file { display: inline-flex; align-items: center; gap: var(--space-tight); background: var(--step-on-white); border: 0; border-radius: var(--r-sm); padding: var(--space-hair) var(--space-tight); font: inherit; color: var(--text-2); cursor: pointer; }
   .turn-changes .tc-file:hover { background: var(--hover); color: var(--ink); }
@@ -1130,10 +1130,10 @@
   .ctx-ring-dial { width: 11px; height: 11px; border-radius: 50%; background: conic-gradient(currentColor var(--pct), var(--hairline) 0); }
 
   /* compaction boundary: gray divider with label */
-  .compact-line { max-width: 660px; margin: 0 auto var(--space-column); padding: 0 var(--space-column); display: flex; align-items: center; gap: var(--space-control); font-size: var(--fs-secondary); color: var(--text-3); }
+  .compact-line { max-width: 660px; margin: 0 auto var(--space-block); padding: 0 var(--space-column); display: flex; align-items: center; gap: var(--space-control); font-size: var(--fs-secondary); color: var(--text-3); }
   .compact-line::before, .compact-line::after { content: ""; flex: 1; border-top: 1px solid var(--hairline); }
   .compact-line span { flex-shrink: 0; }
-  .compact-summary { max-width: 660px; margin: 0 auto var(--space-column); color: var(--text-3); }
+  .compact-summary { max-width: 660px; margin: 0 auto var(--space-block); color: var(--text-3); }
   .compact-summary summary { display: flex; align-items: center; gap: var(--space-control); cursor: pointer; font-size: var(--fs-secondary); }
   .compact-summary summary::before, .compact-summary summary::after { content: ""; flex: 1; border-top: 1px solid var(--hairline); }
   .compact-summary-body { margin: var(--space-control) var(--space-column) 0; padding: var(--space-control) var(--space-control); border-radius: var(--r-md); background: var(--surface-2); color: var(--text-2); font-size: var(--fs-secondary); line-height: 1.55; white-space: pre-wrap; }
@@ -1300,23 +1300,23 @@
   .list-menu button { display: flex; align-items: center; gap: var(--space-tight); width: 100%; border: none; background: none; padding: var(--row-pad-2) var(--space-control); border-radius: var(--r-sm); font-size: var(--fs-primary); color: var(--ink-soft); cursor: pointer; text-align: left; line-height: var(--row-lh-2); }
   .list-menu button:hover { background: var(--hover); }
   /* thinking block: collapsible, amber bar (v0.5.x lineage) */
-  .think-block { max-width: 660px; margin: 0 auto var(--space-column); padding: 0 var(--space-column); font-size: var(--fs-secondary); color: var(--text-3); }
+  .think-block { max-width: 660px; margin: 0 auto var(--space-block); padding: 0 var(--space-column); font-size: var(--fs-secondary); color: var(--text-3); }
   .think-block > summary { cursor: pointer; display: flex; align-items: baseline; gap: var(--space-tight); list-style: none; user-select: none; }
   .think-block > summary::-webkit-details-marker { display: none; }
   .think-block > summary i { font-size: 0.8rem; }
   .think-block .think-body { margin-top: var(--space-tight); line-height: 1.5; }
 
   /* process run: consecutive tool/thinking rows share one quiet block */
-  .proc-group { max-width: 660px; margin: 0 auto var(--space-column); }
-  .proc-rows { display: flex; flex-direction: column; gap: var(--space-control); }
+  .proc-group { max-width: 660px; margin: 0 auto var(--space-block); }
+  .proc-rows { display: flex; flex-direction: column; gap: var(--space-block); }
   .proc-rows > .sys-line, .proc-rows > .think-block { margin: 0; max-width: none; }
-  .proc-summary { display: flex; align-items: baseline; gap: 6px; width: 100%; margin: 0 0 var(--space-tight); padding: 0 var(--space-column); border: 0; background: none; font: inherit; font-size: var(--fs-secondary); color: var(--text-3); text-align: left; cursor: pointer; line-height: 1.5; }
+  .proc-summary { display: flex; align-items: baseline; gap: 6px; width: 100%; margin: 0 0 var(--space-block); padding: 0 var(--space-column); border: 0; background: none; font: inherit; font-size: var(--fs-secondary); color: var(--text-3); text-align: left; cursor: pointer; line-height: 1.5; }
   .proc-summary:hover { color: var(--ink-soft); }
   .proc-summary > i { flex: 0 0 auto; font-size: 0.72rem; opacity: 0.75; }
   .proc-summary-text { min-width: 0; }
   .proc-summary-text .dot { opacity: 0.55; margin: 0 2px; }
   .sys-line .tool-elapsed { flex: 0 0 auto; color: var(--text-3); opacity: 0.6; font-variant-numeric: tabular-nums; }
-  .run-footer { max-width: 660px; margin: 0 auto var(--space-column); padding: 0 var(--space-column); display: flex; align-items: center; gap: 6px; font-size: var(--fs-secondary); color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .run-footer { max-width: 660px; margin: 0 auto var(--space-block); padding: 0 var(--space-column); display: flex; align-items: center; gap: 6px; font-size: var(--fs-secondary); color: var(--text-3); font-variant-numeric: tabular-nums; }
   .msg .markdown-body { font-size: var(--fs-primary); line-height: 1.48; color: inherit; }
   /* Streaming split: finished blocks keep their DOM; only the tail is rewritten. */
   .markdown-body .md-stream-finished,

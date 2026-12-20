@@ -23,7 +23,7 @@ import { shouldToggleCollapseOnClick } from "@/lib/collapseAnywhere";
 import { replyStopLine, retryDroppedLine } from "@/lib/replyStop";
 import { toolOutcome, type ToolOutcome } from "@/lib/toolOutcome";
 import { relatedDisplayMarker } from "@/lib/sessionList";
-import { groupProcessIndexes, isEligibleProcessGroup, isProcessMessage, processStats } from "@/lib/processSteps";
+import { groupProcessTokens, isEligibleProcessGroup, processStats, transcriptTokens, type ProcessStep, type RowPart } from "@/lib/processSteps";
 import { useListHover } from "@/lib/listLocate";
 import { draggableSession } from "@/lib/sessionDrag";
 import { isVisibleSessionWarning } from "@/lib/manifest";
@@ -238,50 +238,82 @@ export const SettledMessages = memo(function SettledMessages({
     }
     return result;
   }, [messages]);
-  const entryAt = (index: number) => {
+  const rowKey = (index: number, suffix: string) => {
+    const message = messages[index];
+    return `${message.rowId ?? `${index}-${message.timestamp ?? message.text.slice(0, 12)}`}#${suffix}`;
+  };
+  const entryAt = (index: number, part: RowPart = "full") => {
     const message = messages[index];
     return (
       <TranscriptEntry
         // The server's stable row id (one entry can make several rows); a
         // pending bubble keys by its request, so the swap to the settled row
         // is one replacement, not a reshuffle.
-        key={message.rowId ?? `${index}-${message.timestamp ?? message.text.slice(0, 12)}`}
+        key={rowKey(index, part)}
+        part={part}
         message={message}
         isLatestUser={index === latestUserIndex}
         isLatestAssistant={index === latestAssistantIndex}
         onContinueOutput={index === latestAssistantIndex && index > latestUserIndex && !isRunning
           ? actions?.onContinueOutput : undefined}
-        isDuplicateToolCall={duplicateToolCall[index]}
+        isDuplicateToolCall={false}
         isRunning={isRunning}
         actions={actions}
       />
     );
   };
+  const allTokens = useMemo(
+    () => transcriptTokens(
+      messages,
+      messages.map((_, index) => index).filter((index) => !duplicateToolCall[index]),
+    ),
+    [messages, duplicateToolCall],
+  );
   const lastProcessIndex = useMemo(() => {
-    let last = -1;
-    messages.forEach((message, index) => {
-      if (!duplicateToolCall[index] && isProcessMessage(message)) last = index;
-    });
-    return last;
-  }, [messages, duplicateToolCall]);
+    for (let index = allTokens.length - 1; index >= 0; index -= 1) {
+      const token = allTokens[index];
+      if (token.kind === "process") return token.index;
+    }
+    return -1;
+  }, [allTokens]);
+  const liveTail = useMemo(() => {
+    if (!isRunning) return null;
+    const last = allTokens[allTokens.length - 1];
+    return last?.kind === "process" ? `${last.index}:${last.part}` : null;
+  }, [isRunning, allTokens]);
 
   const renderSpans = (indexes: number[]) => {
     const visible = indexes.filter((index) => !duplicateToolCall[index]);
-    const pieces = groupProcessIndexes(visible, (index) => isProcessMessage(messages[index]));
+    const pieces = groupProcessTokens(transcriptTokens(messages, visible));
     return pieces.map((piece) => {
-      if (piece.kind === "row") return entryAt(piece.index);
-      const rows = piece.indexes.map((index) => messages[index]);
-      const lastIndex = piece.indexes[piece.indexes.length - 1];
-      const live = isRunning && lastIndex === messages.length - 1;
-      const durationMs = !isRunning && piece.indexes.includes(lastProcessIndex) ? turnDurationMs : null;
+      if (piece.kind === "row") return entryAt(piece.index, piece.part);
+      const steps: ProcessStep[] = piece.tokens.map((token) => ({
+        part: token.part,
+        message: messages[token.index],
+      }));
+      const lastToken = piece.tokens[piece.tokens.length - 1];
+      const live = liveTail !== null && `${lastToken.index}:${lastToken.part}` === liveTail;
+      const durationMs = !isRunning && piece.tokens.some((token) => token.index === lastProcessIndex)
+        ? turnDurationMs
+        : null;
       return (
         <ProcessGroup
-          key={`proc-${messages[piece.indexes[0]].rowId ?? piece.indexes[0]}`}
-          rows={rows}
+          key={`proc-${rowKey(piece.tokens[0].index, "process")}`}
+          steps={steps}
           live={live}
           durationMs={durationMs}
         >
-          {piece.indexes.map(entryAt)}
+          {piece.tokens.map((token) => {
+            if (token.part === "thinking") {
+              return (
+                <ProcessThinking
+                  key={rowKey(token.index, "thinking")}
+                  message={messages[token.index]}
+                />
+              );
+            }
+            return entryAt(token.index, "full");
+          })}
         </ProcessGroup>
       );
     });
@@ -316,19 +348,19 @@ export const SettledMessages = memo(function SettledMessages({
 
 /** One quiet run of tool/thinking rows; finished runs of 3+ steps get a summary above. */
 function ProcessGroup({
-  rows,
+  steps,
   live,
   durationMs,
   children,
 }: {
-  rows: DisplayMessage[];
+  steps: ProcessStep[];
   live: boolean;
   durationMs: number | null;
   children: ReactNode;
 }) {
   const { processExpanded } = useShellActions();
-  const stats = useMemo(() => processStats(rows), [rows]);
-  const eligible = isEligibleProcessGroup(rows.length, !live);
+  const stats = useMemo(() => processStats(steps), [steps]);
+  const eligible = isEligibleProcessGroup(steps.length, !live);
   const [override, setOverride] = useState<boolean | null>(null);
   const open = eligible ? (override ?? processExpanded) : true;
   const totalMs = eligible && durationMs != null && durationMs > 5000 ? durationMs : null;
@@ -340,7 +372,7 @@ function ProcessGroup({
   if (stats.subagents) parts.push(t("{count} subagents", { count: stats.subagents }));
   if (stats.other) parts.push(t("{count} steps", { count: stats.other }));
   if (totalMs != null) parts.push(t("Total time {seconds} seconds", { seconds: Math.round(totalMs / 1000) }));
-  if (!parts.length) parts.push(t("{count} steps", { count: rows.length }));
+  if (!parts.length) parts.push(t("{count} steps", { count: steps.length }));
   return (
     <div className={cn("proc-group", eligible && !open && "collapsed")}>
       {eligible ? (
@@ -834,6 +866,20 @@ function ThinkingBlock({
   );
 }
 
+/** A settled thinking step inside a process run (always complete). */
+function ProcessThinking({ message }: { message: DisplayMessage }) {
+  const { thinkingExpanded } = useShellActions();
+  const markRow = message.entryId ? message.rowId : undefined;
+  return (
+    <ThinkingBlock
+      text={message.thinking ?? ""}
+      defaultOpen={thinkingExpanded}
+      complete
+      markRow={markRow && `${markRow}#thinking`}
+    />
+  );
+}
+
 /**
  * Per-message actions follow the conversation displayed in either pane.
  */
@@ -868,6 +914,7 @@ export function useTranscriptActions(): TranscriptActions {
 
 export function TranscriptEntry({
   message,
+  part = "full",
   isLatestUser,
   isLatestAssistant = false,
   onContinueOutput,
@@ -875,6 +922,8 @@ export function TranscriptEntry({
   actions,
 }: {
   message: DisplayMessage;
+  /** "reply" renders only the answer of a row whose thinking is in the process run. */
+  part?: RowPart;
   isLatestUser: boolean;
   isLatestAssistant?: boolean;
   onContinueOutput?: () => boolean;
@@ -912,7 +961,7 @@ export function TranscriptEntry({
       : message.stopReason === "length" ? replyStopLine("length") : null;
     return (
       <>
-        {message.thinking ? (
+        {part === "full" && message.thinking ? (
           <ThinkingBlock
             text={message.thinking}
             defaultOpen={thinkingExpanded}

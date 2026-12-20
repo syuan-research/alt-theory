@@ -2,10 +2,10 @@ import type { TranscriptMessage } from "@/api/types";
 import { isAgentTool } from "../../../shared/agent-tool-inspection";
 import { isShellToolName } from "../../../shared/shell-outcome";
 
-/** A transcript row that belongs to the quiet process run around a reply. */
+/** A transcript row with the fields the tokenizer and summary read. */
 export type ProcessMessageLike = Pick<
   TranscriptMessage,
-  "role" | "text" | "thinking" | "toolName" | "subagentAction"
+  "role" | "text" | "thinking" | "toolName" | "subagentAction" | "stopReason"
 >;
 
 export interface ProcessStats {
@@ -18,25 +18,88 @@ export interface ProcessStats {
   other: number;
 }
 
+export type ProcessPart = "thinking" | "tool";
+export type RowPart = "full" | "reply";
+
 /**
- * Tool rows and thinking-only assistant rows form one process run.
- * A reply with text closes the run; a message with thinking and text is a
- * reply, not a step.
+ * One renderable piece of a transcript row. An assistant row with thinking
+ * and reply text splits into a thinking step and a reply row, so every
+ * thinking block lives in the process run above the answer.
  */
-export function isProcessMessage(message: ProcessMessageLike): boolean {
-  if (message.role === "tool") return true;
-  return message.role === "assistant" && !message.text.trim() && Boolean(message.thinking?.trim());
+export type TranscriptToken =
+  | { kind: "process"; index: number; part: ProcessPart }
+  | { kind: "row"; index: number; part: RowPart };
+
+export type ProcessToken = { index: number; part: ProcessPart };
+
+export type TokenPiece =
+  | { kind: "row"; index: number; part: RowPart }
+  | { kind: "process"; tokens: ProcessToken[] };
+
+export interface ProcessStep {
+  part: ProcessPart;
+  message: ProcessMessageLike;
+}
+
+/**
+ * Split visible row indexes into tokens in transcript order.
+ * Tool rows and every thinking block are process tokens; a text reply is a
+ * row token ("reply" when the row also carried thinking, "full" otherwise).
+ */
+export function transcriptTokens(
+  messages: ProcessMessageLike[],
+  indexes: number[],
+): TranscriptToken[] {
+  const tokens: TranscriptToken[] = [];
+  for (const index of indexes) {
+    const message = messages[index];
+    if (message.role === "tool") {
+      tokens.push({ kind: "process", index, part: "tool" });
+      continue;
+    }
+    if (message.role === "assistant" && message.thinking?.trim()) {
+      tokens.push({ kind: "process", index, part: "thinking" });
+      const hasReply = Boolean(message.text.trim()) || message.stopReason === "length";
+      if (hasReply) tokens.push({ kind: "row", index, part: "reply" });
+      continue;
+    }
+    tokens.push({ kind: "row", index, part: "full" });
+  }
+  return tokens;
+}
+
+/** Split tokens into single rows and consecutive process runs. */
+export function groupProcessTokens(tokens: TranscriptToken[]): TokenPiece[] {
+  const pieces: TokenPiece[] = [];
+  let run: ProcessToken[] = [];
+  const flush = () => {
+    if (run.length) {
+      pieces.push({ kind: "process", tokens: run });
+      run = [];
+    }
+  };
+  for (const token of tokens) {
+    if (token.kind === "process") run.push({ index: token.index, part: token.part });
+    else {
+      flush();
+      pieces.push({ kind: "row", index: token.index, part: token.part });
+    }
+  }
+  flush();
+  return pieces;
 }
 
 const READ_TOOLS = new Set(["read", "grep", "find", "ls"]);
 const EDIT_TOOLS = new Set(["edit", "write", "multi_edit", "str_replace", "imagegen"]);
 
-/** Counts for the one-line process summary (the counts duplicate the icon meanings). */
-export function processStats(messages: ProcessMessageLike[]): ProcessStats {
+/** Counts for the one-line process summary. */
+export function processStats(steps: ProcessStep[]): ProcessStats {
   const stats: ProcessStats = { thinking: 0, read: 0, edit: 0, commands: 0, subagents: 0, other: 0 };
-  for (const message of messages) {
-    if (message.thinking?.trim()) stats.thinking += 1;
-    if (message.role !== "tool") continue;
+  for (const { part, message } of steps) {
+    if (part === "thinking") {
+      stats.thinking += 1;
+      continue;
+    }
     const name = message.toolName ?? "";
     if (message.subagentAction || (name && isAgentTool(name))) stats.subagents += 1;
     else if (isShellToolName(name)) stats.commands += 1;
@@ -50,32 +113,4 @@ export function processStats(messages: ProcessMessageLike[]): ProcessStats {
 /** Short runs stay plain; only a finished run of three or more steps gets a summary. */
 export function isEligibleProcessGroup(stepCount: number, complete: boolean): boolean {
   return complete && stepCount >= 3;
-}
-
-export type RowPiece =
-  | { kind: "row"; index: number }
-  | { kind: "process"; indexes: number[] };
-
-/** Split consecutive row indexes into single rows and process runs. */
-export function groupProcessIndexes(
-  indexes: number[],
-  isProcess: (index: number) => boolean,
-): RowPiece[] {
-  const pieces: RowPiece[] = [];
-  let run: number[] = [];
-  const flush = () => {
-    if (run.length) {
-      pieces.push({ kind: "process", indexes: run });
-      run = [];
-    }
-  };
-  for (const index of indexes) {
-    if (isProcess(index)) run.push(index);
-    else {
-      flush();
-      pieces.push({ kind: "row", index });
-    }
-  }
-  flush();
-  return pieces;
 }
