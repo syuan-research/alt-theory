@@ -127,7 +127,7 @@ export function LeftNav() {
             main.startNewSession();
           }}
         >
-          <i className="ph ph-note-pencil" />
+          <i className="ph ph-chat-circle-dots" />
         </button>
         <button
           className="mini-search"
@@ -821,7 +821,7 @@ function UserNav({ onImport }: { onImport: () => void }) {
               aria-label={t("New conversation")}
               onClick={() => startConversationIn(nextProject)}
             >
-              <i className="ph ph-note-pencil" />
+              <i className="ph ph-chat-circle-dots" />
             </button>
           </div>
         </div>
@@ -949,7 +949,7 @@ function UserNav({ onImport }: { onImport: () => void }) {
                         aria-label={t("New conversation")}
                         onClick={() => startConversationIn(null)}
                       >
-                        <i className="ph ph-note-pencil" aria-hidden="true" />
+                        <i className="ph ph-chat-circle-dots" aria-hidden="true" />
                       </button>
                     </div>
                     {looseCollapsed && visibleIds === null ? (
@@ -1151,7 +1151,7 @@ function UserNav({ onImport }: { onImport: () => void }) {
                       data-tip={t("New conversation in {label}", { label: group.label })}
                       onClick={() => startConversationIn(group.dir)}
                     >
-                      <i className="ph ph-note-pencil" />
+                      <i className="ph ph-chat-circle-dots" />
                     </button>
                   </div>
                 </div>

@@ -372,7 +372,7 @@ export function Composer({ variant, placement = "center" }: {
                     key={id}
                     onClick={() => setExpandedPromptId(expanded ? null : id)}
                   >
-                    <i className="ph ph-note" aria-hidden="true" />
+                    <i className="ph ph-chat-centered-text" aria-hidden="true" />
                     <span>{prompt.name}</span>
                     <button
                       type="button"

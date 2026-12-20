@@ -2192,7 +2192,7 @@ function SkillsPanel({
                       }
                     }}
                   >
-                    <i className="ph ph-note" aria-hidden="true" />
+                    <i className="ph ph-chat-centered-text" aria-hidden="true" />
                     <div className="grow">
                       <div className="nm">{prompt.name}</div>
                       <div className="path">{prompt.description || prompt.path}</div>
@@ -2400,7 +2400,7 @@ function RoleKbPanel({
             {dirs ? <p className="fine"><code>{dirs.userRolePresetsDir}</code></p> : null}
           </div>
           <button className="flat" onClick={addRoleFile}>
-            <i className="ph ph-plus" aria-hidden="true" /> {t("Add role file")}
+            <i className="ph ph-file-plus" aria-hidden="true" /> {t("Add role file")}
           </button>
         </div>
         <ul className="asset-list">
@@ -2838,7 +2838,7 @@ function WorkingFoldersPanel() {
             <p>{t("Main and companion folders are visible to the project's conversations.")}</p>
           </div>
           <button className="flat" onClick={newProject}>
-            <i className="ph ph-plus" aria-hidden="true" /> {t("New project")}
+            <i className="ph ph-folder-plus" aria-hidden="true" /> {t("New project")}
           </button>
         </div>
         {projects.length === 0 ? (
