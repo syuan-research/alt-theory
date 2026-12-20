@@ -1112,14 +1112,28 @@ function GeneralPanel() {
       <ViewSizeCard />
       <HardwareAccelerationCard />
       <div className="set-card">
-        <div className="row2">
+        <h4 className="card-title">{t("Conversation steps")}</h4>
+        <div className="row2 setting-row">
           <div>
             <h4>{t("Expand thinking")}</h4>
           </div>
           <button
             className={`toggle${shell.thinkingExpanded ? " on" : ""}`}
+            aria-label={t("Expand thinking")}
             aria-pressed={shell.thinkingExpanded}
             onClick={() => shell.setThinkingExpanded(!shell.thinkingExpanded)}
+          />
+        </div>
+        <div className="row2 setting-row">
+          <div>
+            <h4>{t("Tool steps")}</h4>
+            <p>{t("Shown expanded by default. When off, steps fold after a turn ends; you can still open one.")}</p>
+          </div>
+          <button
+            className={`toggle${shell.processExpanded ? " on" : ""}`}
+            aria-label={t("Tool steps")}
+            aria-pressed={shell.processExpanded}
+            onClick={() => shell.setProcessExpanded(!shell.processExpanded)}
           />
         </div>
       </div>

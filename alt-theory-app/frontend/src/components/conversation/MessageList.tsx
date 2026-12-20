@@ -23,6 +23,7 @@ import { shouldToggleCollapseOnClick } from "@/lib/collapseAnywhere";
 import { replyStopLine, retryDroppedLine } from "@/lib/replyStop";
 import { toolOutcome, type ToolOutcome } from "@/lib/toolOutcome";
 import { relatedDisplayMarker } from "@/lib/sessionList";
+import { groupProcessIndexes, isEligibleProcessGroup, isProcessMessage, processStats } from "@/lib/processSteps";
 import { useListHover } from "@/lib/listLocate";
 import { draggableSession } from "@/lib/sessionDrag";
 import { isVisibleSessionWarning } from "@/lib/manifest";
@@ -65,6 +66,7 @@ export function MessageList() {
     () => latestMessageIndexes(messages),
     [messages],
   );
+  const turnTiming = useTurnTiming(conv.sessionId, conv.isRunning);
 
   // Every user row of the conversation, loaded or not (WP 2.2 ii).
   const userRows = conv.userRows;
@@ -148,8 +150,10 @@ export function MessageList() {
         latestAssistantIndex={latestAssistantIndex}
         isRunning={conv.isRunning}
         actions={actions}
+        turnDurationMs={!conv.isRunning ? turnTiming.lastMs : null}
       />
       <StreamPartsView parts={streamParts} />
+      <RunFooter isRunning={conv.isRunning} runningSince={turnTiming.runningSince} />
       <TurnChangesCard />
       {marks.menu}
     </div>
@@ -180,6 +184,7 @@ export const SettledMessages = memo(function SettledMessages({
   latestAssistantIndex,
   isRunning,
   actions,
+  turnDurationMs = null,
 }: {
   messages: DisplayMessage[];
   latestUserIndex: number;
@@ -187,6 +192,8 @@ export const SettledMessages = memo(function SettledMessages({
   isRunning: boolean;
   /** Absent in the right pane — bubbles render identically, no branching. */
   actions?: TranscriptActions;
+  /** How long the last finished run took (this app run only), if known. */
+  turnDurationMs?: number | null;
 }) {
   // Tool call/result dedupe, precomputed from the data: a render-time
   // mutable Set broke under memoization — a panel resize re-rendered the
@@ -250,19 +257,111 @@ export const SettledMessages = memo(function SettledMessages({
       />
     );
   };
-  return segments.map((segment) => {
-    if (segment.kind === "solo") return entryAt(segment.index);
-    return (
+  const lastProcessIndex = useMemo(() => {
+    let last = -1;
+    messages.forEach((message, index) => {
+      if (!duplicateToolCall[index] && isProcessMessage(message)) last = index;
+    });
+    return last;
+  }, [messages, duplicateToolCall]);
+
+  const renderSpans = (indexes: number[]) => {
+    const visible = indexes.filter((index) => !duplicateToolCall[index]);
+    const pieces = groupProcessIndexes(visible, (index) => isProcessMessage(messages[index]));
+    return pieces.map((piece) => {
+      if (piece.kind === "row") return entryAt(piece.index);
+      const rows = piece.indexes.map((index) => messages[index]);
+      const lastIndex = piece.indexes[piece.indexes.length - 1];
+      const live = isRunning && lastIndex === messages.length - 1;
+      const durationMs = !isRunning && piece.indexes.includes(lastProcessIndex) ? turnDurationMs : null;
+      return (
+        <ProcessGroup
+          key={`proc-${messages[piece.indexes[0]].rowId ?? piece.indexes[0]}`}
+          rows={rows}
+          live={live}
+          durationMs={durationMs}
+        >
+          {piece.indexes.map(entryAt)}
+        </ProcessGroup>
+      );
+    });
+  };
+
+  const nodes: ReactNode[] = [];
+  let pending: number[] = [];
+  const flushPending = () => {
+    if (!pending.length) return;
+    nodes.push(...renderSpans(pending));
+    pending = [];
+  };
+  segments.forEach((segment) => {
+    if (segment.kind === "solo") {
+      pending.push(segment.index);
+      return;
+    }
+    flushPending();
+    nodes.push(
       <div
         key={`range-${messages[segment.indexes[0]].rowId ?? segment.indexes[0]}`}
         className={`reply-range ${segment.cause}`}
       >
-        {segment.indexes.map(entryAt)}
+        {renderSpans(segment.indexes)}
         <div className="reply-range-line" data-find-skip="">{replyStopLine(segment.cause)}</div>
-      </div>
+      </div>,
     );
   });
+  flushPending();
+  return nodes;
 });
+
+/** One quiet run of tool/thinking rows; finished runs of 3+ steps get a summary above. */
+function ProcessGroup({
+  rows,
+  live,
+  durationMs,
+  children,
+}: {
+  rows: DisplayMessage[];
+  live: boolean;
+  durationMs: number | null;
+  children: ReactNode;
+}) {
+  const { processExpanded } = useShellActions();
+  const stats = useMemo(() => processStats(rows), [rows]);
+  const eligible = isEligibleProcessGroup(rows.length, !live);
+  const [override, setOverride] = useState<boolean | null>(null);
+  const open = eligible ? (override ?? processExpanded) : true;
+  const totalMs = eligible && durationMs != null && durationMs > 5000 ? durationMs : null;
+  const parts: string[] = [];
+  if (stats.thinking) parts.push(t("{count} thinking", { count: stats.thinking }));
+  if (stats.read) parts.push(t("{count} reads", { count: stats.read }));
+  if (stats.edit) parts.push(t("{count} edits", { count: stats.edit }));
+  if (stats.commands) parts.push(t("{count} commands", { count: stats.commands }));
+  if (stats.subagents) parts.push(t("{count} subagents", { count: stats.subagents }));
+  if (stats.other) parts.push(t("{count} steps", { count: stats.other }));
+  if (totalMs != null) parts.push(t("Total time {seconds} seconds", { seconds: Math.round(totalMs / 1000) }));
+  if (!parts.length) parts.push(t("{count} steps", { count: rows.length }));
+  return (
+    <div className={cn("proc-group", eligible && !open && "collapsed")}>
+      {eligible ? (
+        <button
+          type="button"
+          className="proc-summary"
+          aria-expanded={open}
+          onClick={() => setOverride(!open)}
+        >
+          <i className={open ? "ph ph-caret-down" : "ph ph-caret-right"} aria-hidden="true" />
+          <span className="proc-summary-text">
+            {parts.map((part, index) => (
+              <Fragment key={part}>{index > 0 ? <span className="dot"> · </span> : null}{part}</Fragment>
+            ))}
+          </span>
+        </button>
+      ) : null}
+      {open ? <div className="proc-rows">{children}</div> : null}
+    </div>
+  );
+}
 
 export function StreamPartsView({
   parts,
@@ -270,24 +369,43 @@ export function StreamPartsView({
   parts: StreamPart[];
 }) {
   const shell = useShellActions();
-  return parts.map((part, index) => {
+  const nodes: ReactNode[] = [];
+  let group: ReactNode[] = [];
+  let groupKey = 0;
+  const flush = () => {
+    if (!group.length) return;
+    nodes.push(
+      <div key={`live-proc-${groupKey++}`} className="proc-group proc-group-live">
+        <div className="proc-rows">{group}</div>
+      </div>,
+    );
+    group = [];
+  };
+  parts.forEach((part, index) => {
     if (part.kind === "text") {
-      return <AssistantBubble key={`sp-${index}`} text={part.text} streaming />;
+      flush();
+      nodes.push(<AssistantBubble key={`sp-${index}`} text={part.text} streaming />);
+      return;
     }
     if (part.kind === "thinking") {
-      return (
+      group.push(
         <ThinkingBlock
           key={`sp-${index}`}
           text={part.text}
           defaultOpen={shell.thinkingExpanded}
-        />
+        />,
       );
+      return;
     }
     if (part.kind === "notice") {
-      return <div key={`sp-${index}`} className="reply-stop" data-find-skip="">{retryDroppedLine()}</div>;
+      flush();
+      nodes.push(<div key={`sp-${index}`} className="reply-stop" data-find-skip="">{retryDroppedLine()}</div>);
+      return;
     }
-    return <ToolLine key={part.tool.callId} tool={part.tool} />;
+    group.push(<ToolLine key={part.tool.callId} tool={part.tool} />);
   });
+  flush();
+  return nodes;
 }
 
 /**
@@ -415,6 +533,40 @@ function RunElapsed({ since }: { since: number }) {
   return <>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}</>;
 }
 
+interface TurnTiming {
+  runningSince: number | null;
+  lastMs: number | null;
+}
+
+/** Reads run timing recorded by AppProvider, so switching panes never inflates it. */
+export function useTurnTiming(sessionId: string | null | undefined, isRunning: boolean): TurnTiming {
+  const { noteTurnStarted, turnRuns } = useAppLive();
+  useEffect(() => {
+    if (sessionId && isRunning) noteTurnStarted(sessionId);
+  }, [sessionId, isRunning, noteTurnStarted]);
+  const run = sessionId ? turnRuns[sessionId] : undefined;
+  return { runningSince: isRunning ? run?.startedAt ?? null : null, lastMs: run?.durationMs ?? null };
+}
+
+/** Tool timing, remembered per call while this app runs; history reloads show none. */
+const toolRunStart = new Map<string, number>();
+const toolRunDuration = new Map<string, number>();
+
+function formatSeconds(ms: number): string {
+  return t("{count} seconds", { count: Math.max(1, Math.round(ms / 1000)) });
+}
+
+export function RunFooter({ isRunning, runningSince }: { isRunning: boolean; runningSince: number | null }) {
+  if (!isRunning || runningSince == null) return null;
+  return (
+    <div className="run-footer" data-find-skip="">
+      <RunMark />
+      <span>{t("Running")}</span>
+      <RunElapsed since={runningSince} />
+    </div>
+  );
+}
+
 function AgentReferenceLink({ agent }: { agent: AgentReference }) {
   const shell = useShellActions();
   const app = useApp();
@@ -512,6 +664,7 @@ function SubagentActionLabel({ agent }: { agent: NonNullable<TranscriptMessage["
   const dispatch = sessionReady && active?.id === agent.dispatchId ? active : undefined;
   const since = dispatch?.startedAt;
   const outcome = (agent.dispatchId && appLive.subagentOutcomes[agent.dispatchId]) || agent.outcome;
+  const durationMs = agent.dispatchId ? appLive.subagentDurations[agent.dispatchId] : undefined;
   const label = agent.kind === "spawn" ? t("Created subagent {name}", { name: AGENT_LABEL_SLOT })
     : agent.kind === "resume" ? t("Resumed {name}", { name: AGENT_LABEL_SLOT })
     : t("Sent a message to {name}", { name: AGENT_LABEL_SLOT });
@@ -525,7 +678,12 @@ function SubagentActionLabel({ agent }: { agent: NonNullable<TranscriptMessage["
             : child?.runStatus === "awaiting-approval" ? t("Waiting for your approval…") : t("Running")}
           {since != null && <>{" "}<RunElapsed since={since} /></>}
         </>
-      ) : outcome ? <>{" · "}{t(outcome === "failed" ? "Failed" : outcome === "stopped" ? "Stopped" : "Completed")}</> : null}
+      ) : outcome ? (
+        <>
+          {" · "}{t(outcome === "failed" ? "Failed" : outcome === "stopped" ? "Stopped" : "Completed")}
+          {durationMs != null && durationMs >= 1000 ? <span className="tool-elapsed">{" · "}{formatSeconds(durationMs)}</span> : null}
+        </>
+      ) : null}
     </>
   );
 }
@@ -533,8 +691,43 @@ function SubagentActionLabel({ agent }: { agent: NonNullable<TranscriptMessage["
 function ToolLine({ tool }: { tool: ActiveToolState }) {
   const { discovery } = useApp();
   const preparing = tool.status === "preparing";
-  const outcome = toolOutcome({ running: preparing || tool.status === "running", success: tool.success });
+  const runningNow = preparing || tool.status === "running";
+  const outcome = toolOutcome({ running: runningNow, success: tool.success });
   const visual = toolVisual(outcome, tool.shellFailure);
+  const [now, setNow] = useState(() => Date.now());
+  const [startedAt, setStartedAt] = useState<number | null>(() => toolRunStart.get(tool.callId) ?? null);
+  const [recordedDuration, setRecordedDuration] = useState<number | null>(() => toolRunDuration.get(tool.callId) ?? null);
+  useEffect(() => {
+    if (runningNow) {
+      let start = toolRunStart.get(tool.callId);
+      if (start == null) {
+        start = Date.now();
+        toolRunStart.set(tool.callId, start);
+        toolRunDuration.delete(tool.callId);
+      }
+      setStartedAt(start);
+      setNow(Date.now());
+      return;
+    }
+    const start = toolRunStart.get(tool.callId);
+    if (start != null) {
+      const duration = Date.now() - start;
+      toolRunStart.delete(tool.callId);
+      toolRunDuration.set(tool.callId, duration);
+      setRecordedDuration(duration);
+    } else {
+      setRecordedDuration(toolRunDuration.get(tool.callId) ?? null);
+    }
+  }, [tool.callId, runningNow]);
+  useEffect(() => {
+    if (!runningNow) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 500);
+    return () => window.clearInterval(timer);
+  }, [runningNow]);
+  const elapsed = runningNow
+    ? (startedAt != null ? Math.max(0, now - startedAt) : 0)
+    : (recordedDuration ?? 0);
+  const showElapsed = runningNow ? elapsed >= 2000 : elapsed >= 3000;
   return (
     <SysLine tool toolName={tool.toolName} filePath={toolFilePath(tool.toolName, tool.path)}
       detail={outcome === "running" ? null : tool.detail} tone={visual.tone}
@@ -550,6 +743,7 @@ function ToolLine({ tool }: { tool: ActiveToolState }) {
         </>
       )}
       {tool.progressText ? ` — ${tool.progressText}` : ""}
+      {showElapsed ? <span className="tool-elapsed">{" · "}{formatSeconds(elapsed)}</span> : null}
       <ApprovalMark approval={tool.approval} />
     </SysLine>
   );
@@ -745,6 +939,7 @@ export function TranscriptEntry({
     const visual = toolVisual(outcome, message.shellFailure);
     const approval = message.approval;
     const resultText = toolResultText(message);
+    const recordedDuration = message.toolCallId ? toolRunDuration.get(message.toolCallId) : undefined;
     return (
       <SysLine
         tool
@@ -777,6 +972,9 @@ export function TranscriptEntry({
           </>
         )}
         <ApprovalMark approval={approval} />
+        {recordedDuration != null && recordedDuration >= 3000 ? (
+          <span className="tool-elapsed">{" · "}{formatSeconds(recordedDuration)}</span>
+        ) : null}
       </SysLine>
     );
   }

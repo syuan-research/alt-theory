@@ -70,9 +70,22 @@ export interface PresetState {
 
 /** High-churn live state split out of AppContext so Steer presses and subagent
  *  dispatch ticks do not re-render LeftNav, Desks, Shell, or MainView. */
+export interface TurnRun {
+  /** When the current run was first seen (null once it ended). */
+  startedAt: number | null;
+  /** How long the last finished run took (null while running or unknown). */
+  durationMs: number | null;
+}
+
 export interface AppLiveValue {
   subagentDispatches: Record<string, ActiveSubagentDispatch>;
   subagentOutcomes: Record<string, SubagentDispatchOutcome>;
+  /** How long an ended dispatch ran, by dispatch id (bounded: only this app run). */
+  subagentDurations: Record<string, number>;
+  /** Start/end of the current or last run per session (this app run only). */
+  turnRuns: Record<string, TurnRun>;
+  /** First observation of a running session (snapshot already active, no transition). */
+  noteTurnStarted: (sessionId: string) => void;
   presetStates: Record<string, PresetState | undefined>;
 }
 
@@ -304,8 +317,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [activity, setActivity] = useState<ActivityMap>(null);
   const activityRef = useRef(activity);
   const [subagentDispatches, setSubagentDispatches] = useState<Record<string, ActiveSubagentDispatch>>({});
+  const subagentDispatchesRef = useRef<Record<string, ActiveSubagentDispatch>>({});
   const [subagentOutcomes, setSubagentOutcomes] = useState<Record<string, SubagentDispatchOutcome>>({});
-  const resetSubagentDispatches = useCallback(() => setSubagentDispatches({}), []);
+  const [subagentDurations, setSubagentDurations] = useState<Record<string, number>>({});
+  const resetSubagentDispatches = useCallback(() => {
+    subagentDispatchesRef.current = {};
+    setSubagentDispatches({});
+  }, []);
+  const [turnRuns, setTurnRuns] = useState<Record<string, TurnRun>>({});
+  const turnRunsRef = useRef<Record<string, TurnRun>>({});
+  const setTurnRun = useCallback((sessionId: string, run: TurnRun) => {
+    const next = { ...turnRunsRef.current, [sessionId]: run };
+    turnRunsRef.current = next;
+    setTurnRuns(next);
+  }, []);
+  const noteTurnStarted = useCallback((sessionId: string) => {
+    if (turnRunsRef.current[sessionId]?.startedAt != null) return;
+    setTurnRun(sessionId, { startedAt: Date.now(), durationMs: null });
+  }, [setTurnRun]);
   const sessionsRef = useRef(sessions);
   sessionsRef.current = sessions;
   const refreshTimer = useRef<number | null>(null);
@@ -319,21 +348,36 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const applyActivity = useCallback(
     (message: ActivityMessage): ActivityChange[] => {
       const { next, changes } = stepActivity(activityRef.current, message);
+      for (const { sessionId, before, now } of changes) {
+        const activeBefore = before === "running" || before === "awaiting-approval";
+        const activeNow = now === "running" || now === "awaiting-approval";
+        if (!activeBefore && activeNow) noteTurnStarted(sessionId);
+        else if (activeBefore && !activeNow) {
+          const startedAt = turnRunsRef.current[sessionId]?.startedAt;
+          setTurnRun(sessionId, { startedAt: null, durationMs: startedAt != null ? Date.now() - startedAt : null });
+        }
+      }
       if (message.type === "activity_snapshot") {
-        setSubagentDispatches(message.payload.subagentDispatches ?? {});
+        const snapshot = message.payload.subagentDispatches ?? {};
+        subagentDispatchesRef.current = snapshot;
+        setSubagentDispatches(snapshot);
       } else {
         const { sessionId, subagentDispatch, endedSubagentDispatch } = message.payload;
         if (endedSubagentDispatch) {
           const { id, outcome } = endedSubagentDispatch;
+          const startedAt = Object.values(subagentDispatchesRef.current).find((item) => item.id === id)?.startedAt;
+          if (startedAt != null) {
+            const duration = Date.now() - startedAt;
+            setSubagentDurations((current) => ({ ...current, [id]: duration }));
+          }
           setSubagentOutcomes((current) => ({ ...current, [id]: outcome }));
         }
         if (subagentDispatch !== undefined) {
-          setSubagentDispatches((current) => {
-            const next = { ...current };
-            if (subagentDispatch) next[sessionId] = subagentDispatch;
-            else delete next[sessionId];
-            return next;
-          });
+          const next = { ...subagentDispatchesRef.current };
+          if (subagentDispatch) next[sessionId] = subagentDispatch;
+          else delete next[sessionId];
+          subagentDispatchesRef.current = next;
+          setSubagentDispatches(next);
         }
       }
       activityRef.current = next;
@@ -353,7 +397,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (listMoved || turnMoved) refreshSoon();
       return changes;
     },
-    [refreshSoon],
+    [refreshSoon, noteTurnStarted, setTurnRun],
   );
   const listed = useMemo(() => {
     if (!activity) return sessions;
@@ -607,8 +651,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const liveValue = useMemo<AppLiveValue>(
-    () => ({ subagentDispatches, subagentOutcomes, presetStates }),
-    [subagentDispatches, subagentOutcomes, presetStates],
+    () => ({ subagentDispatches, subagentOutcomes, subagentDurations, turnRuns, noteTurnStarted, presetStates }),
+    [subagentDispatches, subagentOutcomes, subagentDurations, turnRuns, noteTurnStarted, presetStates],
   );
 
   const value = useMemo<AppContextValue>(

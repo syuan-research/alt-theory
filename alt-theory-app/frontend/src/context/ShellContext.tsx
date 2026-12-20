@@ -100,6 +100,9 @@ export interface ShellContextValue {
   /** Whether thinking blocks start expanded in the transcript (General). */
   thinkingExpanded: boolean;
   setThinkingExpanded: (on: boolean) => void;
+  /** Whether finished process runs start expanded in the transcript (General). */
+  processExpanded: boolean;
+  setProcessExpanded: (on: boolean) => void;
 
   /** Dark appearance (General). Applied via data-theme on <html>. */
   darkMode: boolean;
@@ -115,12 +118,14 @@ export interface ShellActionsValue {
   openTarget: (target: ViewTarget, view?: PreviewMode) => void;
   revealWorkspacePath: (path: string) => void;
   thinkingExpanded: boolean;
+  processExpanded: boolean;
 }
 
 const ShellContext = createContext<ShellContextValue | null>(null);
 const ShellActionsContext = createContext<ShellActionsValue | null>(null);
 
 const THINKING_EXPANDED_KEY = "alt-theory-thinking-expanded";
+const PROCESS_EXPANDED_KEY = "alt-theory-process-expanded";
 const DARK_MODE_KEY = "alt-theory-dark-mode";
 
 function readFlag(key: string): boolean {
@@ -135,6 +140,24 @@ function writeFlag(key: string, on: boolean): void {
   try {
     if (on) localStorage.setItem(key, "1");
     else localStorage.removeItem(key);
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Like readFlag, but an unset key means on (new display preferences start enabled). */
+function readFlagDefaultOn(key: string): boolean {
+  try {
+    return localStorage.getItem(key) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+function writeFlagDefaultOn(key: string, on: boolean): void {
+  try {
+    if (on) localStorage.removeItem(key);
+    else localStorage.setItem(key, "0");
   } catch {
     /* ignore */
   }
@@ -176,6 +199,9 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   const [thinkingExpanded, setThinkingExpandedState] = useState(() =>
     readFlag(THINKING_EXPANDED_KEY)
   );
+  const [processExpanded, setProcessExpandedState] = useState(() =>
+    readFlagDefaultOn(PROCESS_EXPANDED_KEY)
+  );
   const [darkMode, setDarkModeState] = useState(() => readFlag(DARK_MODE_KEY));
   const [importOpen, setImportOpen] = useState(false);
   const openApp = useCallback(() => {
@@ -213,6 +239,11 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   const setThinkingExpanded = useCallback((on: boolean) => {
     setThinkingExpandedState(on);
     writeFlag(THINKING_EXPANDED_KEY, on);
+  }, []);
+
+  const setProcessExpanded = useCallback((on: boolean) => {
+    setProcessExpandedState(on);
+    writeFlagDefaultOn(PROCESS_EXPANDED_KEY, on);
   }, []);
 
   const setDarkMode = useCallback((on: boolean) => {
@@ -308,6 +339,8 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       clearWorkspaceRevealPath,
       thinkingExpanded,
       setThinkingExpanded,
+      processExpanded,
+      setProcessExpanded,
       darkMode,
       setDarkMode,
       importOpen,
@@ -355,6 +388,8 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       clearWorkspaceRevealPath,
       thinkingExpanded,
       setThinkingExpanded,
+      processExpanded,
+      setProcessExpanded,
       darkMode,
       setDarkMode,
       importOpen,
@@ -363,8 +398,8 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   );
 
   const actionsValue = useMemo<ShellActionsValue>(
-    () => ({ openApp, openTarget, revealWorkspacePath, thinkingExpanded }),
-    [openApp, openTarget, revealWorkspacePath, thinkingExpanded],
+    () => ({ openApp, openTarget, revealWorkspacePath, thinkingExpanded, processExpanded }),
+    [openApp, openTarget, revealWorkspacePath, thinkingExpanded, processExpanded],
   );
 
   return (

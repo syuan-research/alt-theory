@@ -27,6 +27,7 @@ This update lets other agent tools read and continue your Alt Theory conversatio
 
 - Bookmarks now use cleaner cards with a single-row filter bar, a card menu, and copy options; jumping to a message pins it in view.
 - Images in replies display inline and open larger when clicked, and the right-pane file tree adds search across the main folder. Clicking a desktop notification now brings the Alt Theory window to the front.
+- Conversation steps are easier to scan, with a brief summary above each run and elapsed time for long steps.
 
 ### Skills
 

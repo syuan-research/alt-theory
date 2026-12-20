@@ -1084,22 +1084,21 @@
   .reply-range.error { background: color-mix(in srgb, var(--danger) 6%, transparent); }
   .reply-range.aborted { background: color-mix(in srgb, var(--ink) 5%, transparent); }
   .reply-range > .msg, .reply-range > .sys-line, .reply-range > .think-block { margin-bottom: var(--space-control); }
+  .reply-range > .proc-group { max-width: none; margin: 0 0 var(--space-control); }
   .reply-range > :last-child { margin-bottom: 0; }
   .reply-range-line { font-size: var(--fs-secondary); color: var(--text-2); padding: 0 var(--space-column); margin: var(--space-hair) 0 0; }
-  .sys-line { max-width: 660px; margin: 0 auto var(--space-column); padding: 0 var(--space-column); text-align: left; font-size: var(--fs-secondary); color: var(--text-3); display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-tight); border-left: 2px solid transparent; overflow-wrap: anywhere; }
+  .sys-line { max-width: 660px; margin: 0 auto var(--space-column); padding: 0 var(--space-column); text-align: left; font-size: var(--fs-secondary); color: var(--text-3); display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-tight); overflow-wrap: anywhere; }
   .sys-line i { font-size: 0.8rem; }
   /* Its text takes the line; its actions sit under it, from the text's left edge. */
   .sys-line .sys-text { flex: 1 1 100%; min-width: 0; }
   .sys-line i + .sys-text { flex-basis: calc(100% - 0.8rem - var(--space-tight)); }
   .sys-line .sys-text + .link-btn { margin-left: calc(0.8rem + var(--space-tight) - var(--space-hair)); }
-  .sys-line.sys-danger { color: var(--danger); border-left-color: var(--color-danger); }
+  .sys-line.sys-danger { color: var(--danger); }
   .sys-line .link-btn { flex: 0 0 auto; background: none; border: none; padding: 0 var(--space-hair); font: inherit; font-size: var(--fs-secondary); color: inherit; text-decoration: underline; cursor: pointer; opacity: 0.85; }
   .sys-line .link-btn:hover { opacity: 1; }
   .group-more { display: block; width: calc(100% - 16px); margin: var(--space-hair) var(--space-tight) var(--space-tight); padding: var(--space-hair) var(--space-tight); text-align: left; background: none; border: none; font: inherit; font-size: var(--fs-secondary); color: var(--text-3); cursor: pointer; border-radius: var(--r-sm); }
   .group-more:hover { background: var(--card-2); color: var(--ink); }
   .group-more.family-more { padding-inline-start: 36px; }
-  .sys-line.sys-ok { border-left-color: var(--color-success); }
-  .sys-line.sys-running, .sys-line.sys-pending { border-left-color: var(--color-text-muted); }
 
   /* an expandable tool line: the action stays one quiet line, the evidence
      is one click away and never competes with the conversation (alpha.3) */
@@ -1301,12 +1300,23 @@
   .list-menu button { display: flex; align-items: center; gap: var(--space-tight); width: 100%; border: none; background: none; padding: var(--row-pad-2) var(--space-control); border-radius: var(--r-sm); font-size: var(--fs-primary); color: var(--ink-soft); cursor: pointer; text-align: left; line-height: var(--row-lh-2); }
   .list-menu button:hover { background: var(--hover); }
   /* thinking block: collapsible, amber bar (v0.5.x lineage) */
-  .think-block { max-width: 660px; margin: 0 auto var(--space-column); padding: 0 var(--space-column); font-size: var(--fs-secondary); color: var(--text-3); border-left: 2px solid var(--color-text-muted); }
-  .think-block.think-done { border-left-color: var(--color-success); }
+  .think-block { max-width: 660px; margin: 0 auto var(--space-column); padding: 0 var(--space-column); font-size: var(--fs-secondary); color: var(--text-3); }
   .think-block > summary { cursor: pointer; display: flex; align-items: baseline; gap: var(--space-tight); list-style: none; user-select: none; }
   .think-block > summary::-webkit-details-marker { display: none; }
   .think-block > summary i { font-size: 0.8rem; }
   .think-block .think-body { margin-top: var(--space-tight); line-height: 1.5; }
+
+  /* process run: consecutive tool/thinking rows share one quiet block */
+  .proc-group { max-width: 660px; margin: 0 auto var(--space-column); }
+  .proc-rows { display: flex; flex-direction: column; gap: var(--space-control); }
+  .proc-rows > .sys-line, .proc-rows > .think-block { margin: 0; max-width: none; }
+  .proc-summary { display: flex; align-items: baseline; gap: 6px; width: 100%; margin: 0 0 var(--space-tight); padding: 0 var(--space-column); border: 0; background: none; font: inherit; font-size: var(--fs-secondary); color: var(--text-3); text-align: left; cursor: pointer; line-height: 1.5; }
+  .proc-summary:hover { color: var(--ink-soft); }
+  .proc-summary > i { flex: 0 0 auto; font-size: 0.72rem; opacity: 0.75; }
+  .proc-summary-text { min-width: 0; }
+  .proc-summary-text .dot { opacity: 0.55; margin: 0 2px; }
+  .sys-line .tool-elapsed { flex: 0 0 auto; color: var(--text-3); opacity: 0.6; font-variant-numeric: tabular-nums; }
+  .run-footer { max-width: 660px; margin: 0 auto var(--space-column); padding: 0 var(--space-column); display: flex; align-items: center; gap: 6px; font-size: var(--fs-secondary); color: var(--text-3); font-variant-numeric: tabular-nums; }
   .msg .markdown-body { font-size: var(--fs-primary); line-height: 1.48; color: inherit; }
   /* Streaming split: finished blocks keep their DOM; only the tail is rewritten. */
   .markdown-body .md-stream-finished,
@@ -2144,6 +2154,8 @@
   .asset-list em { color: var(--text-3); font-style: normal; }
   .asset-list code { font-size: var(--fs-secondary); }
   .set-card .row2 { display: flex; align-items: center; justify-content: space-between; gap: var(--space-control); }
+  .set-card .card-title { margin: 0 0 10px; font-size: var(--fs-primary); font-weight: 600; }
+  .set-card .setting-row + .setting-row { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--hairline); }
   .trash-actions { display: flex; align-items: center; gap: var(--space-tight); flex-wrap: wrap; justify-content: flex-end; }
   .trash-actions button { border: 1px solid var(--hairline); border-radius: var(--r-sm); background: transparent; color: var(--text-2); padding: var(--space-tight) var(--space-control); font: inherit; font-size: var(--fs-primary); cursor: pointer; }
   .trash-actions button:hover { background: var(--hover); color: var(--ink); }

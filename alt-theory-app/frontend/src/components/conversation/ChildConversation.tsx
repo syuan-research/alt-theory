@@ -8,7 +8,7 @@ import { useStickToBottom } from "@/hooks/useStickToBottom";
 import { useEarlierRows } from "@/hooks/useEarlierRows";
 import { useFindTarget } from "@/lib/find";
 import { useMarks } from "@/components/conversation/useMarks";
-import { SettledMessages, StreamPartsView, useTranscriptActions } from "@/components/conversation/MessageList";
+import { RunFooter, SettledMessages, StreamPartsView, useTranscriptActions, useTurnTiming } from "@/components/conversation/MessageList";
 import { latestMessageIndexes } from "@/lib/conversation";
 import { updateDraft } from "@/lib/draft";
 import { Composer } from "./Composer";
@@ -92,6 +92,7 @@ function ChildPane({ sessionId }: { sessionId: string }) {
     () => latestMessageIndexes(messages),
     [messages],
   );
+  const turnTiming = useTurnTiming(sessionId, running);
 
   return (
     <div className="child-conv panel">
@@ -113,8 +114,10 @@ function ChildPane({ sessionId }: { sessionId: string }) {
           latestAssistantIndex={latestAssistantIndex}
           isRunning={running}
           actions={actions}
+          turnDurationMs={!running ? turnTiming.lastMs : null}
         />
         <StreamPartsView parts={parts} />
+        <RunFooter isRunning={running} runningSince={turnTiming.runningSince} />
         {marks.menu}
       </div>
 
