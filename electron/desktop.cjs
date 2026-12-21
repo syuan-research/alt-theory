@@ -27,11 +27,13 @@ const { configureHardwareAcceleration } = require("./hardware-acceleration.cjs")
 const { configureResourcePaths } = require("./bundle-paths.cjs");
 const { cliInvocation, listDestinations, installSkill } = require("./external-agent-skill.cjs");
 const {
+  cleanRow,
   isSessionId,
   parseArgvTarget,
   parseSessionUrl,
   resolveProfile,
   seedProfileConfig,
+  sessionLink,
 } = require("./profile.cjs");
 
 // Existing workaround for Win11 25H2 Chromium sandbox startup crashes.
@@ -469,6 +471,19 @@ ipcMain.handle("alt:takeOpenTarget", (event) => {
   const target = pendingOpenTarget;
   pendingOpenTarget = null;
   return target;
+});
+
+// The stable link for a conversation in this profile (protocol carries the
+// environment; optional row opens at that message).
+ipcMain.handle("alt:conversationLink", (event, sessionId, row) => {
+  if (!isMainShell(event)) throw new Error("This action is available only in the desktop workspace.");
+  if (typeof sessionId !== "string" || !isSessionId(sessionId)) throw new Error("Invalid session ID.");
+  let clean;
+  if (row !== undefined && row !== null && row !== "") {
+    clean = cleanRow(row);
+    if (!clean) throw new Error("Invalid row ID.");
+  }
+  return sessionLink(profile.protocol, sessionId, clean);
 });
 
 ipcMain.handle("alt:setTheme", (_event, theme, surface) => {

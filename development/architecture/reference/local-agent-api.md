@@ -26,7 +26,7 @@ Paths below are relative to `/api/external/v1`.
 |---|---|---|
 | Discover options | `GET /describe` | Defaults, models and thinking levels, permissions, projects, roles, knowledge bases, Souls, instructions, and Skills (summaries only; companion file trees and prompt bodies are omitted). Pass `include=minimal` for routing fields only, or comma-separated sections (`roles,kb,souls,instructions,skills,prompts,projectSkills,steer,reviewer`). Pass `projectId` or `workspaceDir` for workspace Skill candidates. |
 | Find conversations | `GET /sessions` | Returns `sessions`, excluding Trash. Filter by `client`, `externalRef`, or `listVisibility`. `limit` accepts 1–200. |
-| Create | `POST /sessions` | Send `settings` and optionally `externalOrigin`. Save the returned `sessionId`. |
+| Create | `POST /sessions` | Send `settings`, optionally `externalOrigin` and `title` (shown in the desktop list; trimmed, at most 80 characters). Save the returned `sessionId` and `title`. |
 | Read a conversation | `GET /sessions/:sessionId` | Returns `snapshot`, `skills`, latest `run`, `pending` requests, a `transcript` window, and the `live` buffer. Optional query parameters: `tail` (1–200), `includeSkills=false`, `includeLive=false`. |
 | Read older messages | `GET /sessions/:sessionId/timeline` | Send `before` with a transcript row ID and optionally `limit` (1–200). If the row is unavailable, read the latest window again. |
 | Read with collections | `GET /sessions/:sessionId/reading` | Get the session snapshot, latest run, selected transcript and marks in one response. Supports `all`, `before`, `row`, `count`, `full`, `thinking`, and `export`. In-flight output is returned separately from settled rows. |
@@ -107,6 +107,13 @@ conversation access checks before using the same functions. For online
 collaboration the CLI uses the local instance record and the routes above.
 Use `alt-theory wait <sessionId> --run-id <runId>` after a timeout. A successful
 run with final text can write `--out` atomically, after the run settles.
+
+The CLI can name a conversation at creation with `start --title "<name>"`. Use
+`link <sessionId> [--row <rowId>]` to print its stable link
+(`alttheory-<profile>://session/<sessionId>[?row=<rowId>]`, daily `alttheory://`),
+or `open [sessionId] [--row <rowId>]` to focus or launch the desktop window at
+that conversation. The link carries the environment; a second launch forwards
+the target to the running window instead of starting another backend.
 
 The desktop bundle runs the same CLI via `AltTheory --cli`. Windows also ships
 `alt-theory.cmd` next to the executable. The launcher uses the embedded Node

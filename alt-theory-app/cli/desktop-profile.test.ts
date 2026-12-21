@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, mkdirSync } from "node:fs";
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { parseArgs } from "./args.js";
-import { openDesktop } from "./desktop.js";
+import { conversationLink, openDesktop } from "./desktop.js";
 import { cleanRow, profileProtocol, sessionUrl } from "./desktop-profile.js";
+import { runCli } from "./main.js";
 
 const require = createRequire(import.meta.url);
 const desktopProfile = require("../../electron/profile.cjs");
@@ -49,6 +50,29 @@ test("links and CLI open targets round-trip a session and row", () => {
   assert.equal(parsed.command, "open");
   assert.equal(parsed.positional[0], "s-1");
   assert.equal(parsed.flags.row, "u:0");
+});
+
+test("CLI link returns the stable profile link for an existing conversation and row", async () => {
+  const root = mkdtempSync(join(tmpdir(), "at-cli-link-"));
+  try {
+    const dataDir = join(root, "lab", "data");
+    const records = join(dataDir, "sessions", "s-1", "records");
+    mkdirSync(records, { recursive: true });
+    writeFileSync(join(records, "session.json"), "{}");
+    const url = sessionUrl(dataDir, "s-1", "u:0");
+    const linked = conversationLink(dataDir, { sessionId: "s-1", row: "u:0" });
+    assert.equal(linked.url, url);
+    assert.equal(linked.row, "u:0");
+    assert.equal(parseArgs(["link", "s-1", "--row", "u:0"]).flags.row, "u:0");
+    const output = await runCli(["--data-dir", dataDir, "link", "s-1", "--row", "u:0"]);
+    assert.equal(output.exitCode, 0);
+    assert.deepEqual(output.lines, [url]);
+    assert.throws(() => conversationLink(dataDir, { sessionId: "missing" }), /Unknown conversation/);
+    assert.throws(() => conversationLink(dataDir, { sessionId: "s-1", row: "bad row" }), /Invalid row ID/);
+    assert.equal(await runCli(["link"]).then((item) => item.exitCode), 1);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("CLI open refuses unknown conversations and invalid rows before launching the app", async () => {

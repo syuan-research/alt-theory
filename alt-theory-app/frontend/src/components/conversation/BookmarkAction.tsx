@@ -6,6 +6,7 @@ import { useContextMenu } from "@/components/shell/ContextMenu";
 import { NoteCard, noteCardAt } from "@/components/conversation/NoteCard";
 import { t } from "@/i18n";
 import { copyText } from "@/lib/clipboard";
+import { conversationLink, hasConversationLink } from "@/lib/native";
 import { conversationAddress } from "@/lib/sessionDrag";
 import { openPromptQuickSave } from "@/lib/promptQuickSave";
 
@@ -114,6 +115,13 @@ export function BookmarkAction({ row }: { row: string }) {
               }] : []),
               // The model reads this back in one call (read_conversation).
               { label: t("Copy reference"), icon: "ph-link-simple", onSelect: () => void copyText(conversationAddress(sessionId, row)) },
+              ...(hasConversationLink() ? [{
+                label: t("Copy link"),
+                icon: "ph-link",
+                onSelect: () => void conversationLink(sessionId, row)
+                  .then((url) => { if (url) return copyText(url); return false; })
+                  .catch(report),
+              }] : []),
             ], "left");
           } catch (reason) {
             report(reason);

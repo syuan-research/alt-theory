@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 import { help, integer, parseArgs, value, type Flags } from "./args.js";
 import { requireClient, selectProject, sessionPath } from "./client.js";
 import { approve, receipt, send, waitForRun, type Receipt } from "./collaboration.js";
-import { ensureClient, openDesktop } from "./desktop.js";
+import { conversationLink, ensureClient, openDesktop } from "./desktop.js";
 import { headless } from "./headless.js";
 import { read, sessions } from "./reading.js";
 
@@ -69,6 +69,11 @@ export async function runCli(argv: string[]): Promise<Receipt> {
         const timeoutMs = integer(flags, "timeout-ms", 45_000, 1, 2_147_483_647);
         const opened = await openDesktop(dataDir, { sessionId: id, row, timeoutMs });
         return receipt(opened.status, 0, { ...opened });
+      }
+      case "link": {
+        positionals(positional, 1, 1, command);
+        const linked = conversationLink(dataDir, { sessionId: id!, row: value(flags, "row") });
+        return receipt("ok", 0, { ...linked, dataDir, lines: [linked.url] });
       }
       case "wait":
         positionals(positional, 1, 1, command);

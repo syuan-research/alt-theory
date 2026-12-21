@@ -44,6 +44,7 @@ interface AltElectron {
   focusMainWindow?(): Promise<void>;
   takeOpenTarget?(): Promise<OpenConversationTarget | null>;
   onOpenTarget?(callback: (target: OpenConversationTarget) => void): () => void;
+  conversationLink?(sessionId: string, row?: string): Promise<string>;
   pickDirectory(): Promise<string | null>;
   pickFiles(): Promise<string[]>;
   revealPath(target: string): Promise<void>;
@@ -114,6 +115,18 @@ export function takeOpenTarget(): Promise<OpenConversationTarget | null> {
 /** Conversations requested while the window is already open. */
 export function onOpenTarget(callback: (target: OpenConversationTarget) => void): () => void {
   return bridge()?.onOpenTarget?.(callback) ?? (() => {});
+}
+
+/** True when this window can produce a stable conversation link (desktop only). */
+export function hasConversationLink(): boolean {
+  return typeof bridge()?.conversationLink === "function";
+}
+
+/** The environment-aware link that reopens a conversation (and row) here. */
+export async function conversationLink(sessionId: string, row?: string): Promise<string | null> {
+  const el = bridge();
+  if (!el?.conversationLink) return null;
+  return el.conversationLink(sessionId, row);
 }
 
 export function desktopFiles() {

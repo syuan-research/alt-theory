@@ -21,6 +21,8 @@ contextBridge.exposeInMainWorld("altElectron", {
     ipcRenderer.on("alt:openTarget", listener);
     return () => ipcRenderer.removeListener("alt:openTarget", listener);
   },
+  /** Stable link (alttheory-lab://session/... ) for a conversation or row. */
+  conversationLink: (sessionId, row) => ipcRenderer.invoke("alt:conversationLink", sessionId, row),
   pickDirectory: () => ipcRenderer.invoke("alt:pickDirectory"),
   pickFiles: () => ipcRenderer.invoke("alt:pickFiles"),
   revealPath: (target) => ipcRenderer.invoke("alt:revealPath", target),

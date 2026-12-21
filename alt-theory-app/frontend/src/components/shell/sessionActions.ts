@@ -13,7 +13,7 @@ import { t } from "@/i18n";
 import { copyText } from "@/lib/clipboard";
 import { locateInList } from "@/lib/listLocate";
 import { isListMember } from "@/lib/listMember";
-import { revealPath } from "@/lib/native";
+import { conversationLink, hasConversationLink, revealPath } from "@/lib/native";
 import { sessionTitle, type SessionIndex } from "@/lib/sessionList";
 import {
   downloadMarkdown,
@@ -22,6 +22,12 @@ import {
 } from "@/lib/sessionMarkdown";
 
 export type SessionActionSurface = "list" | "related" | "reference";
+
+function copyConversationLink(sessionId: string, row?: string): void {
+  void conversationLink(sessionId, row)
+    .then((url) => { if (url) return copyText(url); return false; })
+    .catch((error) => window.alert(error instanceof Error ? error.message : String(error)));
+}
 
 export function isSessionRunning(session: Pick<SessionSummary, "runStatus"> | null | undefined): boolean {
   return session?.runStatus === "running" || session?.runStatus === "awaiting-approval";
@@ -146,6 +152,11 @@ export function useSessionActions() {
             icon: "ph-link-simple",
             onSelect: () => void copyText(sessionId),
           },
+          ...(hasConversationLink() ? [{
+            label: t("Copy link"),
+            icon: "ph-link",
+            onSelect: () => copyConversationLink(sessionId),
+          }] : []),
         ];
       }
 
@@ -252,6 +263,11 @@ export function useSessionActions() {
           icon: "ph-link-simple",
           onSelect: () => void copyText(session.sessionId),
         },
+        ...(hasConversationLink() ? [{
+          label: t("Copy link"),
+          icon: "ph-link",
+          onSelect: () => copyConversationLink(session.sessionId),
+        }] : []),
         {
           label: t("Copy session folder path"),
           icon: "ph-copy",

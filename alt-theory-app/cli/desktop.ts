@@ -81,11 +81,7 @@ function waitForExit(child: ReturnType<typeof spawnDesktop>, ms: number) {
   });
 }
 
-/** Focus the profile's window, optionally opening a conversation (and row). */
-export async function openDesktop(
-  dataDir: string,
-  options: { sessionId?: string; row?: string; timeoutMs?: number } = {},
-): Promise<OpenResult> {
+function checkedTarget(dataDir: string, options: { sessionId?: string; row?: string }) {
   const row = cleanRow(options.row);
   if (options.row !== undefined && !row) throw new Error("Invalid row ID.");
   if (row && !options.sessionId) throw new Error("Use --row together with a session ID.");
@@ -97,12 +93,31 @@ export async function openDesktop(
       throw new Error("Unknown conversation " + sessionId + " in " + dataDir + ".");
     }
   }
-  const extra = [
-    ...(sessionId ? ["--open-session", sessionId] : []),
-    ...(row ? ["--row", row] : []),
-  ];
+  return { sessionId, row };
+}
+
+/** The stable profile link for an existing conversation (and optional row). */
+export function conversationLink(
+  dataDir: string,
+  options: { sessionId: string; row?: string },
+): { sessionId: string; row?: string; url: string } {
+  if (!isSessionId(options.sessionId)) throw new Error("Invalid session ID " + options.sessionId + ".");
+  const { sessionId, row } = checkedTarget(dataDir, options);
+  const url = sessionUrl(dataDir, sessionId!, row);
+  return { sessionId: sessionId!, ...(row ? { row } : {}), url };
+}
+
+/** Focus the profile's window, optionally opening a conversation (and row). */
+export async function openDesktop(
+  dataDir: string,
+  options: { sessionId?: string; row?: string; timeoutMs?: number } = {},
+): Promise<OpenResult> {
+  const { sessionId, row } = checkedTarget(dataDir, options);
   const status = sessionId ? "opened" as const : "focused" as const;
   const url = sessionId ? sessionUrl(dataDir, sessionId, row) : undefined;
+  // Hand the running window the same protocol URL a link click uses; the
+  // Electron second-instance argv does not carry our custom flags reliably.
+  const extra = url ? [url] : [];
   const base = {
     status, dataDir,
     ...(sessionId ? { sessionId } : {}),

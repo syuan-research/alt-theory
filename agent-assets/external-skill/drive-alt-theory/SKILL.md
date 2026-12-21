@@ -17,9 +17,10 @@ Treat an Alt Theory conversation as a peer or subagent. Read the thread to pick 
 
 ## Work with a peer
 
-- `start --prompt "<task>"` creates a conversation. `reply <sessionId> --prompt "<message>"` continues it. Both accept stdin, `--prompt-file` and repeated `--attach`.
+- `start --prompt "<task>"` creates a conversation. `reply <sessionId> --prompt "<message>"` continues it. Both accept stdin, `--prompt-file` and repeated `--attach`. Pass `--title "<name>"` to `start` so the user can recognize the conversation in the desktop list.
 - Give the peer the smallest working folder that supports the task. Use `--project` for an existing project or `--dir` for a specific folder. Pass external evidence with `--attach` so it travels with the prompt.
 - The running desktop app serves online commands. For an isolated run, use `headless start --data-dir <dir> --pi-dir <dir>`. Use the same `--data-dir` for the run and `headless stop`.
+- `link <sessionId> [--row <rowId>]` prints the stable link for this app profile. `open [sessionId] [--row <rowId>]` brings the desktop window forward at that conversation, launching it if needed. Give the link to the user in reports so they can open the original conversation themselves.
 - `wait <sessionId> --run-id <runId>` retrieves an exact run. With `--out <file>`, complete final text replaces the file atomically. Queued or steering messages return the current `afterRunId`. Keep the session ID if a start receipt gives you a `reply` command after partial failure.
 
 ## Follow the receipt
