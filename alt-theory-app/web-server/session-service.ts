@@ -265,6 +265,9 @@ export interface SessionCreationMetadata {
   } | null;
   externalOrigin?: ExternalOrigin;
   createdViaExternal?: true;
+  /** Explicit conversation title (external creation): written as ui-alias.json
+   *  at birth so the first auto-title respects it and lists can tell runs apart. */
+  title?: string;
   modelOverride?: SessionModelOverride | null;
   subagentExecution?: {
     agentType: string;
@@ -3555,6 +3558,13 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       smartApproval: metadata.smartApproval,
       subagentExecution: metadata.subagentExecution ?? null,
     });
+    if (metadata.title) {
+      writeJsonAtomic(join(sessionDirs.recordsDir, "ui-alias.json"), {
+        schemaVersion: 1,
+        alias: metadata.title,
+        updatedAt: new Date().toISOString(),
+      });
+    }
 
     const managed = await this.createManaged({
       ...result,

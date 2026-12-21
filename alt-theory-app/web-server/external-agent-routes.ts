@@ -73,6 +73,15 @@ function draft(value: unknown): NewConversationSettings {
   };
 }
 
+function conversationTitle(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string") invalid("title must be a string.");
+  const title = value.trim().replace(/\s+/g, " ");
+  if (!title) invalid("title must not be empty.");
+  if (title.length > 80) invalid("Keep title within 80 characters.");
+  return title;
+}
+
 function origin(value: unknown): ExternalOrigin {
   const body = value === undefined ? {} : object(value);
   const client = body.client === undefined ? "local-client" : text(body.client, "client").trim();
@@ -272,18 +281,21 @@ export function externalAgentRoutes(args: {
   routes.post("/sessions", raw(async (req, res) => {
     const body = object(req.body);
     const externalOrigin = origin(body.externalOrigin);
+    const title = conversationTitle(body.title);
     const settings = body.settings === undefined ? {} : object(body.settings);
     const projectDir = projectDirectory(settings);
     const snapshot = await facade.createSession({
       ...draft(settings),
       ...(projectDir === undefined ? {} : { workspacePrimaryDir: projectDir }),
-    }, externalOrigin);
+    }, externalOrigin, title);
     const includeSkills = optionalBoolFlag(req.query.includeSkills, "includeSkills") ?? true;
     const state = facade.current(snapshot.sessionId);
     const payload = includeSkills
       ? state
       : { snapshot: state.snapshot, run: state.run, pending: state.pending };
-    res.status(201).json({ sessionId: snapshot.sessionId, externalOrigin, ...payload });
+    res.status(201).json({
+      sessionId: snapshot.sessionId, externalOrigin, ...(title ? { title } : {}), ...payload,
+    });
   }));
   routes.get("/sessions/:sessionId", accessible((id, req, res) => {
     const tail = req.query.tail === undefined ? undefined : Number(req.query.tail);

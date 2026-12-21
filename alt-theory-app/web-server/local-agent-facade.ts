@@ -47,9 +47,11 @@ export function createLocalAgentFacade(args: {
   const preparePrompt = (sessionId: string, text: string, attachments?: string[]) =>
     adoptStagedAttachments(args.dataDir, sessionId, text, attachments);
 
-  async function createSession(draft: NewConversationSettings = {}, externalOrigin?: ExternalOrigin) {
+  async function createSession(draft: NewConversationSettings = {}, externalOrigin?: ExternalOrigin, title?: string) {
     const { selectors, metadata } = args.creationFrom(draft);
-    return sessions.createSession(selectors, { ...metadata, externalOrigin, createdViaExternal: true });
+    return sessions.createSession(selectors, {
+      ...metadata, externalOrigin, createdViaExternal: true, ...(title ? { title } : {}),
+    });
   }
 
   const open = (sessionId: string) => sessions.openSession(sessionId, args.defaults());

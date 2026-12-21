@@ -2581,6 +2581,23 @@ test("a local Agent client starts, approves, and reopens the same Alt Theory con
     }, "PATCH");
     assert.equal(bound.status, 200, await bound.clone().text());
     assert.equal((await bound.json()).snapshot.workspacePrimaryDir, project);
+    const titled = await request("/sessions", {
+      title: "  Stage 1   baseline ",
+      settings: { mode: "read-only", workspacePrimaryDir: project },
+    });
+    assert.equal(titled.status, 201, await titled.clone().text());
+    const titledBody = await titled.json();
+    assert.equal(titledBody.title, "Stage 1 baseline");
+    const titledRecords = join(dataDir, "sessions", titledBody.sessionId, "records");
+    assert.equal(JSON.parse(readFileSync(join(titledRecords, "ui-alias.json"), "utf8")).alias, "Stage 1 baseline");
+    assert.equal(listSessionSummaries(dataDir).sessions.find((item) => item.sessionId === titledBody.sessionId)?.alias,
+      "Stage 1 baseline");
+    const listedGui = await (await fetch(base + "/api/sessions")).json();
+    assert.equal(listedGui.sessions.find((item: { sessionId: string }) => item.sessionId === titledBody.sessionId).alias,
+      "Stage 1 baseline");
+    assert.equal((await request("/sessions", { title: "   " })).status, 400);
+    assert.equal((await request("/sessions", { title: "x".repeat(81) })).status, 400);
+    assert.equal((await request("/sessions", { title: 7 })).status, 400);
     const stream = await fetch(api + sessionPath + "/events", {
       headers,
       signal: AbortSignal.any([eventsAbort.signal, AbortSignal.timeout(12_000)]),

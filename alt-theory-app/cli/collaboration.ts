@@ -18,6 +18,15 @@ export function receipt(status: string, exitCode = 0, fields: Record<string, unk
   return { status, exitCode, ...fields };
 }
 
+/** Creation-time title: trimmed, single-spaced, at most 80 characters (the
+ *  same limit the conversation list and rename use). */
+export function normalizeTitle(raw: string) {
+  const title = raw.trim().replace(/\s+/g, " ");
+  if (!title) throw new Error("Choose a non-empty --title.");
+  if (title.length > 80) throw new Error("Keep --title within 80 characters.");
+  return title;
+}
+
 export function quote(text: string) {
   return "'" + text.replaceAll("'", process.platform === "win32" ? "''" : "'\\''") + "'";
 }
@@ -93,7 +102,10 @@ export async function send(client: Client, flags: Flags, sessionId?: string): Pr
   const interactionMode = approval === "stop" ? "policy-bounded" : "interactive";
   const expectedTurnId = value(flags, "steer");
   let config: ReturnType<typeof effectiveConfig> | undefined;
+  let title: string | undefined;
   if (!sessionId) {
+    const titleFlag = value(flags, "title");
+    if (titleFlag !== undefined) title = normalizeTitle(titleFlag);
     const project = value(flags, "project");
     const dir = value(flags, "dir");
     if (project !== undefined && dir !== undefined) throw new Error("Choose --project or --dir.");
@@ -118,12 +130,15 @@ export async function send(client: Client, flags: Flags, sessionId?: string): Pr
     };
     const created = await client.request<SessionState & { sessionId: string }>("/sessions", "POST", {
       settings,
+      ...(title ? { title } : {}),
       externalOrigin: { client: "alt-theory-cli", externalRef: value(flags, "ref"), listVisibility: visibility },
     }, AbortSignal.timeout(60_000));
     sessionId = created.sessionId;
-    config = effectiveConfig(created.snapshot, { project: named?.name, onApproval: approval }, skill);
+    config = effectiveConfig(created.snapshot, {
+      project: named?.name, onApproval: approval, ...(title ? { title } : {}),
+    }, skill);
   }
-  const base = { sessionId, ...(config ? { config } : {}) };
+  const base = { sessionId, ...(title ? { title } : {}), ...(config ? { config } : {}) };
   const path = sessionPath(sessionId);
   const attachments: string[] = [];
   let step = "attachments";

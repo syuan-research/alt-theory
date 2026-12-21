@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { runCli } from "./main.js";
 import { parseArgs } from "./args.js";
-import { atomicWrite, waitForRun } from "./collaboration.js";
+import { atomicWrite, normalizeTitle, waitForRun } from "./collaboration.js";
 import type { Client } from "./client.js";
 
 test("the external skill installs and updates its docs with the current executable command", async () => {
@@ -54,6 +54,14 @@ test("the command help exists for every entry point and repeated attachments pre
     ["first file", "second"]);
 });
 
+
+test("creation titles normalize and reject empty or overlong values", () => {
+  assert.equal(normalizeTitle("  Stage 1   baseline "), "Stage 1 baseline");
+  assert.throws(() => normalizeTitle("   "), /non-empty/);
+  assert.throws(() => normalizeTitle("x".repeat(81)), /80/);
+  const parsed = parseArgs(["start", "--title", "Cond A", "--prompt", "question"]);
+  assert.equal(parsed.flags.title, "Cond A");
+});
 
 test("wait preserves an existing output on a cutoff, then replaces it for the requested successful run", async () => {
   const dir = await mkdtemp(join(tmpdir(), "at-cli-result-"));
