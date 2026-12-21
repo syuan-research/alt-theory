@@ -7,8 +7,9 @@ import { listSessionDirIds } from "./session-store.js";
 import { historyKey, LocalHistoryIndex, type HistoryQuery } from "./local-history-index.js";
 import {
   discoverHistorySource, documentRows, externalHistoryVersion, nativeHistoryVersion,
-  readExternalHistory, readNativeHistory, type HistorySource,
+  readExternalHistory, readNativeHistory,
 } from "./local-history-sources.js";
+import type { HistorySource } from "./history-ref.js";
 import type { ImportDiscoveredSession } from "./session-import.js";
 import type { HistoryWorkerConfig, HistoryWorkerRequest } from "./local-history.js";
 import { readConversationRows, sourceReadParts } from "./history-reading.js";
@@ -45,9 +46,37 @@ let external = true;
 let background = false;
 let pumping = false;
 
+type IndexJob = { source: HistorySource; id: string; version: string; item?: ImportDiscoveredSession };
+
 function enqueue(source: HistorySource, id: string, version: string, item?: ImportDiscoveredSession) {
   const key = historyKey(source, id);
   if (versions.get(key) !== version) queued.set(key, { source, id, version, item });
+}
+
+function indexOne(key: string, job: IndexJob) {
+  const broken = failures.get(job.source) ?? new Set<string>();
+  failures.set(job.source, broken);
+  try {
+    const history = job.source === "alt-theory" ? readNativeHistory(dataDir, job.id, true)
+      : readExternalHistory(job.source, job.item!, { searchOnly: true });
+    if (history) {
+      const { session, rows, notes } = history;
+      const documents = [
+        { kind: "title", text: session.title }, ...documentRows(rows),
+        ...notes.map((note) => ({
+          row: note.row, kind: note.kind,
+          text: [note.note, note.kind === "bookmark" ? undefined : note.text, ...(note.tags ?? [])].filter(Boolean).join(" "),
+        })),
+      ];
+      index.replace(key, job.version, session, documents, job.item);
+    } else if (versions.has(key)) index.remove([key]);
+    versions.set(key, job.version);
+    broken.delete(job.id);
+  } catch {
+    if (versions.has(key)) index.remove([key]);
+    versions.delete(key);
+    broken.add(job.id);
+  }
 }
 
 async function refresh(source: HistorySource) {
@@ -79,7 +108,8 @@ async function refresh(source: HistorySource) {
           enqueue(source, id, externalHistoryVersion(item), item);
         }
       }
-      const gone = [...versions.keys()].filter((key) => (JSON.parse(key) as string[])[0] === source && !active.has(key));
+      const gone = [...new Set([...versions.keys(), ...queued.keys()])].filter((key) =>
+        (JSON.parse(key) as string[])[0] === source && !active.has(key));
       index.remove(gone);
       for (const key of gone) { versions.delete(key); queued.delete(key); }
       failures.set(source, broken);
@@ -106,34 +136,15 @@ async function pump(sources: readonly HistorySource[]) {
         try { enqueue("alt-theory", id, nativeHistoryVersion(dataDir, id)); }
         catch { /* a transient filesystem failure is retried on discovery */ }
       }
-      const next = [...queued].find(([, value]) => sources.includes(value.source)) ?? queued.entries().next().value;
+      let next = queued.entries().next().value;
+      for (const entry of queued) {
+        if (sources.includes(entry[1].source)) { next = entry; break; }
+      }
       if (!next) break;
       const [key, job] = next;
       queued.delete(key);
       if (job.source !== "alt-theory" && !external) continue;
-      const broken = failures.get(job.source) ?? new Set<string>();
-      failures.set(job.source, broken);
-      try {
-        const history = job.source === "alt-theory" ? readNativeHistory(dataDir, job.id)
-          : readExternalHistory(job.source, job.item!, {});
-        if (history) {
-          const { session, rows, notes } = history;
-          const documents = [
-            { kind: "title", text: session.title }, ...documentRows(rows),
-            ...notes.map((note) => ({
-              row: note.row, kind: note.kind,
-              text: [note.note, note.kind === "bookmark" ? undefined : note.text, ...(note.tags ?? [])].filter(Boolean).join(" "),
-            })),
-          ];
-          index.replace(key, job.version, session, documents, job.item);
-        } else if (versions.has(key)) index.remove([key]);
-        versions.set(key, job.version);
-        broken.delete(job.id);
-      } catch {
-        if (versions.has(key)) index.remove([key]);
-        versions.delete(key);
-        broken.add(job.id);
-      }
+      indexOne(key, job);
       // An initial build is background work so queries and the rest of the
       // application also get CPU time on smaller machines.
       await delay(4);
@@ -156,7 +167,30 @@ function coverage(sources: readonly HistorySource[]) {
 async function query(input: HistoryQuery, cancelled: () => boolean, wait: boolean) {
   const sources = input.sources.filter((source) => source === "alt-theory" || external);
   if (!ownsWriter && acquire()) { ownsWriter = true; versions = index.versions(); }
-  if (ownsWriter) {
+  if (ownsWriter && sources.length === 1 && sources[0] === "alt-theory" && input.sessionIds) {
+    const ids = [...new Set(input.sessionIds)].filter((id) => !input.nativeIds || input.nativeIds.includes(id));
+    const unavailable = new Set<string>();
+    let processed = 0;
+    for (const id of ids) {
+      if (cancelled()) break;
+      const key = historyKey("alt-theory", id);
+      try {
+        const version = nativeHistoryVersion(dataDir, id);
+        if (versions.get(key) !== version) indexOne(key, { source: "alt-theory", id, version });
+        queued.delete(key);
+        dirty.delete(id);
+        if (!versions.has(key)) unavailable.add(key);
+      } catch { unavailable.add(key); }
+      processed++;
+      await yieldTurn();
+    }
+    return {
+      ...index.search(input, unavailable, cancelled),
+      coverage: { discovered: ids.length, indexed: processed - unavailable.size, unreadable: unavailable.size,
+        pending: processed < ids.length, unavailableSources: [] },
+    };
+  }
+  if (ownsWriter && sources.length && !cancelled()) {
     const update = Promise.all(sources.map(async (source) => {
       await refresh(source);
       void pump(sources);
@@ -164,15 +198,19 @@ async function query(input: HistoryQuery, cancelled: () => boolean, wait: boolea
     // Giving discovery a bounded head start makes fresh conversations
     // searchable without requiring the rest of a cold index to finish.
     const deadline = Date.now() + 240;
-    do {
+    while (!cancelled() && coverage(sources).pending && (wait || Date.now() < deadline)) {
       await delay(12);
-    } while (!cancelled() && coverage(sources).pending && (wait || Date.now() < deadline));
+    }
     if (wait && !cancelled()) await update;
   }
   const enabledSources = sources.filter((source) => source === "alt-theory" || external);
   const stale = new Set(queued.keys());
   for (const id of dirty) stale.add(historyKey("alt-theory", id));
-  return { ...index.search({ ...input, sources: enabledSources }, stale, cancelled), coverage: coverage(enabledSources) };
+  const disabledSources = input.sources.filter((source) => !enabledSources.includes(source));
+  return {
+    ...index.search({ ...input, sources: enabledSources }, stale, cancelled),
+    coverage: { ...coverage(enabledSources), ...(disabledSources.length ? { disabledSources } : {}) },
+  };
 }
 
 async function read(request: Extract<HistoryWorkerRequest, { type: "read" }>) {
@@ -220,10 +258,6 @@ parentPort!.on("message", async (request: HistoryWorkerRequest) => {
   if (request.type === "dirty") {
     dirty.add(request.sessionId);
     if (background) void pump(["alt-theory"]);
-    return;
-  }
-  if (request.type === "close") {
-    parentPort!.close();
     return;
   }
   try {

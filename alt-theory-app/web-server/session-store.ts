@@ -331,21 +331,6 @@ export function readSessionDetail(
   return readSessionDetailWithParts(dataDir, sessionId)?.detail ?? null;
 }
 
-/** Search only text rows that the current conversation projection displays. */
-export function visibleTranscriptMatches(
-  transcript: TranscriptMessage[],
-  terms: string[],
-): boolean {
-  const remaining = new Set(terms);
-  for (const message of transcript) {
-    if (message.role !== "user" && message.role !== "assistant") continue;
-    const text = message.text.toLocaleLowerCase();
-    for (const term of remaining) if (text.includes(term)) remaining.delete(term);
-    if (remaining.size === 0) return true;
-  }
-  return false;
-}
-
 /** Detail plus the parts it already parsed — the changes route reuses them. */
 export function readSessionDetailWithParts(
   dataDir: string,
@@ -2669,7 +2654,7 @@ export function buildTranscriptFromEntries(
         value.message.content,
         timestamp,
         value.id ?? null,
-        detail?.toolInput
+        detail
       );
       // An aborted/error assistant is filtered from the model's context as a
       // whole, so every visible row of that message carries its stopReason
@@ -2686,7 +2671,7 @@ export function buildTranscriptFromEntries(
       return;
     }
     if (role === "tool" || value.message.role === "toolResult") {
-      const full = extractText(value.message.content).trim();
+      const full = detail?.searchOnly ? "" : extractText(value.message.content).trim();
       const { text, truncated } = detail?.toolOutput ? { text: full, truncated: false } : boundToolResult(full);
       const toolName = String(
         (value.message as { toolName?: unknown }).toolName ?? "tool"
@@ -2713,11 +2698,11 @@ export function buildTranscriptFromEntries(
       }
       // Smart approval's verdict rides on the result's details; a denial
       // blocks the call, and Pi's blocked result is only the reason text.
-      const approval = approvalFromResult(value.message.details, !success, full);
-      const shellFailure = classifyShellFailure(toolName, !success, full);
-      const subagentAction = success
+      const approval = !detail?.searchOnly && approvalFromResult(value.message.details, !success, full);
+      const shellFailure = !detail?.searchOnly && classifyShellFailure(toolName, !success, full);
+      const subagentAction = success && !detail?.searchOnly
         ? subagentActionFromResult(toolName, value.message.details, full) : undefined;
-      const agentRefs = success ? agentReferencesFromResult(toolName, value.message.details, full) : [];
+      const agentRefs = success && !detail?.searchOnly ? agentReferencesFromResult(toolName, value.message.details, full) : [];
       if (callIndex >= 0) {
         transcript[callIndex] = {
           ...transcript[callIndex],
@@ -2788,7 +2773,7 @@ function assistantContentToTranscript(
   content: unknown,
   timestamp: string | null,
   entryId: string | null,
-  fullToolInput?: boolean
+  detail?: SourceReadParts
 ): TranscriptMessage[] {
   if (typeof content === "string") {
     const text = stripContextPrefix(content).trim();
@@ -2844,7 +2829,7 @@ function assistantContentToTranscript(
     if (typedPart.type === "toolCall") {
       flushAssistant();
       const toolName = String(typedPart.name ?? "tool");
-      const agentRefs = requestedAgentReferences(toolName, typedPart.arguments);
+      const agentRefs = detail?.searchOnly ? [] : requestedAgentReferences(toolName, typedPart.arguments);
       messages.push({
         role: "tool",
         toolType: "call",
@@ -2852,10 +2837,12 @@ function assistantContentToTranscript(
         toolName,
         toolCallId:
           typeof typedPart.id === "string" ? typedPart.id : undefined,
-        toolPath: extractToolPath(typedPart.arguments),
-        toolDetail: extractToolDetail(toolName, typedPart.arguments) ?? undefined,
-        toolInput: fullToolInput && typedPart.arguments !== undefined
-          ? JSON.stringify(typedPart.arguments, null, 2) : toolInputPreview(typedPart.arguments),
+        ...(!detail?.searchOnly ? {
+          toolPath: extractToolPath(typedPart.arguments),
+          toolDetail: extractToolDetail(toolName, typedPart.arguments) ?? undefined,
+          toolInput: detail?.toolInput && typedPart.arguments !== undefined
+            ? JSON.stringify(typedPart.arguments, null, 2) : toolInputPreview(typedPart.arguments),
+        } : {}),
         ...(agentRefs.length ? { agentRefs } : {}),
         // No result yet: a call in an aborted/error message is never run by
         // Pi, so `success` stays unset and the row reads as not completed.

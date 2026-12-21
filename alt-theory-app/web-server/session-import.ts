@@ -3,8 +3,11 @@ import {
   existsSync,
   copyFileSync,
   cpSync,
+  closeSync,
   mkdirSync,
+  openSync,
   readFileSync,
+  readSync,
   readdirSync,
   rmSync,
   statSync,
@@ -203,6 +206,7 @@ export interface ImportAdapter {
   readonly label: string;
   /** List raw source sessions for this harness. */
   discover(args: ImportDiscoveryArgs): Promise<ImportDiscoveredSession[]>;
+  discoverHistory?(args: ImportDiscoveryArgs): Promise<ImportDiscoveredSession[]>;
   read(source: ImportDiscoveredSession, detail: SourceReadParts): TranscriptMessage[];
   /** Whether a prior import record belongs to this discovered source. */
   matchesPrior(
@@ -243,9 +247,44 @@ async function listPiSessions(sessionDir = defaultPiSessionsDir()) {
   return infos;
 }
 
+async function discoverPiHistory(args: ImportDiscoveryArgs): Promise<ImportDiscoveredSession[]> {
+  const root = resolve(args.piSessionDir ?? defaultPiSessionsDir());
+  if (!existsSync(root)) return [];
+  const files: string[] = [];
+  const scan = (path: string, nested: boolean) => {
+    for (const entry of readdirSync(path, { withFileTypes: true })) {
+      const child = join(path, entry.name);
+      if (nested && (entry.isDirectory() || entry.isSymbolicLink()) &&
+          statSync(child, { throwIfNoEntry: false })?.isDirectory()) scan(child, false);
+      else if (entry.isFile() && entry.name.endsWith(".jsonl")) files.push(child);
+    }
+  };
+  scan(root, true);
+  const results: ImportDiscoveredSession[] = [];
+  const headerBuffer = Buffer.alloc(8192);
+  for (const file of files) {
+    try {
+      const stat = statSync(file);
+      const fd = openSync(file, "r");
+      let size: number;
+      try { size = readSync(fd, headerBuffer); } finally { closeSync(fd); }
+      const newline = headerBuffer.subarray(0, size).indexOf(10);
+      if (newline < 0) continue;
+      const header = JSON.parse(headerBuffer.subarray(0, newline).toString("utf8"));
+      if (header.type !== "session" || typeof header.id !== "string") continue;
+      results.push({ sourceId: file, sourceSessionId: header.id, sourceVersion: stat.size + ":" + stat.mtimeMs,
+        cwd: typeof header.cwd === "string" ? header.cwd : "", name: null,
+        createdAt: typeof header.timestamp === "string" ? header.timestamp : stat.birthtime.toISOString(),
+        updatedAt: stat.mtime.toISOString(), messageCount: null, preview: "" });
+    } catch { /* a file may move or be incomplete while Pi writes it */ }
+  }
+  return results.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
 const piImportAdapter: ImportAdapter = {
   harness: "pi",
   label: "Pi",
+  discoverHistory: discoverPiHistory,
   async discover(args) {
     const infos = await listPiSessions(args.piSessionDir);
     return infos.map((info) => ({

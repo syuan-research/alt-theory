@@ -4,6 +4,7 @@ import { pickDirectory } from "@/lib/native";
 import {
   fetchImportHarnesses,
   fetchImportSessions,
+  searchImportSessions,
   submitSessionImport,
   type ImportHarnessInfo,
   type ImportableHarness,
@@ -161,8 +162,11 @@ export function SessionImportDialog({
   const [harness, setHarness] = useState<ImportableHarness>("opencode");
   const [harnessOptions, setHarnessOptions] = useState<ImportHarnessInfo[]>([]);
   const [sessions, setSessions] = useState<ImportSourceSession[]>([]);
+  const currentSessions = useRef(sessions);
+  currentSessions.current = sessions;
   const [sourceId, setSourceId] = useState("");
   const [query, setQuery] = useState("");
+  const [bodySearch, setBodySearch] = useState<{ harness: ImportableHarness; query: string; matches: Map<string, string>; pending: boolean }>();
   const [workspaceOverride, setWorkspaceOverride] = useState("");
   const [projectOverride, setProjectOverride] = useState("");
   const [result, setResult] = useState<ImportResult | null>(null);
@@ -243,17 +247,44 @@ export function SessionImportDialog({
     };
   }, [open, harness]);
 
+  useEffect(() => {
+    const term = query.trim();
+    if (!open || busy || !term) return;
+    const controller = new AbortController();
+    let timer: number;
+    const requested = new Set<string>();
+    const search = () => {
+      void searchImportSessions(harness, term, controller.signal).then((result) => {
+        if (controller.signal.aborted) return;
+        setBodySearch({ harness, query: term, matches: new Map(result.matches.map(({ sourceId, excerpt }) => [sourceId, excerpt])), pending: result.pending });
+        const newIds = result.matches.filter(({ sourceId }) =>
+          !requested.has(sourceId) && !currentSessions.current.some((session) => session.sourceId === sourceId));
+        if (newIds.length) {
+          for (const { sourceId } of newIds) requested.add(sourceId);
+          void fetchImportSessions(harness, controller.signal).then((next) => {
+            if (!controller.signal.aborted) setSessions(next);
+          }).catch(() => {});
+        }
+        if (result.pending) timer = window.setTimeout(search, 1000);
+      }).catch(() => {
+        if (!controller.signal.aborted) setBodySearch({ harness, query: term, matches: new Map(), pending: false });
+      });
+    };
+    timer = window.setTimeout(search, 240);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [open, harness, query, busy]);
+  const bodyResult = bodySearch?.harness === harness && bodySearch.query === query.trim() ? bodySearch : undefined;
   const visibleSessions = useMemo(() => {
     const terms = quickFindTerms(query);
     if (!terms.length) return sessions;
-    return sessions.filter((session) => quickFindScore(terms, [
+    return sessions.filter((session) => bodyResult?.matches.has(session.sourceId) || quickFindScore(terms, [
       { text: session.name, weight: 1 },
       { text: session.preview, weight: 1 },
       { text: session.cwd, weight: 1 },
       { text: session.projectDir, weight: 1 },
       { text: session.sourceSessionId, weight: 1 },
     ]) > 0);
-  }, [query, sessions]);
+  }, [query, sessions, bodyResult]);
 
   const workspaceGroups = useMemo(() => {
     const groups = new Map<string, ImportSourceSession[]>();
@@ -517,7 +548,7 @@ export function SessionImportDialog({
           <div id="session-import-conversations" className="font-medium">{t("Conversation")}</div>
           <div className="ui-field ui-listbox mt-1" role="radiogroup" aria-labelledby="session-import-conversations">
             {workspaceGroups.length === 0 ? (
-              <p className="text-text-muted">{t("No matching conversations")}</p>
+              <p className="text-text-muted">{query.trim() && (!bodyResult || bodyResult.pending) ? t("Searching conversations…") : t("No matching conversations")}</p>
             ) : workspaceGroups.map((group) => (
               <div key={group.cwd} role="group" aria-label={group.label} className="pb-1">
                 <div className="flex items-baseline gap-2 px-2 py-1">
@@ -547,10 +578,13 @@ export function SessionImportDialog({
                       />
                       <span
                         className="block cursor-pointer truncate rounded-sm py-0.5 pl-6 pr-2 hover:bg-[var(--hover)] peer-checked:bg-[var(--row-active)] peer-focus-visible:outline-2 peer-focus-visible:-outline-offset-2 peer-focus-visible:outline-ink peer-disabled:cursor-default"
-                        title={title}
+                        title={bodyResult?.matches.get(session.sourceId) ?? title}
                       >
                         {harness !== "codex" && session.messageCount !== null && `${session.messageCount} messages · `}
                         {title}
+                        {bodyResult?.matches.has(session.sourceId) && (
+                          <span className="block truncate text-xs text-text-muted">{bodyResult.matches.get(session.sourceId)}</span>
+                        )}
                       </span>
                     </label>
                   );

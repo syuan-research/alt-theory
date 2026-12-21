@@ -163,6 +163,7 @@ import {
 } from "../frontend/src/lib/transcriptWindow.js";
 import { selectRows, viewToLines, type ViewSelection } from "../frontend/src/lib/sessionView.js";
 import { createHistoryTools, type HistoryBridge } from "./history-tools.js";
+import type { LocalHistory } from "./local-history.js";
 import { createDocumentTool } from "./document-tool.js";
 import { TRANSCRIPT_PAGE_MAX, TRANSCRIPT_TAIL_ROWS } from "./limits.js";
 import { continueAgentTurnAfterModelSwitch } from "../core/model-switch.js";
@@ -211,6 +212,7 @@ export class SessionBusyError extends Error {
 }
 
 export interface SessionServiceConfig {
+  history?: LocalHistory;
   dataDir: string;
   assetPaths: AgentAssetPaths;
   kbDir: string;
@@ -3505,7 +3507,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     const roleIds = listRolePresets(this.config.rolePresetsDir).map(
       (asset) => asset.slug,
     );
-    const historyTools = createHistoryTools(this, sessionId, this.config.dataDir);
+    const historyTools = createHistoryTools(this, sessionId, this.config.dataDir, this.config.history);
     const documentTool = createDocumentTool(() => {
       const managed = this.requireSession(sessionId);
       const dirs = getSessionDirs(this.config.dataDir, sessionId)!;
@@ -4351,8 +4353,9 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
    */
   async authorizeHistory(fromId: string, targetId: string, signal: AbortSignal | undefined, toolCallId: string): Promise<string | null> {
     const from = this.requireSession(fromId);
-    const all = targetId === "*";
-    if (!all) {
+    const external = targetId.startsWith("external:");
+    const all = targetId === "*" || targetId === "external:*";
+    if (!all && !external) {
       const summary = readSessionAccessSummary(this.config.dataDir, targetId);
       if (!summary || summary.deletedAt) return `No conversation with Session ID ${targetId}.`;
       if (targetId === fromId || familyMemberIds(this.config.dataDir, fromId).includes(targetId)) return null;
@@ -4360,11 +4363,14 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     if (from.isFullAccessEffective()) return null;
     const key = `history:${targetId}`;
     const readOnly = from.mediatesReadOnly();
-    if (!readOnly && from.getGrants().includes(key)) return null;
-    if (!all && userNamedSessionId(from.session.sessionManager.getBranch(), targetId)) return null;
+    if (!readOnly && (from.getGrants().includes(key) || (external && from.getGrants().includes("history:external:*")))) return null;
+    const namedTarget = external ? targetId.slice("external:".length) : targetId;
+    if (!all && userNamedSessionId(from.session.sessionManager.getBranch(), namedTarget)) return null;
     const audit = (action: SecurityAuditEntry["action"], detail: string) =>
       from.recordAudit({ timestamp: new Date().toISOString(), toolName: "history", toolCallId, action, rule: "history_read", detail: `${targetId}: ${detail}` });
-    const title = all
+    const title = external
+      ? all ? "Search conversations across local apps and Alt Theory" : `Read another app's conversation (${namedTarget})`
+      : all
       ? "Search and list all conversations"
       : `Read another conversation: ${this.sessionAlias(targetId) ?? targetId} (${targetId})`;
     const ended = await from.approver.ask(

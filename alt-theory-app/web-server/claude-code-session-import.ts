@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "crypto";
-import { SourceHistoryRows, sourceText, type SourceReadParts } from "./source-history-rows.js";
+import { SourceHistoryRows, sourceHasAttachment, sourceText, type SourceReadParts } from "./source-history-rows.js";
 import {
   existsSync,
   lstatSync,
@@ -110,6 +110,8 @@ export function defaultClaudeCodeProjectsDir(): string {
   );
 }
 
+const claudeListings = new Map<string, ClaudeCodeDiscoveredSession>();
+
 export function discoverClaudeCodeSessions(
   projectsDir = defaultClaudeCodeProjectsDir(),
   selectedPaths?: readonly string[],
@@ -130,6 +132,12 @@ export function discoverClaudeCodeSessions(
       try {
         const stat = lstatSync(path);
         if (!stat.isFile()) continue;
+        const version = claudeSourceVersion(path);
+        const saved = claudeListings.get(path);
+        if (saved?.sourceVersion === version) {
+          result.push(saved);
+          continue;
+        }
         const source = readFileSync(path, "utf-8");
         const rows = parseJsonl(source);
         const sessionId = selectedSessionId(rows, basename(path, ".jsonl"));
@@ -168,11 +176,11 @@ export function discoverClaudeCodeSessions(
         const preview = openingPreview(countRows
           .filter((row) => row.type === "user" ? isHumanTurn(row) : row.type === "assistant" && row.isSidechain !== true)
           .map((row) => ({ role: String(row.type), text: messageText(row.message?.content) })));
-        result.push({
+        const listing = {
           sourceId: `claude-code:${sessionId}`,
           sourceSessionId: sessionId,
           sourceStore: path,
-          sourceVersion: claudeSourceVersion(path),
+          sourceVersion: version,
           name: typeof title === "string" && title.trim() ? title : null,
           cwd,
           createdAt: new Date(
@@ -185,7 +193,10 @@ export function discoverClaudeCodeSessions(
           preview: preview ||
             String(index?.firstPrompt ?? "").slice(0, 240) ||
             messageText(firstUser?.message?.content).slice(0, 240),
-        });
+        };
+        if (claudeListings.size >= 8192) claudeListings.delete(claudeListings.keys().next().value!);
+        claudeListings.set(path, listing);
+        result.push(listing);
       } catch {
         // Discovery is best-effort. Strict diagnostics belong to selected
         // session preflight rather than making every other session disappear.
@@ -211,6 +222,7 @@ export function readClaudeCodeHistory(source: { sourceStore?: string; sourceSess
       else if (block.type === "tool_result") rows.result(key, row.timestamp, block.tool_use_id,
         parts.toolOutput ? sourceText(block.content) : "", block.is_error === true);
     }
+    if (sourceHasAttachment(blocks)) rows.attachment(key, row.timestamp, row.type);
   }
   return rows.rows;
 }

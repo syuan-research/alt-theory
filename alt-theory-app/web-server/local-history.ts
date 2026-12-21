@@ -3,7 +3,7 @@ import { observeSessionCatalogChanges } from "../core/data-dir.js";
 import { readAppSettings } from "./app-settings.js";
 import type { ReadOptions, readConversationRows } from "./history-reading.js";
 import type { HistoryQuery, HistorySearchResult } from "./local-history-index.js";
-import { HISTORY_SOURCES, type HistoryRef, type HistorySession, type HistorySource } from "./local-history-sources.js";
+import { HISTORY_SOURCES, type HistoryRef, type HistorySession, type HistorySource } from "./history-ref.js";
 import type { ImportDiscoveryArgs } from "./session-import.js";
 
 export interface HistoryWorkerConfig {
@@ -19,8 +19,7 @@ export type HistoryWorkerRequest =
   | (Operation & { id: number; cancel?: SharedArrayBuffer })
   | { type: "configure"; external: boolean; background: boolean }
   | { type: "refresh"; sources: readonly HistorySource[] }
-  | { type: "dirty"; sessionId: string }
-  | { type: "close" };
+  | { type: "dirty"; sessionId: string };
 
 export interface HistoryReadResult {
   session: HistorySession;
@@ -37,6 +36,7 @@ export class LocalHistory {
   private startTimer?: NodeJS.Timeout;
   private stopObserving?: () => void;
   private background = false;
+  private closing?: Promise<number>;
 
   constructor(private readonly config: HistoryWorkerConfig) {}
 
@@ -127,6 +127,7 @@ export class LocalHistory {
     clearInterval(this.poll);
     this.stopObserving?.();
     this.background = false;
-    await this.worker?.terminate();
+    if (this.worker && !this.closing) this.closing = this.worker.terminate();
+    await this.closing;
   }
 }

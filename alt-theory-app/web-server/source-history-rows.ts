@@ -4,6 +4,7 @@ export interface SourceReadParts {
   thinking?: boolean;
   toolInput?: boolean;
   toolOutput?: boolean;
+  searchOnly?: boolean;
 }
 
 export function sourceText(content: unknown): string {
@@ -12,6 +13,10 @@ export function sourceText(content: unknown): string {
   return content.map((part) =>
     ["text", "input_text", "output_text"].includes(part?.type) && typeof part.text === "string" ? part.text : "",
   ).filter(Boolean).join("\n");
+}
+
+export function sourceHasAttachment(content: unknown) {
+  return Array.isArray(content) && content.some((part) => ["image", "input_image", "output_image", "document", "file"].includes(part?.type));
 }
 
 /** Source positions name rows independently of the requested level of detail. */
@@ -37,6 +42,10 @@ export class SourceHistoryRows {
     if (text.trim() || thinking) {
       this.add(key, at, { role, text, ...(this.parts.thinking && thinking ? { thinking } : {}) });
     }
+  }
+
+  attachment(key: string | number, at: unknown, role: "user" | "assistant") {
+    this.add(key, at, { role, text: "[Attachment in the original conversation]", attachmentOnly: true });
   }
 
   call(key: string | number, at: unknown, id: string, name: string, input?: unknown) {

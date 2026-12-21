@@ -302,7 +302,7 @@ export function readDeepSeekHarnessHistory(source: ImportDiscoveredSession, part
   if (header.id !== source.sourceSessionId) throw new Error("DeepSeek Harness session changed");
   const rows = new SourceHistoryRows(parts);
   const surface = replaySurface(events);
-  const checkpoint = surface.findLast((node) => node.event.data?.source?.kind === "compact-checkpoint");
+  const checkpoint = [...surface].reverse().find((node) => node.event.data?.source?.kind === "compact-checkpoint");
   const retained = new Set(surface.map((node) => node.originalSeq));
   const earlier = checkpoint ? events.flatMap((event, seq) =>
     seq < checkpoint.seq && event.surfaceOp === "append" && !retained.has(seq) ? [{ event, seq }] : []) : [];

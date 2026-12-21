@@ -6,6 +6,9 @@ import type { ExternalOrigin, SessionModelOverride } from "./session-records.js"
 import type { SessionSummary } from "./session-store.js";
 import { THINKING_LEVEL_ORDER } from "./thinking-level.js";
 import type { NewConversationSettings } from "./websocket-protocol.js";
+import type { HistoryQuery } from "./local-history-index.js";
+import type { LocalHistory } from "./local-history.js";
+import { isHistorySource } from "./history-ref.js";
 
 function invalid(message: string): never {
   throw new AgentRequestError(400, "INVALID_REQUEST", message);
@@ -183,8 +186,24 @@ function optionalBoolFlag(value: unknown, name: string): boolean | undefined {
   invalid(`${name} must be true or false.`);
 }
 
+function readingOptions(req: Request) {
+  const count = req.query.count === undefined ? undefined : Number(req.query.count);
+  if (count !== undefined && (!Number.isInteger(count) || count < 0 || count > 200)) invalid("Use a count between 0 and 200.");
+  return {
+    count,
+    row: optionalText(req.query.row, "row"), before: optionalText(req.query.before, "before"),
+    after: optionalText(req.query.after, "after"), from: optionalText(req.query.from, "from"), to: optionalText(req.query.to, "to"),
+    full: optionalBoolFlag(req.query.full, "full"), all: optionalBoolFlag(req.query.all, "all"),
+    thinking: optionalBoolFlag(req.query.thinking, "thinking"), tools: optionalBoolFlag(req.query.tools, "tools"),
+    toolInput: optionalBoolFlag(req.query.toolInput, "toolInput"), toolOutput: optionalBoolFlag(req.query.toolOutput, "toolOutput"),
+    export: optionalBoolFlag(req.query.export, "export"),
+  };
+}
+
 export function externalAgentRoutes(args: {
   facade: LocalAgentFacade;
+  history: LocalHistory;
+  canReadHistory: (req: Request, id: string) => boolean;
   instance: ReturnType<typeof ownLocalAgentInstance>;
   shutdownHeadless?: () => Promise<void>;
   describe: (workspaceDir?: string, include?: ReadonlySet<ExternalDescribeInclude>) => unknown;
@@ -254,6 +273,55 @@ export function externalAgentRoutes(args: {
         parseDescribeInclude(req.query.include),
       ),
     )));
+  routes.post("/history/search", raw(async (req, res) => {
+    const body = object(req.body);
+    const query = typeof body.query === "string" ? body.query.trim() : "";
+    if (query.length > 256) invalid("Keep the search within 256 characters.");
+    if (!Array.isArray(body.sources) || !body.sources.every((source) => typeof source === "string" && isHistorySource(source))) {
+      invalid("Choose valid history sources.");
+    }
+    const sources = body.sources as HistoryQuery["sources"];
+    const role = body.role === "user" || body.role === "assistant" ? body.role : undefined;
+    if (body.role !== undefined && role === undefined) invalid("Choose user or assistant.");
+    const sessionIds = body.sessionIds;
+    if (sessionIds !== undefined && (!Array.isArray(sessionIds) || sessionIds.some((id) => typeof id !== "string"))) {
+      invalid("sessionIds must contain conversation IDs.");
+    }
+    const selected = Array.isArray(sessionIds) ? new Set(sessionIds as string[]) : undefined;
+    const limit = Number(body.limit ?? 20);
+    const offset = Number(body.offset ?? 0);
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200 || !Number.isSafeInteger(offset) || offset < 0) {
+      invalid("Use a limit from 1 to 200 and a nonnegative offset.");
+    }
+    const date = (value: unknown, name: string) => {
+      if (value === undefined) return undefined;
+      if (typeof value !== "string" || !Number.isFinite(Date.parse(value))) invalid(name + " must be an ISO date.");
+      return new Date(value).toISOString();
+    };
+    const nativeIds = sources.includes("alt-theory") ? args.listSessions(req)
+      .filter((session) => (!selected || selected.has(session.sessionId)) && args.canReadHistory(req, session.sessionId))
+      .map((session) => session.sessionId) : undefined;
+    const controller = new AbortController();
+    res.once("close", () => controller.abort());
+    const found = await args.history.search({
+      query, sources, role, limit, offset, nativeIds,
+      sessionIds: selected ? [...selected] : undefined,
+      projectDir: optionalText(body.projectDir, "projectDir"),
+      since: date(body.since, "since"), until: date(body.until, "until"),
+    }, { signal: controller.signal, wait: body.wait === true });
+    if (!res.destroyed) res.json(found);
+  }));
+  routes.get("/history/:source/:sessionId", raw(async (req, res) => {
+    const source = String(req.params.source);
+    const sessionId = String(req.params.sessionId);
+    if (!isHistorySource(source)) invalid("Unknown history source.");
+    if (source === "alt-theory" && !args.sessionAccess(req, res, sessionId)) return;
+    const options = readingOptions(req);
+    const controller = new AbortController();
+    res.once("close", () => controller.abort());
+    const reading = await args.history.read({ source, sessionId }, options, controller.signal);
+    if (!res.destroyed) res.json(reading);
+  }));
   routes.get("/sessions", raw((req, res) => {
     const client = optionalText(req.query.client, "client");
     const externalRef = optionalText(req.query.externalRef, "externalRef");
@@ -325,17 +393,7 @@ export function externalAgentRoutes(args: {
     });
   }));
   routes.get("/sessions/:sessionId/reading", accessible((id, req, res) => {
-    const count = req.query.count === undefined ? undefined : Number(req.query.count);
-    if (count !== undefined && (!Number.isInteger(count) || count < 0 || count > 200)) invalid("Use a count between 0 and 200.");
-    res.json(facade.reading(id, {
-      count,
-      row: optionalText(req.query.row, "row"),
-      before: optionalText(req.query.before, "before"),
-      full: optionalBoolFlag(req.query.full, "full"),
-      all: optionalBoolFlag(req.query.all, "all"),
-      thinking: optionalBoolFlag(req.query.thinking, "thinking"),
-      export: optionalBoolFlag(req.query.export, "export"),
-    }));
+    res.json(facade.reading(id, readingOptions(req)));
   }));
   routes.get("/sessions/:sessionId/timeline", accessible((id, req, res) => {
     const before = optionalText(req.query.before, "before");

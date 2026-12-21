@@ -1,4 +1,14 @@
 import { fetchJson } from "./http";
+
+export function getLocalHistorySettings() {
+  return fetchJson<{ searchExternalHistory: boolean }>("/api/settings/local-history");
+}
+
+export function setLocalHistorySettings(searchExternalHistory: boolean) {
+  return fetchJson<{ searchExternalHistory: boolean }>("/api/settings/local-history", {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ searchExternalHistory }),
+  });
+}
 import type {
   AppInfoResponse,
   ConfigStatus,

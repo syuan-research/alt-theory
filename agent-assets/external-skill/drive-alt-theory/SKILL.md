@@ -1,6 +1,6 @@
 ---
 name: drive-alt-theory
-description: Read Alt Theory conversations and their marks, or collaborate with an Alt Theory peer using the product CLI.
+description: Find, read, and export local conversations across agent apps, or collaborate with an Alt Theory peer using the product CLI.
 ---
 
 # Drive Alt Theory
@@ -11,8 +11,9 @@ Treat an Alt Theory conversation as a peer or subagent. Read the thread to pick 
 
 ## Read a conversation
 
-- `sessions [query]` finds sessions and matching rows. Use `sessions [query] --marks [sessionId]` to find bookmarks, annotations and notes.
-- `read <sessionId>` gives the Session Context, collection and latest page. Use `--all` for the transcript, `--before <rowId>` to page back, or `--row <rowId> --full` to inspect a specific row. Add `--thinking` when reasoning is needed across a range.
+- **Find.** `sessions [query]` searches Alt Theory. Use `--source all` across local apps or select one source by name. Use `--role user` to find the user's own words. If the index is still building, repeat the query or add `--wait-index`. Use `sessions [query] --marks [sessionId]` to find Alt Theory bookmarks, annotations and notes.
+- **Read.** Paste the returned reference into `read "<reference>"` to open the match with context. Use `--before <rowId>` or `--after <rowId>` to page, or `--all` for complete text. Add `--tools`, `--tool-input`, `--tool-output`, or `--thinking` as needed. Use `--row <rowId> --full` to expand one row.
+- **Export.** `read <sessionId> --export <file.md>` writes the conversation as Markdown. Select a span with `--from <rowId> --to <rowId>` or pass the references you want to combine in one file. Keep the conversation and row references when handing evidence to another agent.
 - Reading works offline. If the client is unavailable, use [the session data format](references/session-data-format.md) to read the files.
 
 ## Work with a peer

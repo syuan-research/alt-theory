@@ -915,6 +915,7 @@ const catalog: Record<string, string> = {
   "Use a dark color theme for the app.": "為應用使用深色主題。",
   "View size": "視圖大小",
   "Hardware acceleration": "硬件加速",
+  "Search other apps’ local conversations": "搜尋其他應用程式的本機對話",
   "Turned off automatically after a desktop compatibility issue. You can turn it back on.": "遇到桌面相容性問題後已自動關閉。你可以重新開啟。",
   "Changes take effect when you restart Alt Theory.": "重新啟動 Alt Theory 後生效。",
   "Could not load settings.": "無法讀取設定。",

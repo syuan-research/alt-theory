@@ -390,7 +390,7 @@ function UserNav({ onImport }: { onImport: () => void }) {
   const [railQuery, setRailQuery] = usePaneMemory("rail:search:query", "");
   const locate = useListLocate();
   const [searchScope, setSearchScope] = usePaneMemory<"names" | "content">("rail:search:scope", "names");
-  const [contentResult, setContentResult] = useState<{ query: string; ids: string[] } | null>(null);
+  const [contentResult, setContentResult] = useState<{ query: string; ids: string[]; pending: boolean } | null>(null);
   const [contentSearchError, setContentSearchError] = useState("");
   const [pendingRelated, setPendingRelated] = useState<{ centerId: string; childId: string } | null>(null);
   const openRelated = (childId: string) => shell.openTarget({ kind: "conversation", sessionId: childId });
@@ -402,14 +402,21 @@ function UserNav({ onImport }: { onImport: () => void }) {
     const query = railQuery.trim();
     if (searchScope !== "content" || !query || !shell.searchOpen) return;
     const controller = new AbortController();
-    const timer = window.setTimeout(() => {
+    setContentSearchError("");
+    let timer: number;
+    const search = () => {
       void searchSessionContent(query, controller.signal)
-        .then((ids) => setContentResult({ query, ids }))
+        .then((result) => {
+          if (controller.signal.aborted) return;
+          setContentResult({ query, ...result });
+          if (result.pending) timer = window.setTimeout(search, 1000);
+        })
         .catch((error) => {
           if (controller.signal.aborted) return;
           setContentSearchError(error instanceof Error ? error.message : String(error));
         });
-    }, 240);
+    };
+    timer = window.setTimeout(search, 240);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
@@ -1226,7 +1233,8 @@ function UserNav({ onImport }: { onImport: () => void }) {
             ) : null}
             {searchScope === "content" && railQuery.trim() && !contentIds && !contentSearchError ? <div className="rp-empty">{t("Searching conversations…")}</div> : null}
             {contentSearchError ? <div className="rp-empty">{contentSearchError}</div> : null}
-            {visibleIds !== null && visibleIds.size === 0 && unlistedHits.length === 0 && (searchScope !== "content" || contentIds) && !contentSearchError ? <div className="rp-empty">{t("No matching conversations.")}</div> : null}
+            {contentIds && contentResult?.pending && !contentSearchError ? <div className="rp-empty">{t("Searching conversations…")}</div> : null}
+            {visibleIds !== null && visibleIds.size === 0 && unlistedHits.length === 0 && (searchScope !== "content" || (contentIds && !contentResult?.pending)) && !contentSearchError ? <div className="rp-empty">{t("No matching conversations.")}</div> : null}
           </>
         )}
       </div>

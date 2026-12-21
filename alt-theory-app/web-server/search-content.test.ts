@@ -3,18 +3,32 @@ import { mkdirSync, mkdtempSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { readAgentHistory, readVisibleTranscript, visibleTranscriptMatches } from "./session-store.js";
+import { readAgentHistory, readVisibleTranscript } from "./session-store.js";
+import { historyKey, LocalHistoryIndex, type HistoryQuery } from "./local-history-index.js";
+import { documentRows } from "./local-history-sources.js";
 
-test("content search uses only visible user and assistant text", () => {
+test("the shared index matches across rows for the sidebar and within one row for find", () => {
   const transcript = [
-    { role: "user" as const, text: "分析访谈资料", timestamp: null },
-    { role: "assistant" as const, text: "Here is the summary", thinking: "secret reasoning", timestamp: null },
+    { role: "user" as const, rowId: "u:0", text: "分析访谈资料", timestamp: null },
+    { role: "assistant" as const, rowId: "a:0", text: "Here is the summary", thinking: "secret reasoning", timestamp: null },
     { role: "tool" as const, text: "secret tool result", timestamp: null },
     { role: "tool" as const, text: "secret tool request", timestamp: null },
   ];
-  assert.equal(visibleTranscriptMatches(transcript, ["访谈", "summary"]), true);
-  assert.equal(visibleTranscriptMatches(transcript, ["reasoning"]), false);
-  assert.equal(visibleTranscriptMatches(transcript, ["result"]), false);
+  const index = new LocalHistoryIndex(":memory:");
+  try {
+    const source = "alt-theory";
+    index.replace(historyKey(source, "sample"), "v1", {
+      sessionId: "sample", source, title: "Test", cwd: "", updatedAt: "", createdAt: "",
+    }, documentRows(transcript));
+    const search = (query: string, options?: Partial<HistoryQuery>) =>
+      index.search({ query, sources: [source], ...options }, new Set(), () => false).matches;
+    assert.deepEqual(new Set(search("访谈 summary", { mode: "conversation" })[0]?.locations), new Set(["u:0", "a:0"]));
+    assert.equal(search("访谈 summary").length, 0);
+    assert.equal(search("访谈 summary", { mode: "conversation", role: "user" }).length, 0);
+    assert.equal(search("访谈", { role: "user" })[0]?.hits[0].reference, "conversation:sample#u:0");
+    assert.equal(search("reasoning").length, 0);
+    assert.equal(search("result").length, 0);
+  } finally { index.close(); }
 });
 
 test("content search reads the visible transcript and never writes to an empty history file", () => {
@@ -42,6 +56,6 @@ test("content search reads the visible transcript and never writes to an empty h
     JSON.stringify({ type: "thinking_level_change", id: "effort", parentId: "a1", thinkingLevel: "high" }),
   ].join("\n") + "\n");
   const transcript = readVisibleTranscript(dataDir, "full");
-  assert.ok(visibleTranscriptMatches(transcript, ["访谈", "memo"]));
+  assert.deepEqual(documentRows(transcript).map((row) => row.text), ["访谈编码", "memo draft"]);
   assert.deepEqual(readAgentHistory(dataDir, "full")?.snapshot.thinking, { level: "high", source: "history" });
 });

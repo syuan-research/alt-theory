@@ -64,8 +64,6 @@ import {
   healFamilyInvariants,
   readSessionAccessSummary,
   readSessionDetail,
-  readVisibleTranscript,
-  visibleTranscriptMatches,
   readSessionChanges,
   type SessionSummary,
   sessionsAttachedToDeletion,
@@ -178,6 +176,7 @@ import {
 } from "./record-index.js";
 import { stageAttachment } from "./attachment-staging.js";
 import { externalAgentRoutes } from "./external-agent-routes.js";
+import { LocalHistory } from "./local-history.js";
 import { ownLocalAgentInstance, type LocalAgentMode } from "./instance-discovery.js";
 import { AgentRequestError, createLocalAgentFacade } from "./local-agent-facade.js";
 import { patchMarks, readMarks, writeMarks, readBookmarks, writeBookmark, readSessionAnnotations } from "./session-marks.js";
@@ -361,6 +360,9 @@ function assembleAltTheoryServer(
 
   const app = express();
   const httpServer = createServer(app);
+  const history = new LocalHistory({ dataDir });
+  if (options.localAgentMode === "desktop") httpServer.once("listening", () => history.startBackground());
+  httpServer.once("close", () => { void history.close(); });
   let shuttingDown = false;
   if (localAgent) {
     app.use((req, res, next) => {
@@ -1115,6 +1117,22 @@ function assembleAltTheoryServer(
   });
 
   // --- Behavior settings ---
+  app.get("/api/settings/local-history", (_req, res) => {
+    res.json({ searchExternalHistory: readAppSettings(dataDir).searchExternalHistory !== false });
+  });
+  app.put("/api/settings/local-history", (req, res) => {
+    const enabled = req.body?.searchExternalHistory;
+    if (typeof enabled !== "boolean") {
+      res.status(400).json({ error: "searchExternalHistory must be true or false." });
+      return;
+    }
+    const settings = readAppSettings(dataDir);
+    settings.searchExternalHistory = enabled;
+    writeAppSettings(dataDir, settings);
+    history.configure();
+    if (enabled) history.refresh();
+    res.json({ searchExternalHistory: enabled });
+  });
   app.get("/api/settings/session-list", (_req, res) => {
     res.json(
       readAppSettings(dataDir).sessionListSort ?? {
@@ -1566,6 +1584,27 @@ function assembleAltTheoryServer(
       res.status(500).json({ error: message });
     }
   });
+  app.get("/api/session-import/:harness/search", async (req, res) => {
+    const harness = req.params.harness;
+    const query = typeof req.query.query === "string" ? req.query.query.trim() : "";
+    if (!isImportHarness(harness) || !query || query.length > 256) {
+      res.status(400).json({ error: "Choose an import source and enter a query of up to 256 characters." });
+      return;
+    }
+    const controller = new AbortController();
+    res.once("close", () => controller.abort());
+    try {
+      const result = await history.search({ query, sources: [harness], bodyOnly: true, mode: "conversation", limit: 5000 },
+        { signal: controller.signal });
+      if (!res.destroyed) res.json({
+        pending: result.coverage.pending,
+        matches: result.matches.flatMap((match) => match.session.importId && match.hits[0]
+          ? [{ sourceId: match.session.importId, excerpt: match.hits[0].excerpt }] : []),
+      });
+    } catch {
+      if (!res.destroyed) res.status(503).json({ error: "Conversation search is temporarily unavailable." });
+    }
+  });
   app.post("/api/session-import/:harness", async (req, res) => {
     const harness = req.params.harness;
     if (!isImportHarness(harness)) {
@@ -1722,26 +1761,25 @@ function assembleAltTheoryServer(
       res.status(400).json({ error: "Search query is too long" });
       return;
     }
-    const terms = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
-    if (!terms.length) {
+    if (!query) {
       res.json({ sessionIds: [] });
       return;
     }
-    const sessionIds: string[] = [];
-    for (const summary of listSessionSummaries(dataDir).sessions) {
-      if (res.destroyed) return;
-      if (!access.canList(req, summary.sessionId) || !access.canReadContent(req, summary.sessionId)) continue;
-      try {
-        if (visibleTranscriptMatches(readVisibleTranscript(dataDir, summary.sessionId), terms)) {
-          sessionIds.push(summary.sessionId);
-        }
-      } catch {
-        // One damaged conversation must not hide the rest of the results.
-      }
-      // Keep the server responsive while scanning conversations on demand.
-      await new Promise<void>((resolve) => setImmediate(resolve));
+    const nativeIds = listSessionSummaries(dataDir).sessions.filter(({ sessionId }) =>
+      access.canList(req, sessionId) && access.canReadContent(req, sessionId)).map(({ sessionId }) => sessionId);
+    const controller = new AbortController();
+    res.once("close", () => controller.abort());
+    try {
+      const found = await history.search({
+        query, sources: ["alt-theory"], mode: "conversation", nativeIds, limit: nativeIds.length || 1,
+      }, { signal: controller.signal });
+      if (!res.destroyed) res.json({
+        sessionIds: found.matches.map((match) => match.session.sessionId),
+        pending: found.coverage.pending,
+      });
+    } catch {
+      if (!res.destroyed) res.status(503).json({ error: "Conversation search is temporarily unavailable." });
     }
-    if (!res.destroyed) res.json({ sessionIds });
   });
   app.get("/api/sessions/trash", (req, res) => {
     const list = listDeletedSessionSummaries(dataDir);
@@ -2627,6 +2665,7 @@ function assembleAltTheoryServer(
 
   const sessionService = new SessionService({
     dataDir,
+    history,
     assetPaths,
     kbDir,
     rolePresetsDir,
@@ -2673,6 +2712,8 @@ function assembleAltTheoryServer(
     app.use("/api/external/v1", externalAgentRoutes({
       dataDir,
       facade,
+      history,
+      canReadHistory: (req, id) => access.canReadContent(req, id),
       instance: localAgent,
       shutdownHeadless: options.localAgentMode === "headless" ? shutdown : undefined,
       upload: workspaceUpload.single("file"),
@@ -3622,6 +3663,7 @@ function assembleAltTheoryServer(
         httpServer.close(() => done());
         httpServer.closeAllConnections();
       });
+      await history.close();
     }
   }
 
@@ -3631,6 +3673,7 @@ function assembleAltTheoryServer(
     wss,
     flushPendingAgentMailOnExit: () => sessionService.flushPendingAgentMailOnExit(),
     shutdown,
+    refreshLocalHistory: () => history.refresh(),
     // Called in-process by the desktop shell. The HTTP API uses session-scoped addresses.
     desktopFiles: {
       locate(paths: string[]) {

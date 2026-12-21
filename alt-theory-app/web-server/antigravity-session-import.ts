@@ -573,9 +573,13 @@ export function readAntigravityHistory(source: ImportDiscoveredSession, parts: S
   for (const step of steps) {
     const at = step.time ?? source.createdAt;
     if (step.checkpoint) continue;
-    if (step.kind === "USER_INPUT") rows.message(step.idx, at, "user", step.text ?? "");
+    if (step.kind === "USER_INPUT") {
+      rows.message(step.idx, at, "user", step.text ?? "");
+      if (step.media?.length) rows.attachment(step.idx, at, "user");
+    }
     else if (step.kind === "PLANNER_RESPONSE" || step.kind === "FINISH") {
       rows.message(step.idx, at, "assistant", step.text ?? "", step.thinking);
+      if (step.media?.length) rows.attachment(step.idx, at, "assistant");
       for (const call of step.calls ?? []) rows.call(step.idx, at, call.id, call.name, call.args);
     } else if (step.resultId || (step.text && !["SYSTEM_MESSAGE", "ERROR_MESSAGE", "CHECKPOINT"].includes(step.kind))) {
       rows.result(step.idx, at, step.resultId ?? "", step.text ?? "", step.failed, step.kind);

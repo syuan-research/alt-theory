@@ -41,6 +41,7 @@ interface SourceSession extends ImportDiscoveredSession {
 
 interface Message {
   role: string;
+  isError?: boolean;
   timestamp?: number;
   content?: unknown;
   toolCallId?: string;

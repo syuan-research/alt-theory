@@ -1,9 +1,16 @@
 import { conversationLines, type readConversationRows } from "./history-reading.js";
-import { historyReference, type HistorySession } from "./local-history-sources.js";
+import { historyReference, type HistorySession } from "./history-ref.js";
 
 /** Same selected rows as a direct read, with provenance suitable for forwarding. */
 export function historyMarkdown(session: HistorySession, view: ReturnType<typeof readConversationRows>, exportedAt = new Date()) {
   const title = session.title.replace(/\s+/g, " ").trim();
+  const notes = new Map<string, string[]>();
+  for (const note of view.marks) {
+    if (!note.note) continue;
+    const lines = notes.get(note.row) ?? [];
+    lines.push("> " + note.kind + " — " + note.note);
+    notes.set(note.row, lines);
+  }
   return [
     "# " + title, "",
     "Source: " + session.source,
@@ -13,11 +20,10 @@ export function historyMarkdown(session: HistorySession, view: ReturnType<typeof
     "",
     ...view.rows.flatMap((row) => {
       const reference = row.rowId && historyReference({ ...session, row: row.rowId });
-      const notes = view.marks.filter((note) => note.row === row.rowId && note.note);
       return [
         ...(reference ? ["### " + reference, ""] : []),
         ...conversationLines([row]),
-        ...notes.map((note) => "> " + note.kind + " — " + note.note),
+        ...(row.rowId ? notes.get(row.rowId) ?? [] : []),
         "",
       ];
     }),

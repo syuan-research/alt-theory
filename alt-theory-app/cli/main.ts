@@ -6,7 +6,7 @@ import { requireClient, selectProject, sessionPath } from "./client.js";
 import { approve, receipt, send, waitForRun, type Receipt } from "./collaboration.js";
 import { conversationLink, ensureClient, openDesktop } from "./desktop.js";
 import { headless } from "./headless.js";
-import { read, sessions } from "./reading.js";
+import { read, readMany, sessions } from "./reading.js";
 
 function positionals(args: string[], min: number, max: number, command: string) {
   if (args.length < min || args.length > max) throw new Error(help(command));
@@ -48,7 +48,8 @@ export async function runCli(argv: string[]): Promise<Receipt> {
     switch (command) {
       case "sessions": return await sessions(dataDir, flags, positional.join(" "));
       case "read":
-        positionals(positional, 1, 1, command);
+        positionals(positional, 1, flags.export ? Number.MAX_SAFE_INTEGER : 1, command);
+        if (positional.length > 1) return await readMany(dataDir, flags, positional);
         return await read(dataDir, flags, id);
       case "headless":
         positionals(positional, 1, 1, command);

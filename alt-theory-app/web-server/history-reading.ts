@@ -1,6 +1,5 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { setImmediate as yieldTurn } from "node:timers/promises";
 import type { TranscriptMessage } from "./websocket-protocol.js";
 import {
   buildTranscriptFromEntries, readHistoryEntry, readToolInputText, readToolResultText,
@@ -302,39 +301,4 @@ export function queryTerms(query: string): string[] {
 export function matchesTerms(value: string, terms: string[]) {
   const lower = value.toLocaleLowerCase();
   return terms.every((term) => lower.includes(term));
-}
-
-function excerpt(value: string, term: string) {
-  const flat = value.replace(/\s+/g, " ");
-  const at = Math.max(0, flat.toLocaleLowerCase().indexOf(term));
-  const start = Math.max(0, at - 80);
-  return (start ? "…" : "") + flat.slice(start, at + 120) + (at + 120 < flat.length ? "…" : "");
-}
-
-export async function searchConversationRows(dataDir: string, summaries: SessionSummary[], query: string, limit: number) {
-  const terms = queryTerms(query);
-  const hits: Array<{ sessionId: string; row?: string; kind: string; excerpt: string }> = [];
-  let unreadable = 0;
-  for (const summary of summaries) {
-    const sessionId = summary.sessionId;
-    const add = (kind: string, value: string, row?: string) => {
-      if (hits.length <= limit && matchesTerms(value, terms)) hits.push({ sessionId, row, kind, excerpt: excerpt(value, terms[0] ?? "") });
-    };
-    add("title", titleOf(summary));
-    try {
-      const rows = readVisibleTranscript(dataDir, sessionId);
-      for (const row of rows) {
-        const kind = rowKind(row);
-        if (kind === "user" || kind === "assistant" || kind === "mail") add(kind, row.text, row.rowId);
-      }
-      for (const note of markedItems(dataDir, [sessionId], new Map([[sessionId, rows]]))) {
-        add(note.kind, [note.note, note.kind === "bookmark" ? undefined : note.text, ...(note.tags ?? [])].filter(Boolean).join(" "), note.row);
-      }
-    } catch {
-      unreadable++;
-    }
-    if (hits.length > limit) break;
-    await yieldTurn();
-  }
-  return { hits: hits.slice(0, limit), more: hits.length > limit, unreadable };
 }
