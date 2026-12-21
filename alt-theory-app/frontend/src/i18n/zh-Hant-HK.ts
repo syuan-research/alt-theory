@@ -1522,7 +1522,7 @@ const catalog: Record<string, string> = {
   "Copy original text": "複製原文",
   "Copy quote": "複製引用",
   "Copy source ID": "複製來源 ID",
-  "Edit tags": "編輯標籤",
+  "Edit note & tags": "編輯備註與標籤",
   "Export as note…": "匯出為筆記…",
   "Viewing: {name}": "正在看：{name}",
   "Follow current": "切到目前對話",

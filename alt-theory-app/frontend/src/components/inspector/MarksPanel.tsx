@@ -89,6 +89,7 @@ export function MarksPanel() {
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<{
     item: MarkedItem;
+    listSessionId: string | null;
     at: { left: number; top: number };
     anchor: HTMLElement | null;
     note: string;
@@ -96,6 +97,7 @@ export function MarksPanel() {
     flagged: boolean;
   } | null>(null);
 
+  const panelRef = useRef<HTMLDivElement>(null);
   const filterRowRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const filterBtnRef = useRef<HTMLButtonElement>(null);
@@ -103,7 +105,10 @@ export function MarksPanel() {
   const pendingScopeRef = useRef<MarkedScope | null>(null);
   const menu = useContextMenu();
 
-  const panelSessionId = pinnedId ?? sessionId;
+  // While the note/tag editor is open, keep the list anchored to the
+  // conversation it started from so clicking another conversation on the left
+  // does not tear down the list or reset filters mid-edit.
+  const panelSessionId = pinnedId ?? (editing ? editing.listSessionId : sessionId);
 
   // Reset cleanly when entering/switching the conversation the list follows,
   // or when following resumes after a pin (keeping the requested scope).
@@ -121,6 +126,14 @@ export function MarksPanel() {
     }
     setFilterOpen(false);
   }, [panelSessionId]);
+
+  // If the user switches conversations on the left while editing, pin the
+  // list so the viewing banner appears and stays predictable after closing.
+  useEffect(() => {
+    if (editing?.listSessionId && sessionId && editing.listSessionId !== sessionId && !pinnedId) {
+      setPinnedId(editing.listSessionId);
+    }
+  }, [editing, sessionId, pinnedId]);
 
   // Once the current conversation is the pinned one, there is nothing to follow.
   useEffect(() => {
@@ -289,6 +302,7 @@ export function MarksPanel() {
   const openEditor = (item: MarkedItem, anchorEl: HTMLElement) => {
     setEditing({
       item,
+      listSessionId: panelSessionId,
       at: noteCardAt(anchorEl.getBoundingClientRect()),
       anchor: anchorEl,
       note: item.note ?? "",
@@ -396,14 +410,9 @@ export function MarksPanel() {
         onSelect: () => void copyText(markSourceId(item)),
       },
       {
-        label: item.note?.trim() ? t("Edit note") : t("Add note"),
+        label: t("Edit note & tags"),
         icon: "ph-pencil-simple",
         separator: true,
-        onSelect: () => openEditor(item, cardEl),
-      },
-      {
-        label: t("Edit tags"),
-        icon: "ph-tag",
         onSelect: () => openEditor(item, cardEl),
       },
       {
@@ -449,7 +458,7 @@ export function MarksPanel() {
   };
 
   return (
-    <div className="marks-panel">
+    <div className="marks-panel" ref={panelRef}>
       <div className="marks-filter" ref={filterRowRef}>
         <div className="marks-row marks-top-row">
           <div className="marks-opts">
@@ -698,6 +707,12 @@ export function MarksPanel() {
           at={editing.at}
           label={editing.item.kind === "bookmark" ? t("Bookmark note") : t("Note")}
           anchor={editing.anchor}
+          inside={(target) => {
+            // Only clicks inside the right inspector (outside the popover) dismiss it;
+            // interacting with the left rail or center conversation keeps editing open.
+            const rightPane = panelRef.current?.closest("aside.right");
+            return Boolean(rightPane && !rightPane.contains(target));
+          }}
           value={editing.note}
           onChange={(next) => setEditing((prev) => (prev ? { ...prev, note: next } : prev))}
           onSave={async (nextNote) => {

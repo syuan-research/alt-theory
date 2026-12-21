@@ -1552,7 +1552,7 @@ const catalog: Record<string, string> = {
   "Copy original text": "复制原文",
   "Copy quote": "复制引用",
   "Copy source ID": "复制来源 ID",
-  "Edit tags": "编辑标签",
+  "Edit note & tags": "编辑备注与标签",
   "Export as note…": "导出为笔记…",
   "Viewing: {name}": "正在看：{name}",
   "Follow current": "切到当前对话",
