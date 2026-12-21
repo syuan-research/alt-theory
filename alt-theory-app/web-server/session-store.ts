@@ -47,6 +47,7 @@ import {
   extractToolPath as extractSharedToolPath,
 } from "./tool-detail.js";
 import type { SessionMetrics, TranscriptMessage } from "./websocket-protocol.js";
+import type { SourceReadParts } from "./source-history-rows.js";
 import type { SubagentDispatchOutcome } from "./websocket-protocol.js";
 import { isListMember } from "../frontend/src/lib/listMember.js";
 import { subagentActionFromResult } from "./agent-team.js";
@@ -1189,7 +1190,7 @@ export function readSessionSummary(
 
 /** Session directory names under sessions/, no summary build — for deletion
  *  bookkeeping that only consults each directory's own records. */
-function listSessionDirIds(dataDir: string): string[] {
+export function listSessionDirIds(dataDir: string): string[] {
   const sessionsRoot = resolveSessionsRoot(resolve(dataDir));
   if (!existsSync(sessionsRoot)) return [];
   return readdirSync(sessionsRoot, { withFileTypes: true })
@@ -1869,13 +1870,15 @@ function openVisibleTranscript(
   historyDir: string,
   latestRuns: RunRecord[],
   includeDetachedHistory: boolean,
+  detail?: SourceReadParts,
 ) {
   const sessionManager = SessionManager.open(sessionFile, historyDir);
   alignSessionManagerLeaf(sessionManager, latestActiveLeafEntryId(latestRuns));
   const entries = sessionManager.getEntries();
   const transcript = buildTranscriptFromEntries(
     includeDetachedHistory ? entries : sessionManager.getBranch(),
-    inactiveTranscriptEntryIds(latestRuns)
+    inactiveTranscriptEntryIds(latestRuns),
+    detail
   );
   return { sessionManager, entries, transcript };
 }
@@ -1885,18 +1888,19 @@ function openVisibleTranscript(
  * view, without events, config, run history, or A/B records. An empty file
  * is skipped because opening it would write a fresh session header.
  */
-export function readVisibleTranscript(dataDir: string, sessionId: string): TranscriptMessage[] {
+export function readVisibleTranscript(dataDir: string, sessionId: string, detail?: SourceReadParts): TranscriptMessage[] {
   const parts = readSessionParts(dataDir, sessionId);
-  return parts ? visibleHistory(parts)?.transcript ?? [] : [];
+  return parts ? visibleHistory(parts, detail)?.transcript ?? [] : [];
 }
 
-function visibleHistory(parts: SessionParts) {
+function visibleHistory(parts: SessionParts, detail?: SourceReadParts) {
   if (!parts.sessionFile || statSync(parts.sessionFile).size === 0) return null;
   return openVisibleTranscript(
     parts.sessionFile,
     parts.historyDir,
     latestRunSnapshots(parts.recordsDir),
     existsSync(join(parts.recordsDir, "session-import-source.json")),
+    detail,
   );
 }
 
@@ -2532,7 +2536,8 @@ function activeRunEntryIds(latestRuns: RunRecord[]): Set<string> {
 
 export function buildTranscriptFromEntries(
   entries: unknown[],
-  inactiveEntryIds = new Set<string>()
+  inactiveEntryIds = new Set<string>(),
+  detail?: SourceReadParts
 ): TranscriptMessage[] {
   const transcript: TranscriptMessage[] = [];
   const orderedEntries = [...entries];
@@ -2663,7 +2668,8 @@ export function buildTranscriptFromEntries(
       const rows = assistantContentToTranscript(
         value.message.content,
         timestamp,
-        value.id ?? null
+        value.id ?? null,
+        detail?.toolInput
       );
       // An aborted/error assistant is filtered from the model's context as a
       // whole, so every visible row of that message carries its stopReason
@@ -2681,7 +2687,7 @@ export function buildTranscriptFromEntries(
     }
     if (role === "tool" || value.message.role === "toolResult") {
       const full = extractText(value.message.content).trim();
-      const { text, truncated } = boundToolResult(full);
+      const { text, truncated } = detail?.toolOutput ? { text: full, truncated: false } : boundToolResult(full);
       const toolName = String(
         (value.message as { toolName?: unknown }).toolName ?? "tool"
       );
@@ -2781,7 +2787,8 @@ export function projectTurnResult(entries: readonly SessionEntry[]) {
 function assistantContentToTranscript(
   content: unknown,
   timestamp: string | null,
-  entryId: string | null
+  entryId: string | null,
+  fullToolInput?: boolean
 ): TranscriptMessage[] {
   if (typeof content === "string") {
     const text = stripContextPrefix(content).trim();
@@ -2847,7 +2854,8 @@ function assistantContentToTranscript(
           typeof typedPart.id === "string" ? typedPart.id : undefined,
         toolPath: extractToolPath(typedPart.arguments),
         toolDetail: extractToolDetail(toolName, typedPart.arguments) ?? undefined,
-        toolInput: toolInputPreview(typedPart.arguments),
+        toolInput: fullToolInput && typedPart.arguments !== undefined
+          ? JSON.stringify(typedPart.arguments, null, 2) : toolInputPreview(typedPart.arguments),
         ...(agentRefs.length ? { agentRefs } : {}),
         // No result yet: a call in an aborted/error message is never run by
         // Pi, so `success` stays unset and the row reads as not completed.

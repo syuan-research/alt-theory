@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { SourceHistoryRows, sourceText, type SourceReadParts } from "./source-history-rows.js";
 import { closeSync, openSync, readFileSync, readSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
@@ -230,7 +231,7 @@ function historyRevision(records: HistoryRecord[]): string {
 
 function earlierHistory(path: string, current: HistoryRecord[]) {
   const files: NonNullable<ImportPreflight["sourceContextFiles"]> = [];
-  const prefixes: Message[][] = [];
+  const prefixes: HistoryRecord[][] = [];
   const seen = new Set(current.map((record) => record.message_id));
   let next = current;
   let missing = false;
@@ -255,7 +256,7 @@ function earlierHistory(path: string, current: HistoryRecord[]) {
       }
       const overlap = records.findIndex((record) => seen.has(record.message_id));
       const prefix = overlap < 0 ? records : records.slice(0, overlap);
-      prefixes.unshift(prefix.map((record) => record.message).filter((message) => message.role !== "compactionSummary"));
+      prefixes.unshift(prefix.filter((record) => record.message.role !== "compactionSummary"));
       for (const record of records) seen.add(record.message_id);
       files.unshift({ filename: "minimax-code-" + stem, content });
       next = records;
@@ -268,7 +269,8 @@ function earlierHistory(path: string, current: HistoryRecord[]) {
       break;
     }
   }
-  return { prefix: prefixes.flat(), files, missing };
+  const records = prefixes.flat();
+  return { records, prefix: records.map((record) => record.message), files, missing };
 }
 
 function projectHistory(messages: Message[], source: ImportDiscoveredSession) {
@@ -296,6 +298,35 @@ function projectHistory(messages: Message[], source: ImportDiscoveredSession) {
     }
   }
   return { piSessionJsonl: entries.jsonl(), summary, skipped };
+}
+
+export function readMiniMaxHistory(source: ImportDiscoveredSession, parts: SourceReadParts) {
+  const saved = source as SourceSession;
+  const rows = new SourceHistoryRows(parts);
+  const records = (() => {
+    if (saved.messagesPath) {
+      const current = decodeHistory(readFileSync(saved.messagesPath, "utf8"));
+      return [...earlierHistory(saved.messagesPath, current).records, ...current];
+    }
+    const db = new DatabaseSync(saved.sourceStore!, { readOnly: true });
+    try {
+      return legacyHistory(db, source.sourceSessionId).map((message, index) => ({ message, message_id: "r" + index }));
+    } finally { db.close(); }
+  })();
+  for (const { message_id: key, message } of records) {
+    const at = message.timestamp;
+    if (message.role === "user") rows.message(key, at, "user", sourceText(message.content));
+    else if (message.role === "assistant") {
+      for (const block of Array.isArray(message.content) ? message.content : []) {
+        if (block.type === "text") rows.message(key, at, "assistant", block.text ?? "");
+        else if (block.type === "thinking") rows.message(key, at, "assistant", "", block.thinking);
+        else if (block.type === "toolCall") rows.call(key, at, block.id, block.name, block.arguments);
+      }
+    } else if (message.role === "toolResult") {
+      rows.result(key, at, String(message.toolCallId ?? ""), parts.toolOutput ? sourceText(message.content) : "", message.isError === true);
+    }
+  }
+  return rows.rows;
 }
 
 export function preflightMiniMaxSession(source: ImportDiscoveredSession): ImportPreflight {

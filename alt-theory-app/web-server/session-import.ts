@@ -40,26 +40,34 @@ import {
 import {
   discoverOpenCodeSessions,
   preflightOpenCodeSession,
+  readOpenCodeHistory,
 } from "./opencode-session-import.js";
 import {
   discoverCodexSessions,
   preflightCodexSession,
+  readCodexHistory,
 } from "./codex-session-import.js";
 import {
   discoverGrokSessions,
   fingerprintGrokSessionDir,
   preflightGrokSession,
+  readGrokHistory,
 } from "./grok-session-import.js";
 import {
   discoverClaudeCodeSessions,
   preflightClaudeCodeSession,
+  readClaudeCodeHistory,
 } from "./claude-code-session-import.js";
 import {
   discoverAntigravitySessions,
   preflightAntigravitySession,
+  readAntigravityHistory,
 } from "./antigravity-session-import.js";
-import { discoverMiniMaxSessions, preflightMiniMaxSession } from "./minimax-session-import.js";
-import { discoverDeepSeekHarnessSessions, preflightDeepSeekHarnessSession } from "./deepseek-harness-session-import.js";
+import { discoverMiniMaxSessions, preflightMiniMaxSession, readMiniMaxHistory } from "./minimax-session-import.js";
+import { discoverDeepSeekHarnessSessions, preflightDeepSeekHarnessSession, readDeepSeekHarnessHistory } from "./deepseek-harness-session-import.js";
+import { type SourceReadParts } from "./source-history-rows.js";
+import { buildTranscriptFromEntries } from "./session-store.js";
+import type { TranscriptMessage } from "./websocket-protocol.js";
 import { importCompaction } from "./session-import-compaction.js";
 import {
   IMPORT_HARNESSES,
@@ -195,6 +203,7 @@ export interface ImportAdapter {
   readonly label: string;
   /** List raw source sessions for this harness. */
   discover(args: ImportDiscoveryArgs): Promise<ImportDiscoveredSession[]>;
+  read(source: ImportDiscoveredSession, detail: SourceReadParts): TranscriptMessage[];
   /** Whether a prior import record belongs to this discovered source. */
   matchesPrior(
     record: ImportSourceRecord,
@@ -242,6 +251,7 @@ const piImportAdapter: ImportAdapter = {
     return infos.map((info) => ({
       sourceId: resolve(info.path),
       sourceSessionId: info.id,
+        sourceVersion: info.modified.getTime().toString(),
       name: info.name ?? null,
       cwd: info.cwd,
       createdAt: info.created.toISOString(),
@@ -259,6 +269,20 @@ const piImportAdapter: ImportAdapter = {
   },
   fingerprint(source) {
     return fingerprintFile(source.sourceId);
+  },
+  read(source, detail) {
+    const entries = parseSessionEntries(readFileSync(source.sourceId, "utf8"));
+    const header = entries.find((entry) => entry.type === "session");
+    if (header?.id !== source.sourceSessionId) throw new Error("Pi session changed");
+    const nodes = entries.filter((entry) => entry.type !== "session");
+    const byId = new Map(nodes.map((entry) => [entry.id, entry]));
+    const branch = [];
+    const seen = new Set<string>();
+    for (let node = nodes.at(-1); node && !seen.has(node.id); node = node.parentId ? byId.get(node.parentId) : undefined) {
+      seen.add(node.id);
+      branch.push(node);
+    }
+    return buildTranscriptFromEntries(branch.reverse(), undefined, detail);
   },
   preflight(source) {
     const sourcePath = resolve(source.sourceId);
@@ -313,7 +337,7 @@ const piImportAdapter: ImportAdapter = {
 
 function externalImportAdapter(
   harness: Exclude<ImportHarness, "pi">,
-  adapter: Pick<ImportAdapter, "label" | "discover" | "preflight">,
+  adapter: Pick<ImportAdapter, "label" | "discover" | "preflight" | "read">,
   rawSource?: "rawSourceFile" | "rawSourceDir",
 ): ImportAdapter {
   return {
@@ -339,42 +363,49 @@ const codexImportAdapter = externalImportAdapter("codex", {
   label: "Codex (ChatGPT)",
   discover: async (args) => discoverCodexSessions(args.codexSessionsDir),
   preflight: preflightCodexSession,
+  read: readCodexHistory,
 }, "rawSourceFile");
 
 const openCodeImportAdapter = externalImportAdapter("opencode", {
   label: "OpenCode",
   discover: async (args) => discoverOpenCodeSessions(args.openCodeDbPath),
   preflight: preflightOpenCodeSession,
+  read: readOpenCodeHistory,
 });
 
 const grokImportAdapter = externalImportAdapter("grok-build", {
   label: "Grok Build",
   discover: async (args) => discoverGrokSessions(args.grokSessionsDir),
   preflight: preflightGrokSession,
+  read: readGrokHistory,
 }, "rawSourceDir");
 
 const claudeCodeImportAdapter = externalImportAdapter("claude-code", {
   label: "Claude Code",
   discover: async (args) => discoverClaudeCodeSessions(args.claudeCodeProjectsDir),
   preflight: preflightClaudeCodeSession,
+  read: readClaudeCodeHistory,
 });
 
 const antigravityImportAdapter = externalImportAdapter("antigravity", {
   label: "Antigravity",
   discover: async (args) => discoverAntigravitySessions(args.antigravityDataDirs),
   preflight: preflightAntigravitySession,
+  read: readAntigravityHistory,
 });
 
 const minimaxImportAdapter = externalImportAdapter("minimax-code", {
   label: "MiniMax Code",
   discover: async (args) => discoverMiniMaxSessions(args.minimaxDataDirs),
   preflight: preflightMiniMaxSession,
+  read: readMiniMaxHistory,
 });
 
 const deepSeekHarnessImportAdapter = externalImportAdapter("deepseek-harness", {
   label: "DeepSeek Harness",
   discover: (args) => discoverDeepSeekHarnessSessions(args.deepSeekHarnessSessionsDir),
   preflight: preflightDeepSeekHarnessSession,
+  read: readDeepSeekHarnessHistory,
 });
 
 const importAdapters: Record<ImportHarness, ImportAdapter> = {

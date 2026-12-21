@@ -33,6 +33,7 @@ export const AUTO_WORKSPACE = ["always", "family", "project", "never"] as const;
 export type AutoWorkspace = (typeof AUTO_WORKSPACE)[number];
 
 export interface AppSettings {
+  searchExternalHistory?: boolean;
   schemaVersion: 1;
   /** Absent = "prefer-bundled". */
   skillPrecedence?: SkillPrecedence;
@@ -291,6 +292,7 @@ export function readAppSettingsWithWarning(dataDir: string): {
   const compactionModel = readCompactionModel(parsed.compactionModel);
   const settings: AppSettings = {
       schemaVersion: 1,
+      ...(typeof parsed.searchExternalHistory === "boolean" ? { searchExternalHistory: parsed.searchExternalHistory } : {}),
       skills: {
         work: { enabledPaths: normalizePaths(parsed.skills?.work?.enabledPaths) },
       },

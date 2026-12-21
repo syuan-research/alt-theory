@@ -1,4 +1,5 @@
 import { createHash } from "crypto";
+import { SourceHistoryRows, type SourceReadParts } from "./source-history-rows.js";
 import {
   existsSync,
   lstatSync,
@@ -104,6 +105,27 @@ export function discoverGrokSessions(
       return [];
     }
   }).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+export function readGrokHistory(source: { sourceStore?: string; sourceSessionId: string }, parts: SourceReadParts) {
+  const root = source.sourceStore!;
+  const summary = readJson(join(root, "summary.json"), "summary");
+  if (String(summary.info?.id ?? "") !== source.sourceSessionId || Number(summary.chat_format_version) !== 1) {
+    throw new Error("Unsupported Grok history");
+  }
+  const history = parseJsonl(readFileSync(join(root, "chat_history.jsonl"), "utf8"), false);
+  const rows = new SourceHistoryRows(parts);
+  for (const [index, item] of history.entries()) {
+    const at = item.timestamp ?? null;
+    if (item.type === "user" && !item.synthetic_reason) rows.message(index, at, "user", contentText(item.content));
+    else if (item.type === "assistant") {
+      rows.message(index, at, "assistant", contentText(item.content));
+      for (const call of item.tool_calls ?? []) rows.call(index, at, String(call.id), String(call.name), call.arguments);
+    } else if (item.type === "reasoning") rows.message(index, at, "assistant", "", reasoningText(item));
+    else if (item.type === "tool_result") rows.result(index, at, String(item.tool_call_id ?? ""), contentText(item.content), item.is_error === true);
+    else if (item.type === "backend_tool_call") rows.call(index, at, String(item.id ?? ""), String(item.name ?? item.type), item);
+  }
+  return rows.rows;
 }
 
 export function preflightGrokSession(args: {

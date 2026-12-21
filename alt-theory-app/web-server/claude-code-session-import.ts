@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "crypto";
+import { SourceHistoryRows, sourceText, type SourceReadParts } from "./source-history-rows.js";
 import {
   existsSync,
   lstatSync,
@@ -192,6 +193,26 @@ export function discoverClaudeCodeSessions(
     }
   }
   return result.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+export function readClaudeCodeHistory(source: { sourceStore?: string; sourceSessionId: string }, parts: SourceReadParts) {
+  const records = parseJsonl(readFileSync(source.sourceStore!, "utf8"));
+  if (selectedSessionId(records, source.sourceSessionId) !== source.sourceSessionId) throw new Error("Claude Code session changed");
+  const rows = new SourceHistoryRows(parts);
+  for (const row of currentVisibleRows(records)) {
+    if (!["user", "assistant"].includes(row.type) || row.isMeta || row.isCompactSummary || row.isApiErrorMessage) continue;
+    const key = row.uuid ?? "r" + row.sourceIndex;
+    const blocks = typeof row.message?.content === "string"
+      ? [{ type: "text", text: row.message.content }] : row.message?.content ?? [];
+    for (const block of blocks) {
+      if (block.type === "text") rows.message(key, row.timestamp, row.type, block.text ?? "");
+      else if (block.type === "thinking") rows.message(key, row.timestamp, "assistant", "", block.thinking);
+      else if (block.type === "tool_use") rows.call(key, row.timestamp, block.id, block.name, block.input);
+      else if (block.type === "tool_result") rows.result(key, row.timestamp, block.tool_use_id,
+        parts.toolOutput ? sourceText(block.content) : "", block.is_error === true);
+    }
+  }
+  return rows.rows;
 }
 
 export function preflightClaudeCodeSession(args: {

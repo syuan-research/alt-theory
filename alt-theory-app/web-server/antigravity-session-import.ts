@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { SourceHistoryRows, type SourceReadParts } from "./source-history-rows.js";
 import { closeSync, openSync, readFileSync, readSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
@@ -436,17 +437,16 @@ function refused(record: string, reason: string): ImportRefusalError {
   return new ImportRefusalError("Antigravity", record, 1, reason);
 }
 
-function readDatabase(path: string, id: string) {
+function readDatabase(path: string, id: string, snapshot = true) {
   const db = new DatabaseSync(path, { readOnly: true });
   try {
     db.exec("BEGIN");
     const identity = db.prepare("SELECT * FROM trajectory_meta").get();
     if (identity?.cascade_id !== id) throw refused("conversation", "The saved database belongs to a different Antigravity conversation.");
-    const metadata = databaseMetadata(db);
     const rows = db.prepare("SELECT * FROM steps ORDER BY idx").all();
-    const raw = [identity, { metadata }, ...rows].map((row) => JSON.stringify(row, (_key, value) =>
+    const raw = snapshot ? [identity, { metadata: databaseMetadata(db) }, ...rows].map((row) => JSON.stringify(row, (_key, value) =>
       value instanceof Uint8Array ? { base64: Buffer.from(value).toString("base64") } : value,
-    )).join("\n") + "\n";
+    )).join("\n") + "\n" : "";
     return { steps: rows.map((row) => nativeStep(row as unknown as NativeStep)), raw };
   } finally { db.close(); }
 }
@@ -543,6 +543,47 @@ function projectSteps(steps: Step[], source: ImportDiscoveredSession, legacy: bo
   return entries.jsonl();
 }
 
+function readTranscriptSteps(raw: string, strict: boolean) {
+  const records = parseJsonl(raw, () => {
+    if (strict) throw refused("transcript", "The Antigravity transcript contains a broken record.");
+    return "stop";
+  }, strict) as TranscriptRow[];
+  const steps: Step[] = [];
+  for (const row of records) {
+    if (!Number.isSafeInteger(row.step_index) || typeof row.type !== "string") {
+      if (strict) throw refused("transcript", "The Antigravity transcript contains an unrecognized step.");
+      continue;
+    }
+    const last = steps.at(-1);
+    if (last && row.step_index < last.idx) {
+      if (strict) throw refused("transcript", "The older transcript contains overlapping history and its current conversation cannot be identified.");
+      while (steps.length && steps.at(-1)!.idx > row.step_index) steps.pop();
+    }
+    if (steps.at(-1)?.idx === row.step_index) steps.pop();
+    steps.push(transcriptStep(row));
+  }
+  return steps;
+}
+
+export function readAntigravityHistory(source: ImportDiscoveredSession, parts: SourceReadParts) {
+  const path = source.sourceStore!;
+  const steps = path.endsWith(".db") ? readDatabase(path, source.sourceSessionId, false).steps
+    : readTranscriptSteps(readFileSync(path, "utf8"), false);
+  const rows = new SourceHistoryRows(parts);
+  for (const step of steps) {
+    const at = step.time ?? source.createdAt;
+    if (step.checkpoint) continue;
+    if (step.kind === "USER_INPUT") rows.message(step.idx, at, "user", step.text ?? "");
+    else if (step.kind === "PLANNER_RESPONSE" || step.kind === "FINISH") {
+      rows.message(step.idx, at, "assistant", step.text ?? "", step.thinking);
+      for (const call of step.calls ?? []) rows.call(step.idx, at, call.id, call.name, call.args);
+    } else if (step.resultId || (step.text && !["SYSTEM_MESSAGE", "ERROR_MESSAGE", "CHECKPOINT"].includes(step.kind))) {
+      rows.result(step.idx, at, step.resultId ?? "", step.text ?? "", step.failed, step.kind);
+    }
+  }
+  return rows.rows;
+}
+
 export function preflightAntigravitySession(source: ImportDiscoveredSession): ImportPreflight {
   const path = source.sourceStore;
   if (!path) throw refused("conversation", "The saved Antigravity conversation is unavailable.");
@@ -551,20 +592,7 @@ export function preflightAntigravitySession(source: ImportDiscoveredSession): Im
     const version = sourceStat(path).version;
     const readLog = () => {
       const raw = readFileSync(path, "utf8");
-      const rows = parseJsonl(raw, () => { throw refused("transcript", "The Antigravity transcript contains a broken record."); }, true) as TranscriptRow[];
-      const current: Step[] = [];
-      for (const row of rows) {
-        if (!Number.isSafeInteger(row.step_index) || typeof row.type !== "string") {
-          throw refused("transcript", "The Antigravity transcript contains an unrecognized step.");
-        }
-        const last = current.at(-1);
-        if (last && row.step_index < last.idx) {
-          throw refused("transcript", "The older transcript contains overlapping history and its current conversation cannot be identified.");
-        }
-        if (last?.idx === row.step_index) current.pop();
-        current.push(transcriptStep(row));
-      }
-      return { raw, steps: current };
+      return { raw, steps: readTranscriptSteps(raw, true) };
     };
     const { steps, raw } = legacy ? readLog() : readDatabase(path, source.sourceSessionId);
     if (sourceStat(path).version !== version) throw refused("conversation", "Antigravity wrote to this conversation during import. Run Import check again.");

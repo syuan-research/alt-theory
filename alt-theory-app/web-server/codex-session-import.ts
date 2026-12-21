@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "crypto";
+import { SourceHistoryRows, sourceText, type SourceReadParts } from "./source-history-rows.js";
 import {
   closeSync,
   createReadStream,
@@ -267,6 +268,67 @@ function isSubagentSource(source: unknown): boolean {
     !Array.isArray(value) &&
     "subagent" in value
   );
+}
+
+export function readCodexHistory(source: { sourceStore?: string; sourceSessionId: string }, parts: SourceReadParts) {
+  const path = source.sourceStore!;
+  const records = parseJsonl(rolloutText(path, readFileSync(path)));
+  const meta = records.find((record) => record.type === "session_meta")?.payload;
+  if ((meta?.id ?? meta?.session_id) !== source.sourceSessionId) throw new Error("Codex session changed");
+  const inherited = readHistoryBase(path, meta.history_base);
+  const history = [...inherited.flatMap((segment) => segment.records), ...records]
+    .map((record, sourceIndex) => ({ ...record, sourceIndex }));
+  const current = normalizeCurrentSuffix(history, 0).records;
+  const rows = new SourceHistoryRows(parts);
+  let turn: typeof current = [];
+  const messages = (record: Row): { role: "user" | "assistant"; text: string } | undefined => {
+    const item = record.payload;
+    if (record.type === "response_item" && item?.type === "message" && ["user", "assistant"].includes(item.role)) {
+      const text = sourceText(item.content);
+      if (item.role === "user" && /^\s*(?:<environment_context>|<permissions instructions>|<app-context>|<skills_instructions>)/i.test(text)) return;
+      return { role: item.role, text };
+    }
+    if (record.type === "event_msg" && ["user_message", "agent_message"].includes(item?.type) && typeof item.message === "string") {
+      return { role: item.type === "user_message" ? "user" : "assistant", text: item.message };
+    }
+  };
+  function flush() {
+    const canonical = new Map<string, number>();
+    for (const record of turn) {
+      const message = messages(record);
+      if (record.type !== "response_item" || !message?.text) continue;
+      const key = message.role + "\0" + message.text.trim();
+      canonical.set(key, (canonical.get(key) ?? 0) + 1);
+    }
+    for (const record of turn) {
+      const item = record.payload;
+      const id = "r" + record.sourceIndex;
+      const at = record.timestamp;
+      const message = messages(record);
+      if (message) {
+        const key = message.role + "\0" + message.text.trim();
+        const copies = canonical.get(key) ?? 0;
+        if (record.type === "event_msg" && copies) canonical.set(key, copies - 1);
+        else rows.message(id, at, message.role, message.text);
+      } else if (record.type === "response_item" && item) {
+        if (item.type === "reasoning") rows.message(id, at, "assistant", "", reasoningSummaryText(item));
+        else if (["function_call", "custom_tool_call", "web_search_call", "image_generation_call", "tool_search_call"].includes(item.type)) {
+          rows.call(id, at, String(item.call_id ?? item.id ?? ""), String(item.name ?? item.type), item.arguments ?? item.input ?? item.action);
+        } else if (["function_call_output", "custom_tool_call_output", "tool_search_output"].includes(item.type) && !isCodexAmbientContext(item)) {
+          rows.result(id, at, String(item.call_id ?? ""), parts.toolOutput
+            ? sourceText(item.output) || (item.output == null ? "" : JSON.stringify(item.output)) : "");
+        }
+      }
+    }
+    turn = [];
+  }
+  for (const record of current) {
+    if (record.type === "event_msg" && record.payload?.type === "task_started") flush();
+    turn.push(record);
+    if (record.type === "event_msg" && ["task_complete", "task_completed", "turn_aborted"].includes(record.payload?.type)) flush();
+  }
+  flush();
+  return rows.rows;
 }
 
 export function preflightCodexSession(args: {
