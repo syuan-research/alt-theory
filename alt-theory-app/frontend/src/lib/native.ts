@@ -33,10 +33,17 @@ export interface ExternalAgentSkillDestination {
   installed: boolean;
 }
 
+export interface OpenConversationTarget {
+  sessionId: string;
+  row?: string;
+}
+
 interface AltElectron {
   platform?: string;
   /** Restore, show and focus the native app window (e.g. notification click). */
   focusMainWindow?(): Promise<void>;
+  takeOpenTarget?(): Promise<OpenConversationTarget | null>;
+  onOpenTarget?(callback: (target: OpenConversationTarget) => void): () => void;
   pickDirectory(): Promise<string | null>;
   pickFiles(): Promise<string[]>;
   revealPath(target: string): Promise<void>;
@@ -97,6 +104,16 @@ export function focusMainWindow(): boolean {
   if (!focus) return false;
   void focus().catch(() => undefined);
   return true;
+}
+
+/** A conversation requested at launch via the CLI or a protocol link. */
+export function takeOpenTarget(): Promise<OpenConversationTarget | null> {
+  return bridge()?.takeOpenTarget?.() ?? Promise.resolve(null);
+}
+
+/** Conversations requested while the window is already open. */
+export function onOpenTarget(callback: (target: OpenConversationTarget) => void): () => void {
+  return bridge()?.onOpenTarget?.(callback) ?? (() => {});
 }
 
 export function desktopFiles() {

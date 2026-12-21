@@ -14,6 +14,13 @@ contextBridge.exposeInMainWorld("altElectron", {
   platform: process.platform,
   /** Restore, show and focus the app window (e.g. after clicking a notification). */
   focusMainWindow: () => ipcRenderer.invoke("alt:focusMainWindow"),
+  /** A conversation to open from the launch command line or a protocol link. */
+  takeOpenTarget: () => ipcRenderer.invoke("alt:takeOpenTarget"),
+  onOpenTarget: (callback) => {
+    const listener = (_event, target) => callback(target);
+    ipcRenderer.on("alt:openTarget", listener);
+    return () => ipcRenderer.removeListener("alt:openTarget", listener);
+  },
   pickDirectory: () => ipcRenderer.invoke("alt:pickDirectory"),
   pickFiles: () => ipcRenderer.invoke("alt:pickFiles"),
   revealPath: (target) => ipcRenderer.invoke("alt:revealPath", target),

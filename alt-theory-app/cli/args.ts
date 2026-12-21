@@ -14,6 +14,7 @@ const commands: Record<string, { args: string; options: Record<string, Mode> }> 
   approve: { args: "<sessionId> [requestId]", options: { ...waitOptions, "allow-once": "flag", "allow-session": "flag",
     deny: "optional", choice: "value", text: "value", cancel: "flag", async: "flag" } },
   stop: { args: "<sessionId>", options: { "run-id": "value" } },
+  open: { args: "[<sessionId>]", options: { row: "value", "timeout-ms": "value" } },
   list: { args: "<projects|models|roles|kb|souls|skills>", options: { project: "value", filter: "value" } },
   headless: { args: "<start|stop|status>", options: { "pi-dir": "value" } },
 };

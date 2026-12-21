@@ -45,7 +45,7 @@ test("the external skill installs and updates its docs with the current executab
 });
 
 test("the command help exists for every entry point and repeated attachments preserve order", async () => {
-  for (const command of ["sessions", "read", "start", "reply", "wait", "approve", "stop", "list", "headless"]) {
+  for (const command of ["sessions", "read", "start", "reply", "wait", "approve", "stop", "open", "list", "headless"]) {
     const output = await runCli([command, "--help"]);
     assert.equal(output.exitCode, 0);
     assert.match(String(output.lines), new RegExp("alt-theory " + command));

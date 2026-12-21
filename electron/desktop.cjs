@@ -26,27 +26,66 @@ const appUpdate = require("./app-update.cjs");
 const { configureHardwareAcceleration } = require("./hardware-acceleration.cjs");
 const { configureResourcePaths } = require("./bundle-paths.cjs");
 const { cliInvocation, listDestinations, installSkill } = require("./external-agent-skill.cjs");
+const {
+  isSessionId,
+  parseArgvTarget,
+  parseSessionUrl,
+  resolveProfile,
+  seedProfileConfig,
+} = require("./profile.cjs");
 
 // Existing workaround for Win11 25H2 Chromium sandbox startup crashes.
 app.commandLine.appendSwitch("no-sandbox");
 
-// Prevent two normal desktop launches from fighting over Chromium's userData
-// cache and the default local port (allow explicit port/data-dir overrides for
-// isolated headless/test instances).
-if (!process.env.ALT_THEORY_PORT && !process.env.ALT_THEORY_DATA_DIR) {
-  const gotLock = app.requestSingleInstanceLock();
-  if (!gotLock) {
-    // Exit synchronously before touching electron-gpu.json or booting backend.
-    app.exit(0);
-  } else {
-    app.on("second-instance", () => {
-      bringMainWindowToFront();
-    });
-  }
-}
-
 const isMac = process.platform === "darwin";
 const isWindows = process.platform === "win32";
+
+// One desktop profile per data directory. The daily app keeps its usual
+// ~/.alt-theory directories; an isolated experiment profile passes
+// --data-dir (or ALT_THEORY_DATA_DIR) and gets its own data, Pi model config,
+// Chromium user data, port preference and single-instance lock.
+const HOME = os.homedir();
+const profile = resolveProfile({ argv: process.argv.slice(1), env: process.env, home: HOME });
+if (!process.env.ALT_THEORY_DATA_DIR) process.env.ALT_THEORY_DATA_DIR = profile.dataDir;
+if (!process.env.PI_CODING_AGENT_DIR) process.env.PI_CODING_AGENT_DIR = profile.piDir;
+fs.mkdirSync(profile.dataDir, { recursive: true });
+fs.mkdirSync(profile.piDir, { recursive: true });
+if (profile.userDataDir) {
+  fs.mkdirSync(profile.userDataDir, { recursive: true });
+  app.setPath("userData", profile.userDataDir);
+}
+const seededProfileConfig = seedProfileConfig({ profile, home: HOME });
+const LOCAL_STATE_ROOT = profile.isDefault ? path.join(HOME, ".alt-theory") : profile.profileRoot;
+const LOCAL_DATA_DIR = profile.dataDir;
+const LOCAL_PI_AGENT_DIR = profile.piDir;
+const LOCAL_LOG_DIR = path.join(LOCAL_STATE_ROOT, "logs");
+const LOCAL_LOG_PATH = path.join(LOCAL_LOG_DIR, "bundle-debug.log");
+fs.mkdirSync(LOCAL_LOG_DIR, { recursive: true });
+
+// A second launch of the same profile (shortcut click, CLI open or protocol
+// link) wakes the running window instead of starting another server.
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  // Exit synchronously before touching electron-gpu.json or booting backend.
+  app.exit(0);
+} else {
+  app.on("second-instance", (_event, argv) => {
+    const target = parseArgvTarget(argv);
+    if (target) deliverOpenTarget(target);
+    else bringMainWindowToFront();
+  });
+}
+if (isMac) {
+  app.on("open-url", (event, url) => {
+    event.preventDefault();
+    const target = parseSessionUrl(url);
+    if (target) deliverOpenTarget(target);
+  });
+}
+
+// A conversation target received at launch (protocol URL / CLI flags) stays
+// pending until the renderer asks for it, so nothing is lost during startup.
+let pendingOpenTarget = parseArgvTarget(process.argv.slice(1));
 
 /** Bring the existing app window back to the user: notification clicks,
  *  a second launch, and the macOS dock all need the native window restored,
@@ -61,6 +100,16 @@ function bringMainWindowToFront() {
   if (isWindows) mainWindow.moveTop();
 }
 
+function deliverOpenTarget(target) {
+  if (!target || !isSessionId(target.sessionId)) return;
+  bringMainWindowToFront();
+  if (mainWindow && !mainWindow.isDestroyed() && shellLoaded) {
+    mainWindow.webContents.send("alt:openTarget", target);
+  } else {
+    pendingOpenTarget = target;
+  }
+}
+
 // No window chrome. Windows/Linux: hidden title bar with OS-drawn overlay
 // buttons and no application menu at all (20260907 bundle-chrome issue).
 // macOS: the menu lives in the screen bar, not in the window, so removing it
@@ -71,31 +120,20 @@ function bringMainWindowToFront() {
 if (!isMac) Menu.setApplicationMenu(null);
 
 // Port: honor an explicit override (ALT_THEORY_PORT / PORT) when present;
-// otherwise prefer a STABLE default port. The renderer's localStorage (UI
-// settings: thinking display, dark mode, panel sizes…) is keyed on the
-// http://127.0.0.1:PORT origin, so a fresh random port every launch silently
-// wiped those settings (v1.4.0 bug). If the default port is busy the backend
-// still falls back to a free port (bundle-server.cjs) — launch never blocks,
-// that one session just runs on a fresh origin.
+// otherwise prefer a STABLE default port (daily 43117, an isolated profile
+// 43118). The renderer's localStorage is keyed on the origin, so a fresh
+// random port every launch silently wiped settings. If the preferred port is
+// busy the backend still falls back to a free one (bundle-server.cjs).
 const DEFAULT_LOCAL_PORT = 43117;
-const PORT_OVERRIDE = parseInt(
-  process.env.ALT_THEORY_PORT || process.env.PORT || "",
-  10
-);
-process.env.PORT = String(
-  Number.isInteger(PORT_OVERRIDE) ? PORT_OVERRIDE : DEFAULT_LOCAL_PORT
-);
+const PORT_OVERRIDE = parseInt(process.env.ALT_THEORY_PORT || process.env.PORT || "", 10);
+process.env.PORT = String(Number.isInteger(PORT_OVERRIDE) ? PORT_OVERRIDE : profile.defaultPort);
 let activePort = null;
 const codeRoot = app.getAppPath();
 const resourceRoot = app.isPackaged ? process.resourcesPath : codeRoot;
-const LOCAL_STATE_ROOT = path.join(os.homedir(), ".alt-theory");
-const LOCAL_DATA_DIR = path.join(LOCAL_STATE_ROOT, "data");
-const LOCAL_PI_AGENT_DIR = path.join(LOCAL_STATE_ROOT, "pi-agent");
-const LOCAL_LOG_DIR = path.join(LOCAL_STATE_ROOT, "logs");
-const LOCAL_LOG_PATH = path.join(LOCAL_LOG_DIR, "bundle-debug.log");
 let backendInstance = null;
 let mainWindow = null;
 let loadedUrl = false;
+let shellLoaded = false;
 let backendStartError = null;
 const startup = {
   startedAt: performance.now(),
@@ -245,6 +283,7 @@ function createWindow() {
     const currentUrl = mainWindow?.webContents.getURL() ?? "";
     if (activePort !== null && currentUrl.startsWith(`http://127.0.0.1:${activePort}/`)) {
       loadRetries = 0;
+      shellLoaded = true;
       if (startup.pageLoadedAt === null && startup.loadStartedAt !== null) {
         startup.pageLoadedAt = performance.now();
         startup.pageLoadMs = Math.round(startup.pageLoadedAt - startup.loadStartedAt);
@@ -423,6 +462,13 @@ const TITLEBAR_OVERLAY = {
 };
 ipcMain.handle("alt:focusMainWindow", () => {
   bringMainWindowToFront();
+});
+
+ipcMain.handle("alt:takeOpenTarget", (event) => {
+  if (!isMainShell(event)) throw new Error("This action is available only in the desktop workspace.");
+  const target = pendingOpenTarget;
+  pendingOpenTarget = null;
+  return target;
 });
 
 ipcMain.handle("alt:setTheme", (_event, theme, surface) => {
@@ -828,6 +874,20 @@ ipcMain.handle("alt:reportStartupReady", (event) => {
   );
 });
 
+function registerProtocolHandler() {
+  if (!app.isPackaged) return;
+  try {
+    const extra = profile.isDefault ? [] : ["--data-dir", profile.dataDir];
+    const registered = extra.length
+      ? app.setAsDefaultProtocolClient(profile.protocol, process.execPath, extra)
+      : app.setAsDefaultProtocolClient(profile.protocol);
+    if (!registered) log(`Could not register the ${profile.protocol}:// link handler.`);
+    else log(`Link handler ${profile.protocol}:// -> ${process.execPath}`);
+  } catch (err) {
+    log(`Protocol handler registration failed: ${err.message}`);
+  }
+}
+
 app.whenReady().then(async () => {
   if (isMac) buildMacMenu();
   createWindow();
@@ -853,6 +913,10 @@ app.whenReady().then(async () => {
   log(`Local data dir: ${process.env.ALT_THEORY_DATA_DIR}`);
   log(`Local Pi config dir: ${process.env.PI_CODING_AGENT_DIR}`);
   log(`Local log: ${LOCAL_LOG_PATH}`);
+  if (seededProfileConfig.length) {
+    log(`Seeded profile model config from daily: ${seededProfileConfig.join(", ")}`);
+  }
+  registerProtocolHandler();
 
   configureResourcePaths(codeRoot, resourceRoot);
   log(`Public dir: ${process.env.ALT_THEORY_PUBLIC_DIR}`);

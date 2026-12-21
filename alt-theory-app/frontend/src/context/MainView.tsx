@@ -21,6 +21,7 @@ import { alertsFor, type ActivityChange } from "@/lib/listActivity";
 import { ConversationScope } from "@/context/ConversationContext";
 import { useShell } from "@/context/ShellContext";
 import { useConversation, type Conversation } from "@/hooks/useConversation";
+import { onOpenTarget, takeOpenTarget, type OpenConversationTarget } from "@/lib/native";
 import { t } from "@/i18n";
 import { notifyBackground } from "@/lib/notify";
 import { discardDraft, NEW_DRAFT, updateDraft } from "@/lib/draft";
@@ -236,6 +237,27 @@ export function MainViewProvider({ children }: { children: ReactNode }) {
     },
     [app.sessionIndex, app.autoWorkspace, conv, sessionId, liveSessionId, deskState.desks, deskState.activeId, placeOf, dispatchDesk, shell.layout.showCenter],
   );
+
+  // A conversation requested from outside (CLI open, protocol link): read
+  // once at launch and listen while running; open it once the socket and
+  // catalog are ready, with an optional scroll-to-row jump.
+  const [openRequest, setOpenRequest] = useState<OpenConversationTarget | null>(null);
+  useEffect(() => {
+    let disposed = false;
+    void takeOpenTarget().then((target) => {
+      if (!disposed && target?.sessionId) setOpenRequest(target);
+    }).catch(() => undefined);
+    const off = onOpenTarget((target) => {
+      if (target?.sessionId) setOpenRequest(target);
+    });
+    return () => { disposed = true; off(); };
+  }, []);
+  useEffect(() => {
+    if (!openRequest || app.loading || !conv.wsConnected) return;
+    const { sessionId: target, row } = openRequest;
+    setOpenRequest(null);
+    openCatalogSession(target, row ? { row } : undefined);
+  }, [openRequest, app.loading, conv.wsConnected, openCatalogSession]);
 
   const addConversationDesk = useCallback((target: string) => {
     if (target === liveSessionId) return;

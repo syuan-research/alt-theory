@@ -1,9 +1,10 @@
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { help, parseArgs, value, type Flags } from "./args.js";
+import { help, integer, parseArgs, value, type Flags } from "./args.js";
 import { requireClient, selectProject, sessionPath } from "./client.js";
 import { approve, receipt, send, waitForRun, type Receipt } from "./collaboration.js";
+import { ensureClient, openDesktop } from "./desktop.js";
 import { headless } from "./headless.js";
 import { read, sessions } from "./reading.js";
 
@@ -57,10 +58,18 @@ export async function runCli(argv: string[]): Promise<Receipt> {
         return await list(dataDir, id, flags);
       case "start":
         positionals(positional, 0, 0, command);
-        return await send(requireClient(dataDir), flags);
+        return await send(await ensureClient(dataDir), flags);
       case "reply":
         positionals(positional, 1, 1, command);
-        return await send(requireClient(dataDir), flags, id);
+        return await send(await ensureClient(dataDir), flags, id);
+      case "open": {
+        positionals(positional, 0, 1, command);
+        const row = value(flags, "row");
+        if (row !== undefined && !id) throw new Error("Use --row together with a session ID.");
+        const timeoutMs = integer(flags, "timeout-ms", 45_000, 1, 2_147_483_647);
+        const opened = await openDesktop(dataDir, { sessionId: id, row, timeoutMs });
+        return receipt(opened.status, 0, { ...opened });
+      }
       case "wait":
         positionals(positional, 1, 1, command);
         return await waitForRun(requireClient(dataDir), id, value(flags, "run-id"), flags);
@@ -84,7 +93,7 @@ export async function runCli(argv: string[]): Promise<Receipt> {
 function render(output: Receipt) {
   if (Array.isArray(output.lines)) return [...output.lines, ...(output.next ? ["", "Next: " + output.next] : [])].join("\n");
   const fields = ["sessionId", "runId", "afterRunId", "step", "file", "error", "message", "outputWritten", "outputPath",
-    "request", "humanInput", "config", "mode", "dataDir", "piDir", "piScope", "pid", "port", "log"];
+    "request", "humanInput", "config", "title", "url", "row", "launch", "mode", "dataDir", "piDir", "piScope", "pid", "port", "log"];
   return [
     output.status,
     ...fields.filter((key) => output[key] !== undefined).map((key) =>
