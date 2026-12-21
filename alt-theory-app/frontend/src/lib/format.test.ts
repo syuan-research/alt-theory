@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { t } from "@/i18n";
-import { fileNameDate, relativeTimeLabel } from "./format";
+import { fileNameDate, messageTimeLabel, messageTimeRangeLabel, relativeTimeLabel } from "./format";
 
 const NOW = new Date("2026-09-25T12:00:00").getTime();
 const ago = (iso: string | null) => relativeTimeLabel(iso, NOW);
@@ -49,4 +49,22 @@ test("file-name dates: Chinese year-month-day, English month as a word", () => {
   assert.equal(fileNameDate(day, "zh-Hans"), "2026年11月26日");
   assert.equal(fileNameDate(day, "zh-Hant-HK"), "2026年11月26日");
   assert.equal(fileNameDate(day, "en"), "26 Nov 2026");
+});
+
+test("message times: HH:mm today, full date on another day", () => {
+  const now = new Date(2026, 8, 25, 12, 0);
+  assert.equal(messageTimeLabel(new Date(2026, 8, 25, 9, 5), now), "09:05");
+  assert.equal(messageTimeLabel(new Date(2026, 8, 24, 23, 59), now), "2026-09-24 23:59");
+  assert.equal(messageTimeLabel(null, now), null);
+  assert.equal(messageTimeLabel("not-a-date", now), null);
+  assert.equal(messageTimeLabel(new Date(2026, 8, 25, 9, 5).toISOString(), now), "09:05");
+});
+
+test("message time ranges share a date prefix on the same day", () => {
+  const now = new Date(2026, 8, 25, 12, 0);
+  assert.equal(messageTimeRangeLabel(new Date(2026, 8, 25, 9, 5), new Date(2026, 8, 25, 9, 8), now), "09:05–09:08");
+  assert.equal(messageTimeRangeLabel(new Date(2026, 8, 24, 9, 5), new Date(2026, 8, 24, 9, 8), now), "2026-09-24 09:05–09:08");
+  assert.equal(messageTimeRangeLabel(new Date(2026, 8, 24, 23, 58), new Date(2026, 8, 25, 0, 2), now), "2026-09-24 23:58–00:02");
+  assert.equal(messageTimeRangeLabel(null, new Date(2026, 8, 25, 9, 5), now), "09:05");
+  assert.equal(messageTimeRangeLabel(null, null, now), null);
 });

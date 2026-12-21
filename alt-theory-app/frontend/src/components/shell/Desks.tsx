@@ -6,6 +6,8 @@ import { useShell } from "@/context/ShellContext";
 import { useDraftProjectDir } from "@/lib/draft";
 import { folderLabel, sessionTitle } from "@/lib/sessionList";
 import { useContextMenu, type ContextMenuItem } from "@/components/shell/ContextMenu";
+import { useSessionActions } from "@/components/shell/sessionActions";
+import { NameForm } from "@/components/inspector/FolderList";
 import { openFileName } from "@/lib/fileMenu";
 import { Grab } from "@/components/ui/Grab";
 import { draggableSession, draggedSession, hasDraggedSession } from "@/lib/sessionDrag";
@@ -74,6 +76,9 @@ export function useDeskRows() {
   }, [app.sessions, app.sessionIndex, app.projectsByDir, app.sessionDisplayNames, main.workspaces, draftProject]);
 }
 
+type DeskRow = ReturnType<typeof useDeskRows>[number];
+type RenameTarget = { deskId: number; sessionId: string; name: string };
+
 /** Right-click on desks anywhere: where they show, and (in the left list) fold. */
 function useDeskMenu(fold?: { folded: boolean; toggle: () => void }) {
   const menu = useContextMenu();
@@ -88,6 +93,157 @@ function useDeskMenu(fold?: { folded: boolean; toggle: () => void }) {
     ...(fold ? [{ label: fold.folded ? t("Unfold") : t("Fold"), icon: fold.folded ? "ph-caret-down" : "ph-caret-up", separator: true, onSelect: fold.toggle }] : []),
   ]);
   return { open, element: menu.element };
+}
+
+/** One desk that holds a conversation: the full conversation menu on its row. */
+function DeskConversationRow({
+  row,
+  open,
+  renaming,
+  onStartRename,
+  onEndRename,
+}: {
+  row: DeskRow;
+  open: (id: number) => void;
+  renaming: RenameTarget | null;
+  onStartRename: (name: string) => void;
+  onEndRename: () => void;
+}) {
+  const main = useMainView();
+  const menu = useContextMenu();
+  const sessionActions = useSessionActions();
+  const listHover = useListHover();
+  const sessionId = row.sessionId;
+  const contextItems = () => sessionId ? sessionActions.buildMenu(sessionId, {
+    surface: "list",
+    onRename: (_target, currentName) => onStartRename(currentName),
+  }) : [];
+  return (
+    <>
+      <div className="session-row workspace-row">
+        {renaming ? (
+          <div className="session-rename-wrap" onContextMenu={(event) => event.stopPropagation()}>
+            <NameForm
+              initial={renaming.name}
+              label={t("Conversation name")}
+              onSubmit={async (name) => {
+                const saved = await main.renameSession(renaming.sessionId, name);
+                if (saved) onEndRename();
+                return saved;
+              }}
+              onCancel={onEndRename}
+            />
+          </div>
+        ) : (
+          <>
+            <button type="button" className={`sess${row.active ? " active" : ""}`} data-tip={`${row.title} · ${row.place}`} {...row.drag} {...listHover(row.sessionId, row.familyId)} onClick={() => open(row.id)} {...(sessionId ? menu.bind(contextItems) : {})}>
+              {row.file ? <i className="ph ph-file-text desk-file" aria-hidden="true" /> : null}
+              <span className="s-title">{row.title}</span>
+              <span className="workspace-place">{row.place}</span>
+            </button>
+            <button type="button" className="workspace-close" aria-label={t("Close desk")} data-tip={t("Close desk")} onClick={() => main.closeWorkspace(row.id)}>
+              <i className="ph ph-x" aria-hidden="true" />
+            </button>
+          </>
+        )}
+      </div>
+      {sessionId ? menu.element : null}
+    </>
+  );
+}
+
+/** A folded desk dot still offers the conversation menu on right-click. */
+function DeskDot({
+  row,
+  open,
+  onStartRename,
+}: {
+  row: DeskRow;
+  open: (id: number) => void;
+  onStartRename: (name: string) => void;
+}) {
+  const menu = useContextMenu();
+  const sessionActions = useSessionActions();
+  const listHover = useListHover();
+  const sessionId = row.sessionId;
+  const contextItems = () => sessionId ? sessionActions.buildMenu(sessionId, {
+    surface: "list",
+    onRename: (_target, currentName) => onStartRename(currentName),
+  }) : [];
+  return (
+    <>
+      <button
+        type="button"
+        className={`desk-dot${row.active ? " on" : ""}`}
+        aria-label={row.title}
+        aria-current={row.active || undefined}
+        data-tip={`${row.title} · ${row.place}`}
+        {...row.drag}
+        {...listHover(row.sessionId, row.familyId)}
+        onClick={() => open(row.id)}
+        {...(sessionId ? menu.bind(contextItems) : {})}
+      />
+      {sessionId ? menu.element : null}
+    </>
+  );
+}
+
+/** One chip on the composer deck: its conversation menu on right-click. */
+function DeskChip({
+  row,
+  open,
+  renaming,
+  onStartRename,
+  onEndRename,
+}: {
+  row: DeskRow;
+  open: (id: number) => void;
+  renaming: RenameTarget | null;
+  onStartRename: (name: string) => void;
+  onEndRename: () => void;
+}) {
+  const main = useMainView();
+  const menu = useContextMenu();
+  const sessionActions = useSessionActions();
+  const listHover = useListHover();
+  const sessionId = row.sessionId;
+  const contextItems = () => sessionId ? sessionActions.buildMenu(sessionId, {
+    surface: "list",
+    onRename: (_target, currentName) => onStartRename(currentName),
+  }) : [];
+  return (
+    <>
+      {renaming ? (
+        <div className="desk-chip-rename" onContextMenu={(event) => event.stopPropagation()}>
+          <NameForm
+            initial={renaming.name}
+            label={t("Conversation name")}
+            onSubmit={async (name) => {
+              const saved = await main.renameSession(renaming.sessionId, name);
+              if (saved) onEndRename();
+              return saved;
+            }}
+            onCancel={onEndRename}
+          />
+        </div>
+      ) : (
+        <button
+          type="button"
+          className={`steer-chip desk-chip${row.active ? " on" : ""}`}
+          aria-current={row.active || undefined}
+          data-tip={`${row.title} · ${row.place}`}
+          {...row.drag}
+          {...listHover(row.sessionId, row.familyId)}
+          onClick={() => open(row.id)}
+          {...(sessionId ? menu.bind(contextItems) : {})}
+        >
+          {row.file ? <i className="ph ph-file-text" aria-hidden="true" /> : null}
+          <span className="steer-label">{row.title}</span>
+        </button>
+      )}
+      {sessionId ? menu.element : null}
+    </>
+  );
 }
 
 export function useDeskDrop() {
@@ -113,8 +269,8 @@ export function DesksBlock() {
   const main = useMainView();
   const shell = useShell();
   const rows = useDeskRows();
-  const listHover = useListHover();
   const [folded, setFoldedState] = useState(() => { try { return window.localStorage.getItem(FOLD_KEY) === "1"; } catch { return false; } });
+  const [renameTarget, setRenameTarget] = useState<RenameTarget | null>(null);
   const setFolded = (next: boolean) => {
     setFoldedState(next);
     try { window.localStorage.setItem(FOLD_KEY, next ? "1" : "0"); } catch { /* per-device convenience */ }
@@ -131,16 +287,15 @@ export function DesksBlock() {
           <div className="desk-strip" onClick={(event) => { if (event.target === event.currentTarget) setFolded(false); }}>
             <i className={`ph ${DESK_ICON} section-icon`} aria-hidden="true" />
             {rows.map((row) => (
-              <button
+              <DeskDot
                 key={row.id}
-                type="button"
-                className={`desk-dot${row.active ? " on" : ""}`}
-                aria-label={row.title}
-                aria-current={row.active || undefined}
-                data-tip={`${row.title} · ${row.place}`}
-                {...row.drag}
-                {...listHover(row.sessionId, row.familyId)}
-                onClick={() => open(row.id)}
+                row={row}
+                open={open}
+                onStartRename={(name) => {
+                  if (!row.sessionId) return;
+                  setFolded(false);
+                  setRenameTarget({ deskId: row.id, sessionId: row.sessionId, name });
+                }}
               />
             ))}
             <span className="ws-count">{rows.length}</span>
@@ -149,16 +304,17 @@ export function DesksBlock() {
           <>
             <div className="workspace-list-head"><span className="workspace-list-title"><i className={`ph ${DESK_ICON} section-icon`} aria-hidden="true" /><span className="lbl">{t("Desks")}</span></span><span className="ws-count">{rows.length}</span></div>
             {rows.map((row) => (
-              <div className="session-row workspace-row" key={row.id}>
-                <button type="button" className={`sess${row.active ? " active" : ""}`} data-tip={`${row.title} · ${row.place}`} {...row.drag} {...listHover(row.sessionId, row.familyId)} onClick={() => open(row.id)}>
-                  {row.file ? <i className="ph ph-file-text desk-file" aria-hidden="true" /> : null}
-                  <span className="s-title">{row.title}</span>
-                  <span className="workspace-place">{row.place}</span>
-                </button>
-                <button type="button" className="workspace-close" aria-label={t("Close desk")} data-tip={t("Close desk")} onClick={() => main.closeWorkspace(row.id)}>
-                  <i className="ph ph-x" aria-hidden="true" />
-                </button>
-              </div>
+              <DeskConversationRow
+                key={row.id}
+                row={row}
+                open={open}
+                renaming={renameTarget?.deskId === row.id ? renameTarget : null}
+                onStartRename={(name) => {
+                  if (!row.sessionId) return;
+                  setRenameTarget({ deskId: row.id, sessionId: row.sessionId, name });
+                }}
+                onEndRename={() => setRenameTarget(null)}
+              />
             ))}
           </>
         )}
@@ -175,25 +331,24 @@ export function DeskChips({ chipsRef }: { chipsRef?: React.Ref<HTMLDivElement> }
   const main = useMainView();
   const shell = useShell();
   const rows = useDeskRows();
-  const listHover = useListHover();
+  const [renameTarget, setRenameTarget] = useState<RenameTarget | null>(null);
   const menu = useDeskMenu();
+  const open = (id: number) => { shell.openApp(); main.switchWorkspace(id); };
   return (
     <>
       <div className="steer-chips desk-chips" ref={chipsRef} onContextMenu={menu.open}>
         {rows.map((row) => (
-          <button
+          <DeskChip
             key={row.id}
-            type="button"
-            className={`steer-chip desk-chip${row.active ? " on" : ""}`}
-            aria-current={row.active || undefined}
-            data-tip={`${row.title} · ${row.place}`}
-            {...row.drag}
-            {...listHover(row.sessionId, row.familyId)}
-            onClick={() => { shell.openApp(); main.switchWorkspace(row.id); }}
-          >
-            {row.file ? <i className="ph ph-file-text" aria-hidden="true" /> : null}
-            <span className="steer-label">{row.title}</span>
-          </button>
+            row={row}
+            open={open}
+            renaming={renameTarget?.deskId === row.id ? renameTarget : null}
+            onStartRename={(name) => {
+              if (!row.sessionId) return;
+              setRenameTarget({ deskId: row.id, sessionId: row.sessionId, name });
+            }}
+            onEndRename={() => setRenameTarget(null)}
+          />
         ))}
       </div>
       {menu.element}

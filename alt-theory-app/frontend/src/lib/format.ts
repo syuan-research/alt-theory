@@ -16,6 +16,55 @@ export function fmtTime(value: string | null | undefined): string {
   });
 }
 
+type TimestampInput = string | number | Date | null | undefined;
+
+function timestampDate(value: TimestampInput): Date | null {
+  if (value === null || value === undefined || value === "") return null;
+  const date = value instanceof Date
+    ? new Date(value.getTime())
+    : typeof value === "number"
+      ? new Date(value)
+      : /^\d{10,}$/.test(value)
+        ? new Date(Number(value))
+        : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+const pad2 = (value: number): string => String(value).padStart(2, "0");
+
+function sameCalendarDay(a: Date, b: Date): boolean {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+
+/** Absolute message time: HH:mm today, YYYY-MM-DD HH:mm on another day. */
+export function messageTimeLabel(value: TimestampInput, now: Date = new Date()): string | null {
+  const date = timestampDate(value);
+  if (!date) return null;
+  const time = `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+  if (sameCalendarDay(date, now)) return time;
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())} ${time}`;
+}
+
+/** A start–end message time range; a same-day range keeps one date prefix. */
+export function messageTimeRangeLabel(
+  startValue: TimestampInput,
+  endValue: TimestampInput,
+  now: Date = new Date(),
+): string | null {
+  const start = timestampDate(startValue);
+  const end = timestampDate(endValue);
+  if (!start && !end) return null;
+  if (!start) return messageTimeLabel(end!.getTime(), now);
+  if (!end) return messageTimeLabel(start.getTime(), now);
+  const startTime = `${pad2(start.getHours())}:${pad2(start.getMinutes())}`;
+  const endTime = `${pad2(end.getHours())}:${pad2(end.getMinutes())}`;
+  if (sameCalendarDay(start, end)) {
+    const datePart = sameCalendarDay(start, now) ? "" : `${start.getFullYear()}-${pad2(start.getMonth() + 1)}-${pad2(start.getDate())} `;
+    return startTime === endTime ? `${datePart}${startTime}` : `${datePart}${startTime}–${endTime}`;
+  }
+  return `${messageTimeLabel(start.getTime(), now)}–${messageTimeLabel(end.getTime(), now)}`;
+}
+
 /**
  * Conversational last-edited label for session rows (owner 2026-09-25):
  * coarse on purpose — anything under an hour is "just now"; then hours,

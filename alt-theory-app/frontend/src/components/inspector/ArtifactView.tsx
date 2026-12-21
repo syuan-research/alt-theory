@@ -1,5 +1,5 @@
 import { WebPageView } from "./WebPageView";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { sessionArtifactUrl, type FileOwner } from "@/api/session-files";
 import type { FileRef } from "@/lib/fileContent";
 import { isImagePath } from "../../../../shared/artifact-types";
@@ -31,18 +31,26 @@ export function PreviewOpenError({ error, absolutePath }: { error: string; absol
   );
 }
 
-export function ArtifactView({ owner, file, absolutePath, controlsHost }: {
+export function ArtifactView({ owner, file, absolutePath, controlsHost, refresh = 0 }: {
   owner: FileOwner | null;
   file: FileRef | null;
   absolutePath?: string;
   controlsHost?: HTMLElement | null;
+  /** Bumped when the file may have changed on disk: refetch its URL. */
+  refresh?: number;
 }) {
   const [url, setUrl] = useState("");
   const [error, setError] = useState("");
   const path = absolutePath ?? file?.path ?? "";
+  const identity = [typeof owner === "string" ? owner : owner?.primaryDir ?? "", typeof owner, file?.root ?? "", file?.path ?? "", absolutePath ?? ""].join("|");
+  const shownIdentity = useRef("");
   useEffect(() => {
     let cancelled = false;
-    setUrl(""); setError("");
+    if (shownIdentity.current !== identity) {
+      shownIdentity.current = identity;
+      setUrl("");
+    }
+    setError("");
     const load = async () => {
       const local = desktopFiles();
       if (local && absolutePath) return local.artifactUrl(absolutePath, owner !== null && file ? { owner, ...file } : undefined);
@@ -53,7 +61,7 @@ export function ArtifactView({ owner, file, absolutePath, controlsHost }: {
       if (!cancelled) setUrl(value);
     }).catch(e => { if (!cancelled) setError(String(e)); });
     return () => { cancelled = true; };
-  }, [typeof owner === "string" ? owner : owner?.primaryDir, typeof owner, file?.root, file?.path, absolutePath]);
+  }, [identity, refresh]);
   if (error) return <PreviewOpenError error={error} absolutePath={absolutePath} />;
   if (!url) return <div className="rp-empty">{t("Loading…")}</div>;
   const onError = () => setError(t("The current file is not available."));

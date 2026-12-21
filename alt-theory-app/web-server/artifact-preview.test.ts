@@ -42,3 +42,31 @@ test("a report's sibling scripts, data and binary images share its directory URL
     rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+test("a same-name image rewrite changes the preview URL and serves the new bytes from a dot-directory", async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), "alt-artifact-cache-"));
+  const dirs = createSessionDirs(dataDir, "cache-test");
+  const cache = join(dirs.sessionCwd, ".cache");
+  mkdirSync(cache, { recursive: true });
+  const image = join(cache, "plot.png");
+  writeFileSync(image, Buffer.from([137, 80, 78, 71]));
+  const preview = createArtifactPreview(dataDir);
+  try {
+    const first = await preview.url(dirs.sessionId, "workspace", ".cache/plot.png");
+    const firstResponse = await fetch(first);
+    assert.equal(firstResponse.headers.get("content-type"), "image/png");
+    assert.deepEqual(Buffer.from(await firstResponse.arrayBuffer()), Buffer.from([137, 80, 78, 71]));
+    const desktop = await preview.desktopUrl(image);
+    assert.equal((await fetch(desktop)).headers.get("content-type"), "image/png");
+    writeFileSync(image, Buffer.from([137, 80, 78, 71, 1]));
+    const second = await preview.url(dirs.sessionId, "workspace", ".cache/plot.png");
+    assert.notEqual(second, first);
+    assert.deepEqual(Buffer.from(await (await fetch(second)).arrayBuffer()), Buffer.from([137, 80, 78, 71, 1]));
+    const desktopAgain = await preview.desktopUrl(image);
+    assert.notEqual(desktopAgain, desktop);
+    assert.deepEqual(Buffer.from(await (await fetch(desktopAgain)).arrayBuffer()), Buffer.from([137, 80, 78, 71, 1]));
+  } finally {
+    preview.close();
+    rmSync(dataDir, { recursive: true, force: true });
+  }
+});

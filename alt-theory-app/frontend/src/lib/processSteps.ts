@@ -6,7 +6,7 @@ import { isShellToolName } from "../../../shared/shell-outcome";
 export type ProcessMessageLike = Pick<
   TranscriptMessage,
   "role" | "text" | "thinking" | "toolName" | "subagentAction" | "stopReason"
->;
+> & { timestamp?: string | null };
 
 export interface ProcessStats {
   thinking: number;

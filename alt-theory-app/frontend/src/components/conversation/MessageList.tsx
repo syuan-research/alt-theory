@@ -28,6 +28,7 @@ import { useListHover } from "@/lib/listLocate";
 import { draggableSession } from "@/lib/sessionDrag";
 import { isVisibleSessionWarning } from "@/lib/manifest";
 import { copyText } from "@/lib/clipboard";
+import { messageTimeLabel, messageTimeRangeLabel } from "@/lib/format";
 import { t } from "@/i18n";
 import { autosizeTextarea } from "@/lib/autosizeTextarea";
 import { useStickToBottom } from "@/hooks/useStickToBottom";
@@ -364,6 +365,14 @@ function ProcessGroup({
   const [override, setOverride] = useState<boolean | null>(null);
   const open = eligible ? (override ?? processExpanded) : true;
   const totalMs = eligible && durationMs != null && durationMs > 5000 ? durationMs : null;
+  const stamps = steps
+    .map((step) => step.message.timestamp)
+    .filter((value): value is string => Boolean(value));
+  const timeRange = messageTimeRangeLabel(stamps[0], stamps[stamps.length - 1]);
+  const durationLabel = durationMs != null
+    ? t("Total time {seconds} seconds", { seconds: Math.max(1, Math.round(durationMs / 1000)) })
+    : null;
+  const timeTip = [timeRange, durationLabel].filter(Boolean).join("\n") || undefined;
   const parts: string[] = [];
   if (stats.thinking) parts.push(t("{count} thinking", { count: stats.thinking }));
   if (stats.read) parts.push(t("{count} reads", { count: stats.read }));
@@ -380,6 +389,7 @@ function ProcessGroup({
           type="button"
           className="proc-summary"
           aria-expanded={open}
+          data-tip={timeTip}
           onClick={() => setOverride(!open)}
         >
           <i className={open ? "ph ph-caret-down" : "ph ph-caret-right"} aria-hidden="true" />
@@ -785,6 +795,7 @@ function CollapseAnywhereDetails({
   className,
   summary,
   summaryProps,
+  summaryTip,
   children,
   defaultOpen = false,
   findSkip = false,
@@ -793,6 +804,8 @@ function CollapseAnywhereDetails({
   className?: string;
   summary: ReactNode;
   summaryProps?: Pick<React.HTMLAttributes<HTMLElement>, "onContextMenu" | "onKeyDown">;
+  /** Hover time (or other note) on the summary line. */
+  summaryTip?: string;
   children: ReactNode;
   /** Drawn only while open (content that is not in the DOM otherwise). */
   whenOpen?: () => ReactNode;
@@ -831,7 +844,7 @@ function CollapseAnywhereDetails({
         setOpen(false);
       }}
     >
-      <summary {...summaryProps}>{summary}</summary>
+      <summary {...summaryProps} data-tip={summaryTip}>{summary}</summary>
       {children}
       {open && whenOpen ? whenOpen() : null}
     </details>
@@ -843,17 +856,20 @@ function ThinkingBlock({
   defaultOpen,
   complete,
   markRow,
+  timestamp,
 }: {
   text: string;
   defaultOpen: boolean;
   complete?: boolean;
   markRow?: string;
+  timestamp?: string | null;
 }) {
   return (
     <CollapseAnywhereDetails
       className={complete ? "think-block think-done" : "think-block"}
       defaultOpen={defaultOpen}
       findSkip={!complete}
+      summaryTip={messageTimeLabel(timestamp) ?? undefined}
       summary={
         <>
           <i className="ph ph-brain" aria-hidden="true" />{" "}
@@ -876,6 +892,7 @@ function ProcessThinking({ message }: { message: DisplayMessage }) {
       defaultOpen={thinkingExpanded}
       complete
       markRow={markRow && `${markRow}#thinking`}
+      timestamp={message.timestamp}
     />
   );
 }
@@ -944,6 +961,7 @@ export function TranscriptEntry({
         rowId={message.rowId}
         text={message.text}
         skill={message.skill}
+        timestamp={message.timestamp}
         pending={Boolean(message.pending)}
         entryId={message.entryId ?? null}
         isLatest={isLatestUser}
@@ -967,9 +985,10 @@ export function TranscriptEntry({
             defaultOpen={thinkingExpanded}
             complete
             markRow={markRow && `${markRow}#thinking`}
+            timestamp={message.timestamp}
           />
         ) : null}
-        <AssistantBubble text={message.text} markRow={markRow} latest={isLatestAssistant} />
+        <AssistantBubble text={message.text} markRow={markRow} latest={isLatestAssistant} timestamp={message.timestamp} />
         {stopLine ? (
           <div className="reply-stop" data-find-skip="">
             {stopLine}
@@ -993,6 +1012,7 @@ export function TranscriptEntry({
       <SysLine
         tool
         toolName={message.toolName}
+        timestamp={message.timestamp}
         filePath={toolFilePath(message.toolName, message.toolPath)}
         tone={visual.tone}
         detail={message.toolDetail}
@@ -1033,6 +1053,7 @@ export function TranscriptEntry({
       return (
         <CollapseAnywhereDetails
           className="think-block"
+          summaryTip={messageTimeLabel(message.timestamp) ?? undefined}
           summary={
             <>
               <i className="ph ph-file-text" aria-hidden="true" /> {t("Imported {role} context", { role: message.sourceRole || "instruction" })}
@@ -1047,6 +1068,7 @@ export function TranscriptEntry({
       return (
         <CollapseAnywhereDetails
           className="compact-summary"
+          summaryTip={messageTimeLabel(message.timestamp) ?? undefined}
           summary={<span>{t("Conversation compressed here")}</span>}
         >
           <div className="compact-summary-body">{message.text}</div>
@@ -1059,7 +1081,7 @@ export function TranscriptEntry({
       const suffix = sender && (message.text.startsWith(sender.from) ? message.text.slice(sender.from.length)
         : message.text.slice(message.text.indexOf(":")));
       return (
-        <SysLine>
+        <SysLine timestamp={message.timestamp}>
           <i className="ph ph-users-three" />
           {sender ? <><AgentReferenceLink agent={{ sessionId: sender.sessionId, label: sender.from === "lead" ? t("lead") : sender.from }} />{suffix}</>
             : message.text}
@@ -1067,20 +1089,21 @@ export function TranscriptEntry({
       );
     }
     return (
-      <SysLine>
+      <SysLine timestamp={message.timestamp}>
         <i className="ph ph-info" />
         {message.text}
       </SysLine>
     );
   }
 
-  return <AssistantBubble text={message.text} />;
+  return <AssistantBubble text={message.text} timestamp={message.timestamp} />;
 }
 
 function UserBubble({
   rowId,
   text,
   skill,
+  timestamp,
   pending,
   entryId,
   isLatest,
@@ -1092,6 +1115,7 @@ function UserBubble({
   rowId?: string;
   text: string;
   skill?: { name: string; content: string };
+  timestamp?: string | null;
   /** Sent, not yet confirmed by the server (placeholder mark; design TBD). */
   pending: boolean;
   entryId: string | null;
@@ -1102,6 +1126,7 @@ function UserBubble({
   replacementEdit: boolean;
 }) {
   const trimmed = (text || "").trim();
+  const timeLabel = messageTimeLabel(timestamp);
   const { discovery } = useApp();
   const invocation = trimmed.match(/^\/skill:([^\s]+)(?:\s+([\s\S]*))?$/);
   const body = invocation ? invocation[2] ?? "" : trimmed;
@@ -1204,6 +1229,7 @@ function UserBubble({
           </button>
         ) : null}
         {entryId && rowId ? <BookmarkAction row={rowId} /> : null}
+        {timeLabel ? <span className="msg-time" data-tip={timeLabel}>{timeLabel}</span> : null}
       </div>
     </div>
   );
@@ -1214,18 +1240,21 @@ export function AssistantBubble({
   streaming,
   markRow,
   latest = false,
+  timestamp,
 }: {
   text: string;
   streaming?: boolean;
   markRow?: string;
   /** The latest reply keeps its actions shown; the others show them on hover. */
   latest?: boolean;
+  timestamp?: string | null;
 }) {
   // v0.5 streams raw text (no trim) so trailing newlines do not thrash layout.
   const raw = text || "";
   const trimmed = raw.trim();
   if (streaming ? !raw : !trimmed) return null;
   const body = streaming ? raw : trimmed;
+  const timeLabel = messageTimeLabel(timestamp);
   return (
     // A reply still streaming is not searchable yet; it counts once settled.
     <div className={`msg assistant${latest ? " latest" : ""}`} data-find-skip={streaming ? "" : undefined}>
@@ -1248,6 +1277,7 @@ export function AssistantBubble({
             <i className="ph ph-copy" aria-hidden="true" />
           </button>
           {markRow ? <BookmarkAction row={markRow} /> : null}
+          {timeLabel ? <span className="msg-time" data-tip={timeLabel}>{timeLabel}</span> : null}
         </div>
       ) : null}
     </div>
@@ -1310,6 +1340,7 @@ function SysLine({
   tool = false,
   toolName,
   filePath,
+  timestamp,
 }: {
   children: React.ReactNode;
   tone?: "danger" | "ok" | "running" | "pending";
@@ -1323,6 +1354,7 @@ function SysLine({
   tool?: boolean;
   toolName?: string;
   filePath?: string;
+  timestamp?: string | null;
 }) {
   const conv = useConversationContext();
   const shell = useShellActions();
@@ -1339,8 +1371,9 @@ function SysLine({
   const shownDetail = detail && detail.kind !== "skill" ? detail : null;
   const agentTool = toolName && isAgentTool(toolName) ? toolName : undefined;
   const shownInput = agentTool || (!shownDetail && !result) ? input : undefined;
+  const timeTip = messageTimeLabel(timestamp) ?? undefined;
   if (!shownDetail && !result && !shownInput) {
-    return <div {...fileActions} tabIndex={path ? 0 : undefined} className={className} data-find-skip={tool ? undefined : ""}>{children}{menu.element}</div>;
+    return <div {...fileActions} tabIndex={path ? 0 : undefined} className={className} data-tip={timeTip} data-find-skip={tool ? undefined : ""}>{children}{menu.element}</div>;
   }
   return (
     <>
@@ -1348,6 +1381,7 @@ function SysLine({
         className={cn(className, "sys-detail")}
         summary={children}
         summaryProps={fileActions}
+        summaryTip={timeTip}
         findSkip={!tool}
         whenOpen={() => <>
           {shownInput && <ToolInputBody {...shownInput} agentTool={agentTool} />}

@@ -120,6 +120,7 @@ function TextFilePreview({
   visible: boolean;
 }) {
   const [controlsHost, setControlsHost] = useState<HTMLDivElement | null>(null);
+  const [mediaReload, setMediaReload] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<{ text: string; failed?: boolean }>({ text: "" });
 
@@ -270,12 +271,17 @@ function TextFilePreview({
     seenRunning.current = running;
     const becameVisible = visible && !wasVisible.current;
     wasVisible.current = visible;
-    if (!shouldRefreshFile(visible, finished, becameVisible) || !hasFile || media) return;
+    if (!shouldRefreshFile(visible, finished, becameVisible) || !hasFile) return;
+    if (media) {
+      // Images and pages are not in the text draft store: reload their URL.
+      setMediaReload((value) => value + 1);
+      return;
+    }
     let current = true;
     void refreshFile(key, () => loadFileContent(owner, fileRef, absolutePath),
       () => current && keyRef.current === key).catch(() => undefined);
     return () => { current = false; };
-  }, [runningKey, visible, key]);
+  }, [runningKey, visible, key, hasFile, media]);
 
   const doDiscard = useCallback(() => {
     window.clearTimeout(timer.current);
@@ -343,7 +349,7 @@ function TextFilePreview({
   const body = () => {
     if (active === "diff") return <DiffLines diff={diff ?? ""} />;
     if (!hasFile) return <div className="rp-empty">{t("The current file is not available.")}</div>;
-    if (active === "rendered" && media) return <ArtifactView owner={owner} file={fileRef} absolutePath={absolutePath} controlsHost={controlsHost} />;
+    if (active === "rendered" && media) return <ArtifactView owner={owner} file={fileRef} absolutePath={absolutePath} controlsHost={controlsHost} refresh={mediaReload} />;
     if (error) return <PreviewOpenError error={error} absolutePath={absolutePath} />;
     if (!file) return <div className="rp-empty">{t("Loading…")}</div>;
     if (active === "rendered") {

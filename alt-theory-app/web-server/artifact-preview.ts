@@ -53,7 +53,7 @@ export function createArtifactPreview(dataDir: string) {
       res.sendFile(target, { dotfiles: "allow" });
     } catch { res.sendStatus(404); }
   });
-  const url = async (key: string, scope: string, root: string, parts: string[]) => {
+  const url = async (key: string, scope: string, root: string, parts: string[], target: string) => {
     listening ??= new Promise((resolve, reject) => {
       server.once("error", reject);
       server.listen(0, "127.0.0.1", () => {
@@ -63,30 +63,35 @@ export function createArtifactPreview(dataDir: string) {
       });
     });
     const origin = await listening;
-    return origin + "/" + [key, scope, root, ...parts].map(encodeURIComponent).join("/");
+    // The version makes a same-name file rewrite a new URL for images and pages.
+    const stats = statSync(target);
+    const version = Math.round(stats.mtimeMs) + "-" + stats.size;
+    return origin + "/" + [key, scope, root, ...parts].map(encodeURIComponent).join("/") + "?v=" + version;
   };
-  const scopedUrl = (owner: WorkingFileOwner, root: string, path: string) => {
+  const scopedUrl = (owner: WorkingFileOwner, root: string, path: string, target: string) => {
     const scope = typeof owner === "string" ? owner : `draft:${owner.primaryDir ?? ""}`;
-    return url(typeof owner === "string" ? token : draftToken(scope), scope, root, path.replace(/\\/g, "/").split("/"));
+    return url(typeof owner === "string" ? token : draftToken(scope), scope, root, path.replace(/\\/g, "/").split("/"), target);
   };
   return {
     async url(owner: WorkingFileOwner, root: string, path: string): Promise<string> {
-      resolveFile(owner, root, path);
-      return scopedUrl(owner, root, path);
+      const target = resolveFile(owner, root, path);
+      return scopedUrl(owner, root, path, target);
     },
     async desktopUrl(path: string, source?: { owner: WorkingFileOwner; root: string; path: string }): Promise<string> {
-      if (!isAbsolute(path) || !(isHtmlPath(path) || isImagePath(path)) || !statSync(path).isFile()) {
+      if (!isAbsolute(path) || !(isHtmlPath(path) || isImagePath(path))) {
         throw new Error("The current file has no rendered preview.");
       }
+      const stats = statSync(path, { throwIfNoEntry: false });
+      if (!stats?.isFile()) throw new Error("The current file has no rendered preview.");
       if (source) {
         // Preserve relative resources for files with an existing project address.
         try {
           const target = resolveFile(source.owner, source.root, source.path);
-          if (samePath(path, target)) return scopedUrl(source.owner, source.root, source.path);
+          if (samePath(path, target)) return scopedUrl(source.owner, source.root, source.path, target);
         } catch { /* Render the chosen file through its local URL. */ }
       }
       const target = resolve(path);
-      return url(localToken(target), "desktop", target, [basename(target)]);
+      return url(localToken(target), "desktop", target, [basename(target)], target);
     },
     close() { server.close(); server.closeAllConnections(); },
   };

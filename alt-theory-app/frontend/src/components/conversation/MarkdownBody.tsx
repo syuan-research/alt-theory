@@ -7,6 +7,7 @@ import { renderMarkdown } from "@/lib/markdown";
 import { cn } from "@/lib/cn";
 import { t } from "@/i18n";
 import { useConversationContext } from "@/context/ConversationContext";
+import { useApp } from "@/context/AppProvider";
 import { useContentLinks } from "@/components/conversation/useContentLinks";
 import { sessionLinkText, writeSessionDrag } from "@/lib/sessionDrag";
 import { MermaidViewer } from "@/components/conversation/MermaidViewer";
@@ -64,6 +65,7 @@ export function MarkdownBody({
   const fileSessionId = sessionId === undefined ? conversation.sessionId : sessionId;
   const links = useContentLinks(fileSessionId, baseFile, baseFolderPath, draftPrimaryDir, onOpenLocalFile);
   const { owner: fileOwner, resolve } = links;
+  const app = useApp();
   const rootRef = useRef<HTMLDivElement>(null);
   const finishedRef = useRef<HTMLDivElement>(null);
   const tailRef = useRef<HTMLDivElement>(null);
@@ -72,6 +74,21 @@ export function MarkdownBody({
   const collapsedImagesRef = useRef(new Set<string>());
   const [lightbox, setLightbox] = useState<{ images: LightboxImage[]; index: number } | null>(null);
   const [hoverPreview, setHoverPreview] = useState<{ source: string; url: string; x: number; y: number } | null>(null);
+  const [refreshToken, setRefreshToken] = useState(0);
+  const running = app.sessions
+    .filter((row) => row.runStatus === "running" || row.runStatus === "awaiting-approval")
+    .map((row) => row.sessionId);
+  const runningKey = running.join("|");
+  const seenRunning = useRef(running);
+  const refreshSeen = useRef(0);
+
+  useEffect(() => {
+    const finished = seenRunning.current.some((id) => !running.includes(id));
+    seenRunning.current = running;
+    if (!finished) return;
+    resolvedUrlsRef.current.clear();
+    setRefreshToken((value) => value + 1);
+  }, [runningKey]);
 
   useEffect(() => {
     resolvedUrlsRef.current.clear();
@@ -212,6 +229,16 @@ export function MarkdownBody({
   useEffect(() => {
     const host = rootRef.current;
     if (!host) return;
+    if (refreshSeen.current !== refreshToken) {
+      refreshSeen.current = refreshToken;
+      for (const img of host.querySelectorAll<HTMLImageElement>("img[data-image-source]")) {
+        if (contentLink(img.dataset.imageSource ?? "")?.kind !== "file") continue;
+        delete img.dataset.imageResolved;
+        delete img.dataset.imageBound;
+        const card = img.closest<HTMLElement>(".md-inline-image-card");
+        if (card) card.hidden = false;
+      }
+    }
     const markTallIfNeeded = (img: HTMLImageElement) => {
       const frame = img.closest<HTMLElement>(".md-inline-image-frame");
       if (!frame || img.naturalWidth <= 0) return;
@@ -259,7 +286,7 @@ export function MarkdownBody({
         }
       });
     }
-  }, [text, html, streaming, resolveImageUrl]);
+  }, [text, html, streaming, resolveImageUrl, refreshToken]);
 
   const openLightboxFor = (clickedImg: HTMLImageElement | null, fallbackSource?: string | null) => {
     const host = rootRef.current;
