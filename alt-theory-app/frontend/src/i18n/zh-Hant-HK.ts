@@ -700,6 +700,7 @@ const catalog: Record<string, string> = {
   "Expand view": "展開閱讀",
   "Exit expanded view": "退出展開",
   "Open image": "開啟圖片",
+  "Open in Alt Theory Lab": "在 Alt Theory Lab 中開啟",
   "Open in browser": "在瀏覽器中打開",
   "Open with default app": "用預設應用程式開啟",
   "Copy link": "複製連結",

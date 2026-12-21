@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -88,3 +88,59 @@ test("CLI open refuses unknown conversations and invalid rows before launching t
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("Lab seeding copies shared data config and fills missing app-settings keys", () => {
+  const home = mkdtempSync(join(tmpdir(), "at-profile-seed-"));
+  try {
+    const root = join(home, ".alt-theory");
+    const dailyData = join(root, "data");
+    const dailyPi = join(root, "pi-agent");
+    mkdirSync(dailyPi, { recursive: true });
+    mkdirSync(dailyData, { recursive: true });
+    writeFileSync(join(dailyPi, "models.json"), "{}");
+    writeFileSync(join(dailyPi, "auth.json"), "{}");
+    writeFileSync(join(dailyPi, "settings.json"), "{}");
+    const subagents = JSON.stringify({ schemaVersion: 1, defaultAgent: "general-medium", agents: [] });
+    writeFileSync(join(dailyData, "subagents.json"), subagents);
+    const dailySettings = {
+      schemaVersion: 1,
+      workingFolders: { projects: [{ id: "p1", primaryDir: "/kb", secondaryDirs: [] }] },
+      extraKbDirs: ["/kb"],
+      approvalReviewer: { model: "vendor/model", fallbackModels: [] },
+      helperModel: { model: "vendor/helper", fallbackModels: [] },
+      pinnedSessions: ["daily-session"],
+      updateCheck: { lastSeenVersion: "2.4.0" },
+    };
+    writeFileSync(join(dailyData, "app-settings.json"), JSON.stringify(dailySettings));
+    const labData = join(root, "lab", "data");
+    mkdirSync(labData, { recursive: true });
+    writeFileSync(join(labData, "app-settings.json"), JSON.stringify({
+      schemaVersion: 1, extraKbDirs: ["/lab-kb"], steer: { buttons: ["a"] },
+    }));
+    const profile = desktopProfile.resolveProfile({ argv: ["--data-dir", labData], env: {}, home, platform: "win32" });
+    desktopProfile.seedProfileConfig({ profile, home });
+    for (const file of ["models.json", "auth.json", "settings.json"]) {
+      assert.ok(existsSync(join(profile.piDir, file)), file);
+    }
+    assert.equal(readFileSync(join(labData, "subagents.json"), "utf8"), subagents);
+    const settings = JSON.parse(readFileSync(join(labData, "app-settings.json"), "utf8"));
+    assert.deepEqual(settings.extraKbDirs, ["/lab-kb"]);
+    assert.deepEqual(settings.steer, { buttons: ["a"] });
+    assert.deepEqual(settings.workingFolders, dailySettings.workingFolders);
+    assert.deepEqual(settings.approvalReviewer, dailySettings.approvalReviewer);
+    assert.deepEqual(settings.helperModel, dailySettings.helperModel);
+    assert.equal(settings.pinnedSessions, undefined);
+    assert.equal(settings.updateCheck, undefined);
+    // A fresh Lab gets the same shared config, without daily-only pins or update state.
+    const freshData = join(root, "lab2", "data");
+    const fresh = desktopProfile.resolveProfile({ argv: ["--data-dir", freshData], env: {}, home, platform: "win32" });
+    desktopProfile.seedProfileConfig({ profile: fresh, home });
+    const freshSettings = JSON.parse(readFileSync(join(freshData, "app-settings.json"), "utf8"));
+    assert.deepEqual(freshSettings.workingFolders, dailySettings.workingFolders);
+    assert.equal(freshSettings.pinnedSessions, undefined);
+    assert.equal(freshSettings.updateCheck, undefined);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+

@@ -1,4 +1,4 @@
-const { copyFileSync, existsSync, mkdirSync } = require("node:fs");
+const { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } = require("node:fs");
 const { basename, dirname, join, resolve } = require("node:path");
 
 /**
@@ -59,20 +59,66 @@ function resolveProfile({ argv = [], env = process.env, home, platform = process
   return { dataDir, defaultDataDir, isDefault, profileRoot, piDir, userDataDir, protocol, defaultPort };
 }
 
-/** First start of an isolated profile gets the daily client's model config
- *  files it does not have yet, so existing models work without setup. */
+/** First start of an isolated profile gets the daily client's shared config
+ *  it does not have yet: Pi model files (models/auth/settings), subagent
+ *  presets, and app settings (projects, knowledge-base folders, helper and
+ *  approval models). Existing Lab values stay; missing app-settings keys are
+ *  filled from the daily client so an existing Lab picks them up on restart. */
 function seedProfileConfig({ profile, home }) {
   if (profile.isDefault) return [];
-  const source = join(home, ".alt-theory", "pi-agent");
-  mkdirSync(profile.piDir, { recursive: true });
   const copied = [];
+  const sourcePi = join(home, ".alt-theory", "pi-agent");
+  mkdirSync(profile.piDir, { recursive: true });
   for (const file of ["models.json", "auth.json", "settings.json"]) {
-    const from = join(source, file);
+    const from = join(sourcePi, file);
     const to = join(profile.piDir, file);
     if (!existsSync(from) || existsSync(to)) continue;
     copyFileSync(from, to);
     copied.push(file);
   }
+  const sourceData = join(home, ".alt-theory", "data");
+  mkdirSync(profile.dataDir, { recursive: true });
+  const subagents = join(sourceData, "subagents.json");
+  const targetSubagents = join(profile.dataDir, "subagents.json");
+  if (existsSync(subagents) && !existsSync(targetSubagents)) {
+    copyFileSync(subagents, targetSubagents);
+    copied.push("subagents.json");
+  }
+  const appSettings = join(sourceData, "app-settings.json");
+  const targetSettings = join(profile.dataDir, "app-settings.json");
+  if (!existsSync(appSettings)) return copied;
+  if (!existsSync(targetSettings)) {
+    try {
+      const source = JSON.parse(readFileSync(appSettings, "utf8"));
+      if (source && typeof source === "object" && !Array.isArray(source)) {
+        delete source.pinnedSessions;
+        delete source.updateCheck;
+        writeFileSync(targetSettings, JSON.stringify(source, null, 2) + "\n", "utf8");
+      } else copyFileSync(appSettings, targetSettings);
+    } catch {
+      copyFileSync(appSettings, targetSettings);
+    }
+    copied.push("app-settings.json");
+    return copied;
+  }
+  try {
+    const source = JSON.parse(readFileSync(appSettings, "utf8"));
+    const target = JSON.parse(readFileSync(targetSettings, "utf8"));
+    if (!source || typeof source !== "object" || Array.isArray(source) ||
+        !target || typeof target !== "object" || Array.isArray(target)) return copied;
+    let changed = false;
+    for (const [key, value] of Object.entries(source)) {
+      // Pins and update-check state belong to the daily client's own conversations.
+      if (key === "pinnedSessions" || key === "updateCheck") continue;
+      if (Object.hasOwn(target, key)) continue;
+      target[key] = value;
+      changed = true;
+    }
+    if (changed) {
+      writeFileSync(targetSettings, JSON.stringify(target, null, 2) + "\n", "utf8");
+      copied.push("app-settings.json (merged)");
+    }
+  } catch { /* Leave a malformed settings file untouched. */ }
   return copied;
 }
 

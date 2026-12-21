@@ -354,13 +354,19 @@ function createWindow() {
     if (isLoopbackWebUrl(url)) {
       return { action: "allow" };
     }
-    // Only web and mail links leave the app; file: URLs would run executables.
-    if (/^(https?:\/\/|mailto:)/i.test(url)) shell.openExternal(url);
+    // Only web, mail and Alt Theory profile links leave the app; file: URLs would run executables.
+    if (/^(https?:\/\/|mailto:|alttheory(?:-[a-z0-9-]+)?:\/\/)/i.test(url)) shell.openExternal(url);
     return { action: "deny" };
   });
   // Links leaving an embedded local page use the user's normal browser.
   mainWindow.webContents.on("will-frame-navigate", (event) => {
-    if (event.isMainFrame || !/^https?:\/\//i.test(event.url)) return;
+    if (event.isMainFrame) return;
+    if (/^alttheory(?:-[a-z0-9-]+)?:\/\//i.test(event.url)) {
+      event.preventDefault();
+      void shell.openExternal(event.url);
+      return;
+    }
+    if (!/^https?:\/\//i.test(event.url)) return;
     if (isLoopbackWebUrl(event.url)) return;
     event.preventDefault();
     void shell.openExternal(event.url);
@@ -863,7 +869,7 @@ ipcMain.handle("alt:dismissUpdatePrompt", (_event, version) => {
   return status;
 });
 ipcMain.handle("alt:openExternal", async (_event, url) => {
-  if (typeof url !== "string" || !/^(https?:\/\/|mailto:)/i.test(url)) {
+  if (typeof url !== "string" || !/^(https?:\/\/|mailto:|alttheory(?:-[a-z0-9-]+)?:\/\/)/i.test(url)) {
     return false;
   }
   await shell.openExternal(url);

@@ -62,6 +62,10 @@ export function useContentLinks(
       main.openCatalogSession(link.sessionId, { row: link.row });
       return;
     }
+    if (link.kind === "app") {
+      if (!(await openExternal(link.address))) window.open(link.address, "_blank", "noopener,noreferrer");
+      return;
+    }
     if (image && (link.kind === "web" || link.kind === "page") && !externally) {
       shell.openTarget({ kind: "page", sessionId, url: link.address, image: true }); return;
     }

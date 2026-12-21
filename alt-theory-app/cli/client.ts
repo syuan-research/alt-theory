@@ -89,7 +89,7 @@ export function optionalClient(dataDir: string) {
 
 export function requireClient(dataDir: string) {
   const client = optionalClient(dataDir);
-  if (!client) throw new Error("Alt Theory is offline for " + dataDir + ". Open the app or use alt-theory headless start --data-dir.");
+  if (!client) throw new Error("Alt Theory is offline for " + dataDir + ". Open the app window and try again.");
   return client;
 }
 

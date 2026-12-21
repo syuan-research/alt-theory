@@ -36,6 +36,11 @@ function decorateLink(node: Element, link: ContentLink): void {
     node.setAttribute("data-link-badge", "↗");
     return;
   }
+  if (link.kind === "app") {
+    node.setAttribute("data-tip-title", t("Open in Alt Theory Lab"));
+    node.setAttribute("data-tip", link.address);
+    return;
+  }
   if (link.kind === "page") {
     node.setAttribute("data-tip-title", t("Open in right pane"));
     node.setAttribute("data-tip", link.address);

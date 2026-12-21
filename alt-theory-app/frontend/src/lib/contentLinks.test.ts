@@ -16,6 +16,9 @@ test("links distinguish local pages, web addresses, and files without changing d
   assert.equal(contentLink("\\\\server\\share\\a.exe"), null);
   assert.equal(contentLink("#methods")?.kind, "anchor");
   assert.equal(contentLink("file:///C:/work/notes%23one.md#methods")?.address, "C:/work/notes#one.md");
+  assert.deepEqual(contentLink("alttheory-lab://session/20261221-101010__none__none?row=a%3A1"),
+    { kind: "app", address: "alttheory-lab://session/20261221-101010__none__none?row=a%3A1" });
+  assert.equal(contentLink("alttheory-lab:session"), null);
 });
 
 const folders = [

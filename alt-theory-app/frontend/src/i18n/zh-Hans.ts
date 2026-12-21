@@ -701,6 +701,7 @@ const catalog: Record<string, string> = {
   "Expand view": "展开阅读",
   "Exit expanded view": "退出展开",
   "Open image": "打开图片",
+  "Open in Alt Theory Lab": "在 Alt Theory Lab 中打开",
   "Open in browser": "在浏览器中打开",
   "Open with default app": "用默认应用打开",
   "Copy link": "复制链接",

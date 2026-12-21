@@ -17,7 +17,7 @@ async function list(dataDir: string, name: string, flags: Flags) {
     projects: "projects", models: "models", roles: "roles", kb: "kbDomains", souls: "souls", skills: "skills",
   };
   if (!Object.hasOwn(sections, name)) throw new Error("Choose a list from " + Object.keys(sections).join(", ") + ".");
-  const client = requireClient(dataDir);
+  const client = await ensureClient(dataDir);
   const project = value(flags, "project");
   const include = name === "projects" || name === "models" ? "minimal" : name === "skills" ? "skills,projectSkills" : name;
   const params = new URLSearchParams({ include });
@@ -58,10 +58,10 @@ export async function runCli(argv: string[]): Promise<Receipt> {
         return await list(dataDir, id, flags);
       case "start":
         positionals(positional, 0, 0, command);
-        return await send(await ensureClient(dataDir), flags);
+        return await send(await ensureClient(dataDir), flags, undefined, dataDir);
       case "reply":
         positionals(positional, 1, 1, command);
-        return await send(await ensureClient(dataDir), flags, id);
+        return await send(await ensureClient(dataDir), flags, id, dataDir);
       case "open": {
         positionals(positional, 0, 1, command);
         const row = value(flags, "row");
@@ -77,10 +77,10 @@ export async function runCli(argv: string[]): Promise<Receipt> {
       }
       case "wait":
         positionals(positional, 1, 1, command);
-        return await waitForRun(requireClient(dataDir), id, value(flags, "run-id"), flags);
+        return await waitForRun(requireClient(dataDir), id, value(flags, "run-id"), flags, undefined, dataDir);
       case "approve":
         positionals(positional, 1, 2, command);
-        return await approve(requireClient(dataDir), flags, id, requestId);
+        return await approve(requireClient(dataDir), flags, id, requestId, dataDir);
       case "stop": {
         positionals(positional, 1, 1, command);
         const runId = value(flags, "run-id");

@@ -120,6 +120,13 @@ collaboration the CLI uses the local instance record and the routes above.
 Use `alt-theory wait <sessionId> --run-id <runId>` after a timeout. A successful
 run with final text can write `--out` atomically, after the run settles.
 
+`start`, `reply` and `wait` receipts include a stable `url` for the conversation
+(and `row` when the final assistant row is known), so reports can link to it
+without another `link` call. When `ALT_THEORY_CLI_PREFIX` is set (the Lab
+wrapper sets `alt-lab`), continuation commands in `next` use that launcher
+instead of `alt-theory --data-dir`. The CLI `list` command also wakes the
+desktop window for its profile when the backend is offline.
+
 The CLI can name a conversation at creation with `start --title "<name>"` and
 run a temporary role file with `start --role-file <path>` (not together with
 `--role`). Each conversation keeps its own snapshot of that file. Use
@@ -128,6 +135,12 @@ run a temporary role file with `start --role-file <path>` (not together with
 or `open [sessionId] [--row <rowId>]` to focus or launch the desktop window at
 that conversation. The link carries the environment; a second launch forwards
 the target to the running window instead of starting another backend.
+Alt Theory clients also hand `alttheory-<profile>://` links to the OS handler
+from Markdown links and HTML previews; a Lab report opened in the daily client
+therefore switches to the Lab conversation. Profile seeding copies the daily
+client's shared config (Pi model files, `subagents.json`, and missing keys of
+`app-settings.json`) into a new or incomplete profile without overwriting
+existing values.
 
 The desktop bundle runs the same CLI via `AltTheory --cli`. Windows also ships
 `alt-theory.cmd` next to the executable. The launcher uses the embedded Node

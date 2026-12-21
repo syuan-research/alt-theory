@@ -3,6 +3,8 @@ import type { FileRef } from "@/lib/fileContent";
 
 export type ContentLink =
   | { kind: "page" | "web"; address: string }
+  /** A link to an Alt Theory profile, e.g. alttheory-lab://session/<id>. */
+  | { kind: "app"; address: string }
   | { kind: "file"; address: string }
   | { kind: "anchor"; address: string }
   /** A row of a conversation, `conversation:<Session ID>#<row id>` (Copy reference, exported notes). */
@@ -20,6 +22,7 @@ export function contentLink(href: string): ContentLink | null {
     } catch { return null; }
   }
   if (/^mailto:/i.test(href)) return { kind: "web", address: href };
+  if (/^alttheory(?:-[a-z0-9-]+)?:\/\//i.test(href)) return { kind: "app", address: href };
   if (/^file:\/\//i.test(href)) {
     try {
       const url = new URL(href);

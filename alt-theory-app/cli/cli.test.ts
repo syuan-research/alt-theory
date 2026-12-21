@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { mkdir } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -8,7 +8,8 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { runCli } from "./main.js";
 import { parseArgs } from "./args.js";
-import { atomicWrite, normalizeTitle, waitForRun } from "./collaboration.js";
+import { atomicWrite, commandPrefix, normalizeTitle, waitForRun } from "./collaboration.js";
+import { sessionUrl } from "./desktop-profile.js";
 import type { Client } from "./client.js";
 
 test("the external skill installs and updates its docs with the current executable command", async () => {
@@ -104,3 +105,23 @@ test("wait times out with the exact rejoin command while the run is active", asy
   assert.equal(output.status, "timeout");
   assert.equal(output.next, "alt-theory wait 'sample' --run-id 'run-1'");
 });
+
+test("lab continuation commands keep the alt-lab prefix and receipts carry the conversation link", async () => {
+  const labDir = join(homedir(), ".alt-theory", "lab", "data");
+  const active = {
+    state: async () => ({ run: { runId: "run-1", status: "accepted" }, snapshot: { status: "running" }, pending: [] }),
+  } as unknown as Client;
+  const timeout = await waitForRun(active, "sample", "run-1", {}, 30, labDir);
+  assert.equal(timeout.url, sessionUrl(labDir, "sample"));
+  assert.equal(commandPrefix({}, { ALT_THEORY_CLI_PREFIX: "alt-lab" }), "alt-lab");
+  const done = {
+    state: async () => ({ run: null, snapshot: { status: "idle" }, pending: [] }),
+    run: async () => ({ runId: "run-1", status: "completed", result: "ok",
+      turnOutcome: { truncated: false, hasFinalText: true, stopReason: "stop", finalAssistantRowId: "m:0" } }),
+  } as unknown as Client;
+  const completed = await waitForRun(done, "sample", "run-1", {}, 2000, labDir);
+  assert.equal(completed.status, "completed");
+  assert.equal(completed.url, sessionUrl(labDir, "sample", "m:0"));
+  assert.equal(completed.row, "m:0");
+});
+

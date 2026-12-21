@@ -6,6 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { THINKING_LEVEL_ORDER } from "../web-server/thinking-level.js";
 import { choice, integer, value, type Flags } from "./args.js";
 import { ApiError, Client, selectProject, sessionPath, type Description, type Run, type SessionState } from "./client.js";
+import { cleanRow, sessionUrl } from "./desktop-profile.js";
 
 export interface Receipt {
   status: string;
@@ -49,8 +50,25 @@ function outputState(flags: Flags) {
   return value(flags, "out") ? { outputWritten: false } : {};
 }
 
-export function commandPrefix(flags: Flags) {
-  return "alt-theory" + (value(flags, "data-dir") !== undefined ? " --data-dir " + quote(resolve(value(flags, "data-dir")!)) : "");
+export function commandPrefix(flags: Flags, env: NodeJS.ProcessEnv = process.env) {
+  const launcher = env.ALT_THEORY_CLI_PREFIX?.trim();
+  if (launcher) return launcher;
+  const dataDir = value(flags, "data-dir");
+  if (dataDir === undefined) return "alt-theory";
+  const path = resolve(dataDir);
+  // Double quotes paste into cmd.exe and PowerShell alike; single quotes break cmd.exe.
+  return "alt-theory --data-dir " + (process.platform === "win32" ? '"' + path + '"' : quote(path));
+}
+
+/** The stable conversation link for a profile, when the profile is known. */
+function linkFields(dataDir: string | undefined, sessionId: string | undefined, row?: string | null) {
+  if (!dataDir || !sessionId) return {};
+  const clean = cleanRow(row ?? undefined);
+  try {
+    return clean ? { url: sessionUrl(dataDir, sessionId, clean), row: clean } : { url: sessionUrl(dataDir, sessionId) };
+  } catch {
+    return {};
+  }
 }
 
 async function promptText(flags: Flags) {
@@ -93,7 +111,7 @@ function effectiveConfig(state: SessionState["snapshot"], settings: object, skil
   };
 }
 
-export async function send(client: Client, flags: Flags, sessionId?: string): Promise<Receipt> {
+export async function send(client: Client, flags: Flags, sessionId?: string, dataDir?: string): Promise<Receipt> {
   const text = await promptText(flags);
   const files = flags.attach as string[] | undefined ?? [];
   const skill = value(flags, "skill");
@@ -143,7 +161,7 @@ export async function send(client: Client, flags: Flags, sessionId?: string): Pr
       project: named?.name, onApproval: approval, ...(title ? { title } : {}),
     }, skill);
   }
-  const base = { sessionId, ...(title ? { title } : {}), ...(config ? { config } : {}) };
+  const base = { sessionId, ...linkFields(dataDir, sessionId), ...(title ? { title } : {}), ...(config ? { config } : {}) };
   const path = sessionPath(sessionId);
   const attachments: string[] = [];
   let step = "attachments";
@@ -181,21 +199,21 @@ export async function send(client: Client, flags: Flags, sessionId?: string): Pr
   }
   if (!sent.runId) return receipt("error", 1, { ...base, error: "The server did not return a run ID.", ...outputState(flags) });
   if (flags.async) return receipt("started", 0, { ...base, runId: sent.runId, turnId: sent.turnId, ...outputState(flags) });
-  return { ...await waitForRun(client, sessionId, sent.runId, flags, budget), ...base };
+  return { ...base, ...await waitForRun(client, sessionId, sent.runId, flags, budget, dataDir) };
 }
 
-function pendingReceipt(id: string, runId: string, request: SessionState["pending"][number], flags: Flags) {
+function pendingReceipt(id: string, runId: string, request: SessionState["pending"][number], flags: Flags, dataDir?: string) {
   const options = request.options ?? [];
   const canAllow = options.includes("Allow once") || request.kind === "confirm";
   const action = canAllow ? " --allow-once" : request.kind === "input" ? ' --text "<answer>"' :
     options.length ? " --choice " + quote(options[0]) : " --cancel";
   return receipt("approval_required", 2, {
-    sessionId: id, runId, request, ...outputState(flags),
+    sessionId: id, runId, request, ...linkFields(dataDir, id), ...outputState(flags),
     next: commandPrefix(flags) + " approve " + quote(id) + " " + quote(request.approvalId) + action,
   });
 }
 
-export async function waitForRun(client: Client, id: string, requestedId: string | undefined, flags: Flags, budget = waitBudget(flags)): Promise<Receipt> {
+export async function waitForRun(client: Client, id: string, requestedId: string | undefined, flags: Flags, budget = waitBudget(flags), dataDir?: string): Promise<Receipt> {
   const signal = AbortSignal.timeout(budget);
   const prefix = commandPrefix(flags);
   let runId = requestedId;
@@ -203,34 +221,34 @@ export async function waitForRun(client: Client, id: string, requestedId: string
     while (!signal.aborted) {
       const state = await client.state(id, signal);
       runId ??= state.run?.runId;
-      if (!runId) return receipt("error", 1, { sessionId: id, error: "This conversation has no run.", ...outputState(flags) });
+      if (!runId) return receipt("error", 1, { sessionId: id, ...linkFields(dataDir, id), error: "This conversation has no run.", ...outputState(flags) });
       const current = state.run?.runId === runId;
       const run = current && state.run?.status === "accepted" ? state.run : await client.run(id, runId, signal);
       if (run.status !== "accepted") {
         // A policy-bounded run can announce the pending question before it has stopped.
-        if (run.status !== "needs_human_input" || run.completedAt) return finish(run, id, flags);
+        if (run.status !== "needs_human_input" || run.completedAt) return finish(run, id, flags, dataDir);
       } else {
         if (!current || state.snapshot.status === "idle") {
           return receipt("interrupted", 1, {
-            sessionId: id, runId, error: "The run is no longer active.", ...outputState(flags),
+            sessionId: id, runId, ...linkFields(dataDir, id), error: "The run is no longer active.", ...outputState(flags),
           });
         }
-        if (state.pending.length) return pendingReceipt(id, runId, state.pending[0], flags);
+        if (state.pending.length) return pendingReceipt(id, runId, state.pending[0], flags, dataDir);
       }
       await delay(250, undefined, { signal });
     }
   } catch (error) {
-    if (!signal.aborted) return receipt("error", 1, { sessionId: id, runId, error: failure(error), ...outputState(flags) });
+    if (!signal.aborted) return receipt("error", 1, { sessionId: id, runId, ...linkFields(dataDir, id), error: failure(error), ...outputState(flags) });
   }
   return receipt("timeout", 3, {
-    sessionId: id, runId, ...outputState(flags),
+    sessionId: id, runId, ...linkFields(dataDir, id), ...outputState(flags),
     next: prefix + " wait " + quote(id) + (runId ? " --run-id " + quote(runId) : "") +
       (value(flags, "out") ? " --out " + quote(value(flags, "out")!) : ""),
   });
 }
 
-async function finish(run: Run, id: string, flags: Flags): Promise<Receipt> {
-  const base = { sessionId: id, runId: run.runId, turnOutcome: run.turnOutcome, ...outputState(flags) };
+async function finish(run: Run, id: string, flags: Flags, dataDir?: string): Promise<Receipt> {
+  const base = { sessionId: id, runId: run.runId, turnOutcome: run.turnOutcome, ...linkFields(dataDir, id, run.turnOutcome?.finalAssistantRowId), ...outputState(flags) };
   const prefix = commandPrefix(flags);
   const continuation = prefix + " reply " + quote(id) + ' --prompt "Continue and provide the final answer."';
   if (run.status === "needs_human_input") return receipt("needs_human_input", 2, {
@@ -263,7 +281,7 @@ async function finish(run: Run, id: string, flags: Flags): Promise<Receipt> {
   return receipt("completed", 0, { ...base, result, ...(file !== undefined ? { outputWritten: true, outputPath: resolve(file) } : {}) });
 }
 
-export async function approve(client: Client, flags: Flags, id: string, requestId?: string) {
+export async function approve(client: Client, flags: Flags, id: string, requestId?: string, dataDir?: string) {
   const budget = waitBudget(flags);
   const selected = ["allow-once", "allow-session", "deny", "choice", "text", "cancel"].filter((key) => flags[key] !== undefined);
   if (selected.length !== 1) throw new Error("Choose exactly one of --" + selectedApprovalOptions.join(", --") + ".");
@@ -273,7 +291,7 @@ export async function approve(client: Client, flags: Flags, id: string, requestI
   if (!requestId && state.pending.length > 1) throw new Error("Use a request ID: " + state.pending.map((p) => p.approvalId).join(", "));
   const pending = requestId ? state.pending.find((item) => item.approvalId === requestId) : state.pending[0];
   if (!pending) {
-    if (state.run?.status === "needs_human_input") return waitForRun(client, id, runId, flags, budget);
+    if (state.run?.status === "needs_human_input") return waitForRun(client, id, runId, flags, budget, dataDir);
     throw new Error("This approval is no longer pending.");
   }
   const [action] = selected;
@@ -283,8 +301,8 @@ export async function approve(client: Client, flags: Flags, id: string, requestI
     action === "choice" ? { choice: value(flags, "choice") } :
     action === "text" ? { text: value(flags, "text") } : { decision: "cancel" };
   await client.request(sessionPath(id) + "/requests/" + encodeURIComponent(pending.approvalId) + "/respond", "POST", body);
-  if (flags.async) return receipt("submitted", 0, { sessionId: id, runId, requestId: pending.approvalId, ...outputState(flags) });
-  return waitForRun(client, id, runId, flags, budget);
+  if (flags.async) return receipt("submitted", 0, { sessionId: id, runId, requestId: pending.approvalId, ...linkFields(dataDir, id), ...outputState(flags) });
+  return waitForRun(client, id, runId, flags, budget, dataDir);
 }
 
 const selectedApprovalOptions = ["allow-once", "allow-session", "deny [note]", "choice", "text", "cancel"];
