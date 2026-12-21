@@ -18,6 +18,7 @@ Treat an Alt Theory conversation as a peer or subagent. Read the thread to pick 
 ## Work with a peer
 
 - `start --prompt "<task>"` creates a conversation. `reply <sessionId> --prompt "<message>"` continues it. Both accept stdin, `--prompt-file` and repeated `--attach`. Pass `--title "<name>"` to `start` so the user can recognize the conversation in the desktop list.
+- `start --role-file <path>` runs a temporary local Markdown file as the conversation's role prompt without installing a preset or changing a global role. The conversation snapshots that file at creation, so later edits to the source file do not alter it. Use it instead of `--role`, not both.
 - Give the peer the smallest working folder that supports the task. Use `--project` for an existing project or `--dir` for a specific folder. Pass external evidence with `--attach` so it travels with the prompt.
 - The running desktop app serves online commands. For an isolated run, use `headless start --data-dir <dir> --pi-dir <dir>`. Use the same `--data-dir` for the run and `headless stop`.
 - `link <sessionId> [--row <rowId>]` prints the stable link for this app profile. `open [sessionId] [--row <rowId>]` brings the desktop window forward at that conversation, launching it if needed. Give the link to the user in reports so they can open the original conversation themselves.

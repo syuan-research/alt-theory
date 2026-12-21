@@ -132,7 +132,9 @@ export function MainViewProvider({ children }: { children: ReactNode }) {
       case "session_updated": {
         // Run state is pushed separately. Refresh when the list row changes role.
         const row = app.sessionIndex.byId.get(message.payload.sessionId);
-        if (row && row.rolePresetSlug !== message.payload.rolePresetSlug) {
+        const rowRoleFile = row?.rolePresetFile?.displayName ?? null;
+        const nextRoleFile = message.payload.rolePresetFile?.displayName ?? null;
+        if (row && (row.rolePresetSlug !== message.payload.rolePresetSlug || rowRoleFile !== nextRoleFile)) {
           void app.refreshSessions();
         }
         break;

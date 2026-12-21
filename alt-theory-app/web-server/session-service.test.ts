@@ -4808,3 +4808,268 @@ test("thinking deltas send run_phase once per phase change, not per token", asyn
     await service.disposeAll();
   }
 });
+
+test("role files are snapshotted per conversation and resume after the source changes or disappears", async () => {
+  const fixture = setupFixture();
+  const roleFile = join(fixture.root, "role-draft.md");
+  writeFileSync(roleFile, "ROLE-VERSION: v1\nFirst draft role.", "utf-8");
+  const service = createTestService(fixture);
+  let disposed = false;
+  const appendHistory = (sessionId: string, text: string) => {
+    const managed = (service as any).sessions.get(sessionId);
+    managed.session.sessionManager.appendMessage({
+      role: "assistant",
+      content: [{ type: "text", text }],
+      api: "openai-completions",
+      provider: "test",
+      model: "test",
+      usage: {
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 0,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+      stopReason: "stop",
+      timestamp: Date.now(),
+    } as any);
+  };
+  const promptOf = (target: SessionService, sessionId: string) =>
+    (target as any).sessions.get(sessionId).session.systemPrompt as string;
+  try {
+    const first = await service.createSession(
+      { rolePresetSlug: null, kbDomain: "none", soulSlug: null },
+      { roleFile, title: "Role v1" },
+    );
+    assert.equal(first.rolePresetSlug, null);
+    assert.equal(first.rolePresetFile?.displayName, "role-draft.md");
+    assert.match(first.rolePresetFile?.sha256 ?? "", /^[a-f0-9]{64}$/);
+    assert.equal(first.savedRolePresetFile?.displayName, "role-draft.md");
+    const firstRecords = join(fixture.dataDir, "sessions", first.sessionId, "records");
+    assert.equal(
+      readFileSync(join(firstRecords, "role-preset.md"), "utf-8"),
+      "ROLE-VERSION: v1\nFirst draft role.",
+    );
+    const meta = JSON.parse(readFileSync(join(firstRecords, "role-preset.json"), "utf-8"));
+    assert.equal(meta.displayName, "role-draft.md");
+    assert.equal(resolve(meta.originPath), resolve(roleFile));
+    const firstManifest = service.getManifest(first.sessionId);
+    assert.equal(firstManifest.rolePreset.source, "file");
+    assert.equal(firstManifest.rolePreset.slug, null);
+    assert.equal(firstManifest.rolePreset.displayName, "role-draft.md");
+    assert.equal(resolve(firstManifest.rolePreset.path ?? ""), resolve(join(firstRecords, "role-preset.md")));
+    assert.match(promptOf(service, first.sessionId), /## Role[\s\S]*ROLE-VERSION: v1/);
+    const detail = readSessionDetail(fixture.dataDir, first.sessionId);
+    assert.equal(detail?.effectiveConfig?.rolePresetSlug, null);
+    assert.equal(detail?.effectiveConfig?.rolePresetFile?.displayName, "role-draft.md");
+
+    appendHistory(first.sessionId, "first reply");
+    writeFileSync(roleFile, "ROLE-VERSION: v2\nSecond draft role.", "utf-8");
+    const second = await service.createSession(
+      { rolePresetSlug: null, kbDomain: "none", soulSlug: null },
+      { roleFile, title: "Role v2" },
+    );
+    assert.equal(second.rolePresetFile?.displayName, "role-draft.md");
+    assert.notEqual(second.rolePresetFile?.sha256, first.rolePresetFile?.sha256);
+    appendHistory(second.sessionId, "second reply");
+    assert.match(promptOf(service, first.sessionId), /ROLE-VERSION: v1/);
+    assert.doesNotMatch(promptOf(service, first.sessionId), /ROLE-VERSION: v2/);
+    assert.match(promptOf(service, second.sessionId), /ROLE-VERSION: v2/);
+    const forked = await service.forkSession(first.sessionId, "fork");
+    assert.equal(forked.rolePresetFile?.displayName, "role-draft.md");
+    const forkedRecords = join(fixture.dataDir, "sessions", forked.sessionId, "records");
+    assert.equal(
+      readFileSync(join(forkedRecords, "role-preset.md"), "utf-8"),
+      "ROLE-VERSION: v1\nFirst draft role.",
+    );
+    assert.match(promptOf(service, forked.sessionId), /ROLE-VERSION: v1/);
+    assert.doesNotMatch(promptOf(service, forked.sessionId), /ROLE-VERSION: v2/);
+    const summaries = listSessionSummaries(fixture.dataDir).sessions;
+    assert.equal(
+      summaries.find((item) => item.sessionId === first.sessionId)?.rolePresetFile?.displayName,
+      "role-draft.md",
+    );
+
+    rmSync(roleFile);
+    await service.disposeAll();
+    disposed = true;
+
+    const resumed = createTestService(fixture);
+    try {
+      const reopenedFirst = await resumed.openSession(first.sessionId, {
+        rolePresetSlug: null,
+        kbDomain: "none",
+        soulSlug: null,
+      });
+      const reopenedSecond = await resumed.openSession(second.sessionId, {
+        rolePresetSlug: null,
+        kbDomain: "none",
+        soulSlug: null,
+      });
+      assert.equal(reopenedFirst.rolePresetFile?.displayName, "role-draft.md");
+      assert.equal(reopenedSecond.rolePresetFile?.displayName, "role-draft.md");
+      assert.equal(reopenedFirst.resumeWarnings?.some((warning) => /saved role file/i.test(warning)), false);
+      const firstPrompt = promptOf(resumed, first.sessionId);
+      const secondPrompt = promptOf(resumed, second.sessionId);
+      assert.match(firstPrompt, /ROLE-VERSION: v1/);
+      assert.doesNotMatch(firstPrompt, /ROLE-VERSION: v2/);
+      assert.match(secondPrompt, /ROLE-VERSION: v2/);
+      assert.doesNotMatch(secondPrompt, /ROLE-VERSION: v1/);
+    } finally {
+      await resumed.disposeAll();
+    }
+  } finally {
+    if (!disposed) await service.disposeAll();
+  }
+});
+
+test("role file conversations switch to presets and none, restore the saved file, and reject bad input", async () => {
+  const fixture = setupFixture();
+  const roleFile = join(fixture.root, "custom-role.md");
+  writeFileSync(roleFile, "ROLE-FILE-VERSION: alpha\nTemporary role content.", "utf-8");
+  const service = createTestService(fixture);
+  try {
+    const created = await service.createSession(
+      { rolePresetSlug: null, kbDomain: "none", soulSlug: null },
+      { roleFile },
+    );
+    const managed = (service as any).sessions.get(created.sessionId);
+    managed.session.sessionManager.appendMessage({
+      role: "assistant",
+      content: [{ type: "text", text: "history before role switch" }],
+      api: "openai-completions",
+      provider: "test",
+      model: "test",
+      usage: {
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 0,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+      stopReason: "stop",
+      timestamp: Date.now(),
+    } as any);
+    const prompt = () =>
+      (service as any).sessions.get(created.sessionId).session.systemPrompt as string;
+    assert.match(prompt(), /ROLE-FILE-VERSION: alpha/);
+
+    const formal = await service.switchAssetSelectors(created.sessionId, {
+      rolePresetSlug: "alternate",
+    });
+    assert.equal(formal.deferred, false);
+    assert.equal(formal.snapshot.rolePresetSlug, "alternate");
+    assert.equal(formal.snapshot.rolePresetFile, undefined);
+    assert.equal(formal.snapshot.savedRolePresetFile?.displayName, "custom-role.md");
+    assert.match(prompt(), /Alternate role/);
+    assert.doesNotMatch(prompt(), /ROLE-FILE-VERSION/);
+    const afterFormal = service.getManifest(created.sessionId);
+    assert.equal(afterFormal.rolePreset.slug, "alternate");
+    assert.equal(afterFormal.rolePreset.source, undefined);
+    assert.equal(
+      readSessionDetail(fixture.dataDir, created.sessionId)?.effectiveConfig?.rolePresetFile,
+      undefined,
+    );
+
+    const restored = await service.switchAssetSelectors(created.sessionId, {
+      rolePresetSlug: null,
+      rolePresetFromFile: true,
+    });
+    assert.equal(restored.snapshot.rolePresetSlug, null);
+    assert.equal(restored.snapshot.rolePresetFile?.displayName, "custom-role.md");
+    assert.match(prompt(), /ROLE-FILE-VERSION: alpha/);
+    const afterRestore = service.getManifest(created.sessionId);
+    assert.equal(afterRestore.rolePreset.source, "file");
+    assert.equal(afterRestore.rolePreset.slug, null);
+
+    const none = await service.switchAssetSelectors(created.sessionId, {
+      rolePresetSlug: null,
+    });
+    assert.equal(none.snapshot.rolePresetSlug, null);
+    assert.equal(none.snapshot.rolePresetFile, undefined);
+    assert.equal(none.snapshot.savedRolePresetFile?.displayName, "custom-role.md");
+    assert.doesNotMatch(prompt(), /ROLE-FILE-VERSION/);
+    assert.doesNotMatch(prompt(), /Alternate role/);
+
+    await assert.rejects(
+      service.createSession(
+        { rolePresetSlug: "alternate", kbDomain: "none", soulSlug: null },
+        { roleFile },
+      ),
+      /Choose a role preset or a role file, not both\./,
+    );
+    const emptyRole = join(fixture.root, "empty-role.md");
+    writeFileSync(emptyRole, "   \n", "utf-8");
+    await assert.rejects(
+      service.createSession(
+        { rolePresetSlug: null, kbDomain: "none", soulSlug: null },
+        { roleFile: emptyRole },
+      ),
+      /Role file is empty/,
+    );
+    await assert.rejects(
+      service.createSession(
+        { rolePresetSlug: null, kbDomain: "none", soulSlug: null },
+        { roleFile: join(fixture.root, "missing-role.md") },
+      ),
+      /Role file not found/,
+    );
+  } finally {
+    await service.disposeAll();
+  }
+});
+
+test("a missing saved role-file snapshot resumes with a warning and no file role", async () => {
+  const fixture = setupFixture();
+  const roleFile = join(fixture.root, "vanishing-role.md");
+  writeFileSync(roleFile, "ROLE-VANISH: yes\nTemporary role.", "utf-8");
+  const service = createTestService(fixture);
+  let sessionId = "";
+  try {
+    const created = await service.createSession(
+      { rolePresetSlug: null, kbDomain: "none", soulSlug: null },
+      { roleFile },
+    );
+    sessionId = created.sessionId;
+    (service as any).sessions.get(sessionId).session.sessionManager.appendMessage({
+      role: "assistant",
+      content: [{ type: "text", text: "history for resume" }],
+      api: "openai-completions",
+      provider: "test",
+      model: "test",
+      usage: {
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 0,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+      stopReason: "stop",
+      timestamp: Date.now(),
+    } as any);
+    rmSync(roleFile);
+    await service.disposeAll();
+    const recordsDir = join(fixture.dataDir, "sessions", sessionId, "records");
+    rmSync(join(recordsDir, "role-preset.md"));
+    const resumed = createTestService(fixture);
+    try {
+      const opened = await resumed.openSession(sessionId, {
+        rolePresetSlug: null,
+        kbDomain: "none",
+        soulSlug: null,
+      });
+      assert.equal(opened.rolePresetSlug, null);
+      assert.equal(opened.rolePresetFile, undefined);
+      assert.ok(opened.resumeWarnings?.some((warning) => /saved role file "vanishing-role\.md" is missing/.test(warning)));
+      const prompt = (resumed as any).sessions.get(sessionId).session.systemPrompt as string;
+      assert.doesNotMatch(prompt, /ROLE-VANISH/);
+    } finally {
+      await resumed.disposeAll();
+    }
+  } finally {
+    await service.disposeAll().catch(() => {});
+  }
+});

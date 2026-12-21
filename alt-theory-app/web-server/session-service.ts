@@ -1,9 +1,14 @@
 import { copyMarks } from "./session-marks.js";
 import { cpSync, existsSync, lstatSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, } from "fs";
-import { randomUUID } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import { addAbortListener } from "node:events";
 import { setTimeout as sleep } from "node:timers/promises";
 import { isAgentTool, requestedAgentReferences, type AgentReference } from "../shared/agent-tool-inspection.js";
+import {
+  ROLE_FILE_META_NAME,
+  ROLE_FILE_SNAPSHOT_NAME,
+  type RolePresetFileInfo,
+} from "../shared/role-file.js";
 import type {
   AgentSession,
   AgentSessionEvent,
@@ -54,7 +59,7 @@ import {
   writeJsonAtomic,
   type SessionDirectories,
 } from "../core/data-dir.js";
-import { dirname, extname, isAbsolute, join, resolve } from "path";
+import { basename, dirname, extname, isAbsolute, join, resolve } from "path";
 import type { AgentAssetPaths } from "../core/agent-assets.js";
 import {
   isKnownKbDomain,
@@ -126,7 +131,8 @@ import {
 } from "./session-records.js";
 import {
   appendConfigEvent,
-  buildEffectiveConfig
+  buildEffectiveConfig,
+  roleFileInfoOf,
 } from "./config-events.js";
 import { loadInstructionAsset } from "./instruction-assets.js";
 import {
@@ -250,6 +256,8 @@ interface RuntimeModelConfig {
 
 export interface SessionSelectors {
   rolePresetSlug: string | null;
+  /** True when the active role is this conversation's saved role-file snapshot. */
+  rolePresetFromFile?: boolean;
   kbDomain: string;
   soulSlug: string | null;
   customInstructionRef?: string | null;
@@ -268,6 +276,9 @@ export interface SessionCreationMetadata {
   /** Explicit conversation title (external creation): written as ui-alias.json
    *  at birth so the first auto-title respects it and lists can tell runs apart. */
   title?: string;
+  /** Path to a temporary role file (external creation): snapshotted into the
+   *  session records at birth and used in the real Role prompt layer. */
+  roleFile?: string;
   modelOverride?: SessionModelOverride | null;
   subagentExecution?: {
     agentType: string;
@@ -808,6 +819,9 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     if (drained.rolePresetSlug !== undefined) {
       assetPatch.rolePresetSlug = drained.rolePresetSlug;
     }
+    if (drained.rolePresetFromFile !== undefined) {
+      assetPatch.rolePresetFromFile = drained.rolePresetFromFile;
+    }
     if (drained.soulSlug !== undefined) {
       assetPatch.soulSlug = drained.soulSlug;
     }
@@ -1239,11 +1253,17 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
   ): Promise<SessionSnapshot> {
     const previous = this.requireSession(sessionId);
     this.assertIdle(previous);
-    if (selectors.rolePresetSlug !== previous.selectors.rolePresetSlug) {
+    if (
+      selectors.rolePresetSlug !== previous.selectors.rolePresetSlug ||
+      Boolean(selectors.rolePresetFromFile) !== Boolean(previous.selectors.rolePresetFromFile)
+    ) {
       appendSessionEvent(previous.manifest.recordsDir, {
         sessionId: previous.manifest.sessionId,
         type: "role_preset_selected",
-        details: { rolePresetSlug: selectors.rolePresetSlug },
+        details: {
+          rolePresetSlug: selectors.rolePresetSlug,
+          ...(selectors.rolePresetFromFile ? { rolePresetFile: true } : {}),
+        },
       });
     }
     if (selectors.soulSlug !== previous.selectors.soulSlug) {
@@ -1302,16 +1322,22 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     sessionId: string,
     patch: {
       rolePresetSlug?: string | null;
+      rolePresetFromFile?: boolean;
       soulSlug?: string | null;
       customInstructionRef?: string | null;
     },
   ): Promise<{ deferred: boolean; snapshot: SessionSnapshot }> {
     const managed = this.requireSession(sessionId);
+    // Selecting a role preset (or none) leaves any file role; only an explicit
+    // rolePresetFromFile=true restores the conversation's saved file role.
+    const normalizedPatch = patch.rolePresetSlug !== undefined && patch.rolePresetFromFile === undefined
+      ? { ...patch, rolePresetFromFile: false }
+      : patch;
     let replacement: SessionSnapshot | null = null;
-    await managed.runState.applyOrDefer(patch, async () => {
+    await managed.runState.applyOrDefer(normalizedPatch, async () => {
       replacement = await this.replaceSession(
         sessionId,
-        { ...managed.selectors, ...patch },
+        { ...managed.selectors, ...normalizedPatch },
         "asset_selector_switch",
       );
     });
@@ -2260,6 +2286,9 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         `${forkEntries.map((entry) => JSON.stringify(entry)).join("\n")}\n`,
         "utf-8",
       );
+      if (previous.selectors.rolePresetFromFile) {
+        this.copyRoleFileSnapshot(previous.manifest.recordsDir, forkDirs.recordsDir);
+      }
       const result = await this.openManagedRuntime({
         sessionId: forkSessionId,
         sessionFile: copiedForkFile,
@@ -3382,6 +3411,9 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     const instruction = this.resolveOptionalInstruction(
       input.selectors.customInstructionRef,
     );
+    const roleFile = input.selectors.rolePresetFromFile
+      ? this.resolveRoleFileForAssembly(input.sessionId)
+      : null;
     const primaryDir = input.workspace?.primaryDir ?? null;
     return {
       // Read live: a tick on the Working folders page applies to open
@@ -3391,10 +3423,13 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       appContextPath: this.config.assetPaths.appContextPath,
       soulPath: this.resolveOptionalSoulPath(input.selectors.soulSlug),
       soulSlug: input.selectors.soulSlug,
-      rolePresetPath: this.resolveOptionalRolePresetPath(
-        input.selectors.rolePresetSlug,
-      ),
-      rolePresetSlug: input.selectors.rolePresetSlug,
+      rolePresetPath: roleFile
+        ? roleFile.path
+        : this.resolveOptionalRolePresetPath(input.selectors.rolePresetSlug),
+      rolePresetSlug: roleFile ? null : input.selectors.rolePresetSlug,
+      rolePresetFile: roleFile
+        ? { displayName: roleFile.displayName, originPath: roleFile.originPath }
+        : null,
       customInstructionPath: instruction?.path ?? null,
       customInstructionRef: instruction?.ref ?? null,
       kbDir: this.config.kbDir,
@@ -3501,9 +3536,16 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     metadata: SessionCreationMetadata = {},
     runtimeModelConfig = this.resolveRuntimeModelConfig(),
   ): Promise<ManagedSession> {
-    const rolePresetPath = this.resolveOptionalRolePresetPath(
-      selectors.rolePresetSlug,
-    );
+    let activeSelectors = selectors;
+    if (metadata.roleFile !== undefined) {
+      if (selectors.rolePresetSlug) {
+        throw new Error("Choose a role preset or a role file, not both.");
+      }
+      this.writeRoleFileSnapshot(sessionDirs.recordsDir, metadata.roleFile);
+      activeSelectors = { ...selectors, rolePresetSlug: null, rolePresetFromFile: true };
+    } else {
+      this.resolveOptionalRolePresetPath(selectors.rolePresetSlug);
+    }
     const soulPath = this.resolveOptionalSoulPath(selectors.soulSlug);
     const instruction = this.resolveOptionalInstruction(
       selectors.customInstructionRef,
@@ -3524,7 +3566,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       ...(primaryDir ? { sessionCwd: primaryDir } : {}),
       ...this.assemblyArgs({
         sessionId: sessionDirs.sessionId,
-        selectors,
+        selectors: activeSelectors,
         workspace: metadata.workspace,
         modelArgs: {
           ...runtimeModelConfig,
@@ -3568,7 +3610,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
 
     const managed = await this.createManaged({
       ...result,
-      selectors,
+      selectors: activeSelectors,
       subagentConfig,
       openedFrom: "new",
       resumeWarnings: [],
@@ -3579,9 +3621,10 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       sessionId: managed.manifest.sessionId,
       type: "session_created",
       details: {
-        kbDomain: selectors.kbDomain,
-        rolePresetSlug: selectors.rolePresetSlug,
-        soulSlug: selectors.soulSlug,
+        kbDomain: activeSelectors.kbDomain,
+        rolePresetSlug: activeSelectors.rolePresetSlug,
+        ...(activeSelectors.rolePresetFromFile ? { rolePresetFile: true } : {}),
+        soulSlug: activeSelectors.soulSlug,
         model: managed.manifest.model,
         provider: managed.manifest.provider,
         fullAccess: metadata.fullAccess === true,
@@ -4951,13 +4994,21 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     const effectiveConfig = detail.effectiveConfig;
     const effectiveCustomInstructionRef =
       effectiveConfig?.customInstruction?.ref ?? null;
-    const requestedRoleSlug =
-      effectiveConfig?.rolePresetSlug ?? detail.manifest?.rolePreset?.slug;
-    const activeRolePresetSlug = this.activeOptionalSlug(
-      requestedRoleSlug,
-      fallbackSelectors.rolePresetSlug,
-      (slug) => this.resolveOptionalRolePresetPath(slug),
-    );
+    const manifestRole = detail.manifest?.rolePreset;
+    const persistedRoleFile = manifestRole?.source === "file";
+    const savedRoleFileReady = persistedRoleFile &&
+      existsSync(join(sessionDirs.recordsDir, ROLE_FILE_SNAPSHOT_NAME));
+    const activeRolePresetFromFile = persistedRoleFile && savedRoleFileReady;
+    const requestedRoleSlug = activeRolePresetFromFile
+      ? null
+      : effectiveConfig?.rolePresetSlug ?? manifestRole?.slug ?? null;
+    const activeRolePresetSlug = activeRolePresetFromFile
+      ? null
+      : this.activeOptionalSlug(
+          requestedRoleSlug,
+          fallbackSelectors.rolePresetSlug,
+          (slug) => this.resolveOptionalRolePresetPath(slug),
+        );
     const importedWithoutSoul =
       existsSync(join(sessionDirs.recordsDir, "session-import-source.json")) &&
       (effectiveConfig?.soulSlug ?? detail.manifest?.soul?.slug) == null;
@@ -4973,6 +5024,13 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     // between alpha builds. Falling back is fine; doing it silently is not —
     // surface every substitution as a resume warning in the conversation.
     const assetWarnings: string[] = [];
+    if (persistedRoleFile && !savedRoleFileReady) {
+      assetWarnings.push(
+        `This conversation's saved role file "${manifestRole?.displayName ?? ROLE_FILE_SNAPSHOT_NAME}" is missing — continuing with ${
+          activeRolePresetSlug ? `"${activeRolePresetSlug}"` : "no role"
+        }.`,
+      );
+    }
     if (
       typeof requestedRoleSlug === "string" &&
       activeRolePresetSlug !== requestedRoleSlug
@@ -5046,6 +5104,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
           ...fallbackSelectors,
           soulSlug: activeSoulSlug,
           rolePresetSlug: activeRolePresetSlug,
+          rolePresetFromFile: activeRolePresetFromFile,
           customInstructionRef: activeInstructionRef,
           kbDomain: activeDomain,
         },
@@ -5103,6 +5162,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       ...result,
       selectors: {
         rolePresetSlug: activeRolePresetSlug,
+        rolePresetFromFile: activeRolePresetFromFile,
         kbDomain: activeDomain,
         soulSlug: activeSoulSlug,
         customInstructionRef: activeInstructionRef,
@@ -5127,6 +5187,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         requestedSessionId: sessionId,
         kbDomain: activeDomain,
         rolePresetSlug: activeRolePresetSlug,
+        ...(activeRolePresetFromFile ? { rolePresetFile: true } : {}),
         soulSlug: activeSoulSlug,
         warningCount: managed.resumeWarnings.length,
       },
@@ -5151,10 +5212,12 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     }
     const fallbackChangedFields = configChangedFields(
       {
-        rolePresetSlug:
-          effectiveConfig?.rolePresetSlug ??
-          detail.manifest?.rolePreset?.slug ??
-          null,
+        rolePresetSlug: activeRolePresetFromFile
+          ? null
+          : effectiveConfig?.rolePresetSlug ??
+            detail.manifest?.rolePreset?.slug ??
+            null,
+        rolePresetFromFile: persistedRoleFile,
         kbDomain: originalDomain ?? fallbackSelectors.kbDomain,
         soulSlug:
           effectiveConfig?.soulSlug ?? detail.manifest?.soul?.slug ?? null,
@@ -5902,6 +5965,8 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
   ): SessionSnapshot {
     const header = readV4SessionHeader(managed.manifest.recordsDir);
     const jumping = this.queueJumps.get(managed.manifest.sessionId)?.text;
+    const roleFile = roleFileInfoOf(managed.manifest);
+    const savedRoleFile = this.savedRoleFileInfo(managed.manifest.recordsDir);
     return {
       sessionId: managed.manifest.sessionId,
       status: managed.runState.state(),
@@ -5910,6 +5975,8 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       queue: jumping ? { ...managed.runState.queue, jumping } : managed.runState.queue,
       currentDomain: managed.selectors.kbDomain,
       rolePresetSlug: managed.selectors.rolePresetSlug,
+      ...(roleFile ? { rolePresetFile: roleFile } : {}),
+      ...(savedRoleFile ? { savedRolePresetFile: savedRoleFile } : {}),
       soulSlug: managed.selectors.soulSlug,
       customInstructionRef: managed.selectors.customInstructionRef ?? null,
       mode: managed.getAltMode(),
@@ -5996,6 +6063,61 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       throw new Error(`Unknown role preset slug: ${slug}`);
     }
     return path;
+  }
+
+  private resolveRoleFileForAssembly(sessionId: string) {
+    const dirs = getSessionDirs(this.config.dataDir, sessionId);
+    if (!dirs) throw new Error(`Invalid session id: ${sessionId}`);
+    const snapshotPath = join(dirs.recordsDir, ROLE_FILE_SNAPSHOT_NAME);
+    if (!existsSync(snapshotPath)) {
+      throw new Error("The saved role file for this conversation is missing.");
+    }
+    const meta = readRoleFileMeta(dirs.recordsDir);
+    return {
+      path: snapshotPath,
+      displayName: meta?.displayName ?? ROLE_FILE_SNAPSHOT_NAME,
+      originPath: meta?.originPath ?? null,
+    };
+  }
+
+  private writeRoleFileSnapshot(recordsDir: string, sourcePath: string): void {
+    const resolved = resolve(sourcePath);
+    const stats = statSync(resolved, { throwIfNoEntry: false });
+    if (!stats?.isFile()) throw new Error(`Role file not found: ${resolved}`);
+    const content = readFileSync(resolved);
+    if (!content.toString("utf-8").trim()) {
+      throw new Error(`Role file is empty: ${resolved}`);
+    }
+    writeFileSync(join(recordsDir, ROLE_FILE_SNAPSHOT_NAME), content);
+    writeJsonAtomic(join(recordsDir, ROLE_FILE_META_NAME), {
+      schemaVersion: 1,
+      displayName: basename(resolved),
+      originPath: resolved,
+      sha256: createHash("sha256").update(content).digest("hex"),
+      importedAt: new Date().toISOString(),
+    });
+  }
+
+  private savedRoleFileInfo(recordsDir: string): RolePresetFileInfo | null {
+    const snapshotPath = join(recordsDir, ROLE_FILE_SNAPSHOT_NAME);
+    if (!existsSync(snapshotPath)) return null;
+    const meta = readRoleFileMeta(recordsDir);
+    if (!meta) return null;
+    return {
+      displayName: meta.displayName,
+      sha256: meta.sha256,
+      path: ROLE_FILE_SNAPSHOT_NAME,
+    };
+  }
+
+  private copyRoleFileSnapshot(fromRecordsDir: string, toRecordsDir: string): void {
+    const snapshotPath = join(fromRecordsDir, ROLE_FILE_SNAPSHOT_NAME);
+    if (!existsSync(snapshotPath)) return;
+    writeFileSync(join(toRecordsDir, ROLE_FILE_SNAPSHOT_NAME), readFileSync(snapshotPath));
+    const metaPath = join(fromRecordsDir, ROLE_FILE_META_NAME);
+    if (existsSync(metaPath)) {
+      writeFileSync(join(toRecordsDir, ROLE_FILE_META_NAME), readFileSync(metaPath));
+    }
   }
 
   private resolveOptionalSoulPath(slug: string | null): string | null {
@@ -6264,6 +6386,28 @@ function alignSessionManagerToLatestRun(
   );
 }
 
+interface RoleFileMeta {
+  displayName: string;
+  originPath: string | null;
+  sha256: string | null;
+}
+
+function readRoleFileMeta(recordsDir: string): RoleFileMeta | null {
+  try {
+    const parsed = JSON.parse(
+      readFileSync(join(recordsDir, ROLE_FILE_META_NAME), "utf-8"),
+    ) as Partial<RoleFileMeta> & { schemaVersion?: unknown };
+    if (!parsed || typeof parsed.displayName !== "string" || !parsed.displayName.trim()) return null;
+    return {
+      displayName: parsed.displayName,
+      originPath: typeof parsed.originPath === "string" ? parsed.originPath : null,
+      sha256: typeof parsed.sha256 === "string" ? parsed.sha256 : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
 function configChangedFields(
   before: SessionSelectors,
   after: SessionSelectors,
@@ -6272,6 +6416,9 @@ function configChangedFields(
   if (before.kbDomain !== after.kbDomain) fields.push("kbDomain");
   if (before.rolePresetSlug !== after.rolePresetSlug) {
     fields.push("rolePresetSlug");
+  }
+  if (Boolean(before.rolePresetFromFile) !== Boolean(after.rolePresetFromFile)) {
+    fields.push("rolePresetFile");
   }
   if (before.soulSlug !== after.soulSlug) fields.push("soulSlug");
   if (

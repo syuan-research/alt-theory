@@ -26,6 +26,8 @@ export interface PendingChanges {
    * settle; kbDomain applies in place. Per key, the last choice wins.
    */
   rolePresetSlug?: string | null;
+  /** True = use the conversation's saved role-file snapshot. */
+  rolePresetFromFile?: boolean;
   soulSlug?: string | null;
   customInstructionRef?: string | null;
   kbDomain?: string;

@@ -68,6 +68,7 @@ function draft(value: unknown): NewConversationSettings {
     fullAccess: fullAccess as NewConversationSettings["fullAccess"],
     smartApproval: smartApproval as NewConversationSettings["smartApproval"],
     kbDomain: optionalText(body.kbDomain, "kbDomain"),
+    ...(body.roleFile === undefined ? {} : { roleFile: text(body.roleFile, "roleFile") }),
     workspacePrimaryDir: body.workspacePrimaryDir === undefined ? undefined : nullableText(body.workspacePrimaryDir, "workspacePrimaryDir"),
     ...(body.modelOverride === undefined ? {} : { modelOverride: model(body.modelOverride) }),
   };

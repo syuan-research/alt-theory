@@ -1,4 +1,5 @@
 import type { AgentReference } from "../../../shared/agent-tool-inspection";
+import type { RolePresetFileInfo } from "../../../shared/role-file";
 
 export interface AppInfoResponse {
   app: {
@@ -134,6 +135,8 @@ export interface SessionDraftSnapshot {
 export interface NewConversationSettings {
   kbDomain?: string;
   rolePresetSlug?: string | null;
+  /** Path to a temporary role file (external creation only). */
+  roleFile?: string;
   soulSlug?: string | null;
   customInstructionRef?: string | null;
   mode?: AltMode;
@@ -217,6 +220,7 @@ export interface PendingChanges {
   fullAccess?: boolean;
   /** Assembly switches chosen mid-run (busy-refusal cure); null = cleared. */
   rolePresetSlug?: string | null;
+  rolePresetFromFile?: boolean;
   soulSlug?: string | null;
   customInstructionRef?: string | null;
   kbDomain?: string;
@@ -243,6 +247,10 @@ export interface SessionSnapshot {
   queue?: { steering: string[]; followUp: string[]; jumping?: string };
   currentDomain: string;
   rolePresetSlug: string | null;
+  /** Present when the active role is this conversation's saved role file. */
+  rolePresetFile?: RolePresetFileInfo;
+  /** The saved role file, also while another role is active (restorable). */
+  savedRolePresetFile?: RolePresetFileInfo;
   soulSlug: string | null;
   customInstructionRef?: string | null;
   mode?: AltMode;
@@ -393,6 +401,7 @@ export interface SessionSummary {
   /** What the list shows; the client reads it from the pushed activity (WP-4). */
   runStatus?: ListActivity;
   rolePresetSlug: string | null;
+  rolePresetFile?: RolePresetFileInfo;
   kbDomain: string | null;
   provider: string | null;
   model: string | null;
@@ -424,6 +433,7 @@ export interface SessionSummary {
 
 export interface EffectiveSessionConfig {
   rolePresetSlug: string | null;
+  rolePresetFile?: RolePresetFileInfo;
   soulSlug: string | null;
   kbDomain: string;
   provider: string | null;
@@ -718,7 +728,7 @@ export interface AssemblyManifest {
     domainPath?: string | null;
   };
   soul?: { slug?: string | null; path?: string | null };
-  rolePreset?: { slug?: string | null; path?: string | null };
+  rolePreset?: { slug?: string | null; path?: string | null; source?: "file"; displayName?: string; originPath?: string | null };
   appContext?: { path?: string | null };
   piAdapter?: { promptTemplatesDir?: string | null };
 }
@@ -746,7 +756,7 @@ export type ClientMessageBody =
   | { type: "continue_latest" }
   | { type: "compact" }
   | { type: "switch_kb"; payload: { domain: string } }
-  | { type: "switch_role_preset"; payload: { rolePresetSlug: string | null } }
+  | { type: "switch_role_preset"; payload: { rolePresetSlug: string | null; rolePresetFromFile?: boolean } }
   | { type: "switch_soul"; payload: { soulSlug: string | null } }
   | {
       type: "switch_instruction";

@@ -40,6 +40,7 @@ import type {
   TranscriptMessage,
   TranscriptUserRow,
 } from "../api/types";
+import type { RolePresetFileInfo } from "../../../shared/role-file";
 import {
   firstStableRowId,
   openedWindow,
@@ -763,6 +764,10 @@ export function displayMessages(state: ConversationState): DisplayMessage[] {
  */
 export interface EffectiveSettings {
   selectors: SessionSelectors;
+  /** The active role when it is a saved role-file snapshot. */
+  rolePresetFile: RolePresetFileInfo | null;
+  /** The conversation's saved role file, restorable from any other role. */
+  savedRolePresetFile: RolePresetFileInfo | null;
   mode: AltMode;
   fullAccess: boolean;
   smartApproval: SmartApprovalValue;
@@ -787,9 +792,19 @@ export function effectiveSettings(
   state: ConversationState,
   newDraft?: { settings?: NewConversationSettings; inherited?: NewConversationSettings },
 ): EffectiveSettings {
+  const snapshot = state.sessionId ? state.snapshot : undefined;
   const source = state.sessionId ? state.snapshot : draftSource(state.draft, newDraft);
   const pending = state.sessionId ? (state.snapshot?.pending ?? {}) : {};
   const pick = <T,>(chosen: T | undefined, current: T): T => (chosen !== undefined ? chosen : current);
+  const savedRolePresetFile = snapshot?.savedRolePresetFile ?? snapshot?.rolePresetFile ?? null;
+  const pendingRole = pending.rolePresetSlug !== undefined || pending.rolePresetFromFile !== undefined;
+  const rolePresetFile = snapshot
+    ? pending.rolePresetFromFile === true
+      ? savedRolePresetFile
+      : pendingRole
+        ? null
+        : (snapshot.rolePresetFile ?? null)
+    : null;
   return {
     selectors: {
       currentDomain: pick(pending.kbDomain, source?.currentDomain || "none"),
@@ -798,6 +813,8 @@ export function effectiveSettings(
       customInstructionRef: pick(pending.customInstructionRef, source?.customInstructionRef ?? null),
       branchId: (state.snapshot && state.sessionId ? state.snapshot.branchId : undefined) || "main",
     },
+    rolePresetFile,
+    savedRolePresetFile,
     mode: pick(pending.mode, source?.mode ?? "work"),
     fullAccess: pick(pending.fullAccess, source?.fullAccess ?? false),
     smartApproval: source?.smartApproval ?? false,

@@ -26,6 +26,7 @@ import { changesMemoryKey, refreshSessionChanges } from "@/lib/sessionChanges";
 import { useMainView } from "@/context/MainView";
 import { PaneActions } from "@/components/shell/PaneActions";
 import type { ChangeTarget, FileTarget, OpenFile } from "@/lib/viewTarget";
+import { ROLE_FILE_SNAPSHOT_NAME } from "../../../../shared/role-file";
 
 const isAbsolutePath = (path: string): boolean => /^(?:[A-Za-z]:[\\/]|\/)/.test(path);
 
@@ -347,6 +348,7 @@ export function OpenFileReader({ file, active, onViewChange }: {
         fileRef={fileRef}
         absolutePath={absolutePath}
         diff={change ? entry?.diff : undefined}
+        readOnly={target?.root === "records" && target.path === ROLE_FILE_SNAPSHOT_NAME}
         mode={file.view}
         onModeChange={(view) => (onViewChange ? onViewChange(view) : shell.setFileView(file.key, view))}
         onSaved={(saved) => {

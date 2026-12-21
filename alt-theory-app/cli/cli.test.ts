@@ -61,6 +61,10 @@ test("creation titles normalize and reject empty or overlong values", () => {
   assert.throws(() => normalizeTitle("x".repeat(81)), /80/);
   const parsed = parseArgs(["start", "--title", "Cond A", "--prompt", "question"]);
   assert.equal(parsed.flags.title, "Cond A");
+  assert.equal(
+    parseArgs(["start", "--role-file", "notes/role.md", "--prompt", "question"]).flags["role-file"],
+    "notes/role.md",
+  );
 });
 
 test("wait preserves an existing output on a cutoff, then replaces it for the requested successful run", async () => {

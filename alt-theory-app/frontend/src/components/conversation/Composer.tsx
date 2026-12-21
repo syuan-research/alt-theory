@@ -25,6 +25,7 @@ import { dismissApprovalHint, useApprovalReviewer } from "@/lib/approvalReviewer
 import { promptWithSessionReferences } from "@/lib/sessionDrag";
 import { openPromptQuickSave } from "@/lib/promptQuickSave";
 import { ConversationReferences } from "./ConversationReferences";
+import { ROLE_FILE_SNAPSHOT_NAME } from "../../../../shared/role-file";
 
 type MenuKey = "model" | "role" | "kb" | "presetcfg" | "perm" | null;
 const SHOW_HELP_STARTERS = false;
@@ -266,15 +267,19 @@ export function Composer({ variant, placement = "center" }: {
   // A switch chosen mid-run renders as the chosen value plus the pending
   // mark (same rule as deferred mode/model switches).
   const roleSlug = conv.selectors.rolePresetSlug;
-  const roleLabel = roleSlug
-    ? (app.discovery?.rolePresets.find(
-        (r) => r.slug === roleSlug,
-      )?.userLabel ??
-      app.discovery?.rolePresets.find(
-        (r) => r.slug === roleSlug,
-      )?.displayName ??
-      roleSlug)
-    : "No role";
+  const roleFile = conv.rolePresetFile;
+  const savedRoleFile = conv.savedRolePresetFile;
+  const roleLabel = roleFile
+    ? t("Role file: {name}", { name: roleFile.displayName })
+    : roleSlug
+      ? (app.discovery?.rolePresets.find(
+          (r) => r.slug === roleSlug,
+        )?.userLabel ??
+        app.discovery?.rolePresets.find(
+          (r) => r.slug === roleSlug,
+        )?.displayName ??
+        roleSlug)
+      : "No role";
   const kbDomain = conv.selectors.currentDomain;
   const kbOff = kbDomain === KB_OFF_VALUE;
   const kbLabel = kbOff
@@ -458,8 +463,41 @@ export function Composer({ variant, placement = "center" }: {
                     open={menu === "role"}
                     onToggle={() => toggle("role")}
                     disabled={altControlsDisabled}
-                    pending={conv.pendingChanges.rolePresetSlug !== undefined}
+                    pending={conv.pendingChanges.rolePresetSlug !== undefined || conv.pendingChanges.rolePresetFromFile !== undefined}
                   >
+                    {roleFile ? (
+                      <button
+                        type="button"
+                        className="mi"
+                        aria-label={t("View role file")}
+                        data-tip={t("View role file")}
+                        onClick={() => {
+                          if (conv.sessionId) {
+                            shell.openTarget({
+                              kind: "file",
+                              sessionId: conv.sessionId,
+                              root: "records",
+                              path: ROLE_FILE_SNAPSHOT_NAME,
+                            });
+                          }
+                          setMenu(null);
+                        }}
+                      >
+                        <span>{t("Role file: {name}", { name: roleFile.displayName })}</span>
+                        <i className="ph ph-file-text" />
+                      </button>
+                    ) : null}
+                    {!roleFile && savedRoleFile ? (
+                      <button
+                        type="button"
+                        className="mi"
+                        onClick={() => (conv.switchRolePreset(null, true), setMenu(null))}
+                      >
+                        <span>{t("Restore saved role file: {name}", { name: savedRoleFile.displayName })}</span>
+                        <i className="ph ph-arrow-counter-clockwise" />
+                      </button>
+                    ) : null}
+                    {roleFile || (!roleFile && savedRoleFile) ? <div className="sep" /> : null}
                     {(app.discovery?.rolePresets ?? []).map((r) => (
                       <button type="button" key={r.slug} className="mi" onClick={() => (conv.switchRolePreset(r.slug), setMenu(null))}>
                         <span>{r.userLabel || r.displayName}</span>

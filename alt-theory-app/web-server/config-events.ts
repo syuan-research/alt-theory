@@ -6,9 +6,12 @@ import type {
   AssemblyManifest,
   ResourceDiscoveryMode,
 } from "../core/alt-theory-core.js";
+import { ROLE_FILE_SNAPSHOT_NAME, type RolePresetFileInfo } from "../shared/role-file.js";
 
 export interface EffectiveSessionConfig {
   rolePresetSlug: string | null;
+  /** Present when the role came from a session-owned file snapshot. */
+  rolePresetFile?: RolePresetFileInfo;
   soulSlug: string | null;
   kbDomain: string;
   provider: string | null;
@@ -41,11 +44,25 @@ export interface ConfigEvent {
   warnings: string[];
 }
 
+export function roleFileInfoOf(
+  manifest: AssemblyManifest | null | undefined
+): RolePresetFileInfo | null {
+  const role = manifest?.rolePreset;
+  if (role?.source !== "file" || !role.path) return null;
+  return {
+    displayName: role.displayName ?? ROLE_FILE_SNAPSHOT_NAME,
+    sha256: role.sha256 ?? null,
+    path: ROLE_FILE_SNAPSHOT_NAME,
+  };
+}
+
 export function buildEffectiveConfig(
   manifest: AssemblyManifest
 ): EffectiveSessionConfig {
+  const roleFile = roleFileInfoOf(manifest);
   return {
     rolePresetSlug: manifest.rolePreset?.slug ?? null,
+    ...(roleFile ? { rolePresetFile: roleFile } : {}),
     soulSlug: manifest.soul?.slug ?? null,
     kbDomain: manifest.kb?.domain ?? manifest.kbDomain ?? "all",
     provider: manifest.provider ?? null,

@@ -85,7 +85,8 @@ function effectiveConfig(state: SessionState["snapshot"], settings: object, skil
     model: state.currentModel ?? null, thinking: state.thinking ?? null,
     permission: mode === "read-only" ? "read-only" : fullAccess ? "full" :
       smartApproval === "strict" ? "strict" : smartApproval ? "smart" : "ask",
-    role: state.rolePresetSlug ?? null, kb: state.currentDomain, soul: state.soulSlug ?? null,
+    role: state.rolePresetSlug ?? null, roleFile: state.rolePresetFile ?? null,
+    kb: state.currentDomain, soul: state.soulSlug ?? null,
     instruction: state.customInstructionRef ?? null, skill: skill ?? null,
     cwd: state.workspace?.primaryDir ?? null, visibility: state.externalOrigin?.listVisibility,
     ...settings,
@@ -119,12 +120,16 @@ export async function send(client: Client, flags: Flags, sessionId?: string): Pr
     const target = model !== undefined ? modelChoice(describe!.models, model) :
       thinkingLevel ? describe!.defaults.model : undefined;
     if (thinkingLevel && !target) throw new Error("Choose --model before setting an effort.");
+    const roleFileFlag = value(flags, "role-file");
+    if (roleFileFlag !== undefined && flags.role !== undefined) throw new Error("Choose --role or --role-file.");
+    const roleFile = roleFileFlag !== undefined ? resolve(roleFileFlag) : undefined;
     const settings = {
       ...(named ? { projectId: named.projectId } : dir !== undefined ? { workspacePrimaryDir: resolve(dir) } : {}),
       ...(target ? { modelOverride: { ...target, thinkingLevel } } : {}),
       ...(permission ? { mode: "work", fullAccess: permission === "full",
         smartApproval: permission === "strict" ? "strict" : permission === "smart" } : {}),
-      rolePresetSlug: selector(flags, "role", true),
+      rolePresetSlug: roleFile ? null : selector(flags, "role", true),
+      ...(roleFile ? { roleFile } : {}),
       kbDomain: selector(flags, "kb", true) ?? (value(flags, "kb") === "default" ? undefined : "none"),
       soulSlug: selector(flags, "soul"),
     };

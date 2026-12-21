@@ -302,6 +302,38 @@ test("the new-conversation screen shows the user's choices, over what New inheri
   assert.equal(effectiveSettings(attached, { settings: { kbDomain: "none" } }).selectors.currentDomain, "ep-core");
 });
 
+test("a saved role file holds through pending switches and stays restorable from another role", () => {
+  const roleFile = { displayName: "role-draft.md", sha256: "abc123", path: "role-preset.md" };
+  const openWith = (patch: Partial<SessionSnapshot>) =>
+    play([
+      { type: "socket", status: "open" },
+      server({ type: "session_opened", payload: snap(patch) }),
+      server({ type: "session_transcript", payload: win([]) }),
+    ]);
+  const active = openWith({ rolePresetFile: roleFile, savedRolePresetFile: roleFile });
+  const settings = effectiveSettings(active);
+  assert.equal(settings.selectors.rolePresetSlug, null);
+  assert.equal(settings.rolePresetFile?.displayName, "role-draft.md");
+  assert.equal(settings.savedRolePresetFile?.displayName, "role-draft.md");
+  const pendingPreset = openWith({
+    rolePresetFile: roleFile,
+    savedRolePresetFile: roleFile,
+    pending: { rolePresetSlug: "alternate", rolePresetFromFile: false },
+  });
+  assert.equal(effectiveSettings(pendingPreset).selectors.rolePresetSlug, "alternate");
+  assert.equal(effectiveSettings(pendingPreset).rolePresetFile, null);
+  assert.equal(effectiveSettings(pendingPreset).savedRolePresetFile?.displayName, "role-draft.md");
+  const pendingRestore = openWith({
+    rolePresetSlug: "alternate",
+    savedRolePresetFile: roleFile,
+    pending: { rolePresetSlug: null, rolePresetFromFile: true },
+  });
+  assert.equal(effectiveSettings(pendingRestore).rolePresetFile?.displayName, "role-draft.md");
+  const switchedAway = openWith({ rolePresetSlug: "alternate", savedRolePresetFile: roleFile });
+  assert.equal(effectiveSettings(switchedAway).rolePresetFile, null);
+  assert.equal(effectiveSettings(switchedAway).savedRolePresetFile?.displayName, "role-draft.md");
+});
+
 test("Stop's hand-back carries the server's id, so a draft shown twice takes it once", () => {
   const stopped = play([
     ...openedS1,

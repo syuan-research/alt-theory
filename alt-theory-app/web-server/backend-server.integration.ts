@@ -2595,6 +2595,23 @@ test("a local Agent client starts, approves, and reopens the same Alt Theory con
     const listedGui = await (await fetch(base + "/api/sessions")).json();
     assert.equal(listedGui.sessions.find((item: { sessionId: string }) => item.sessionId === titledBody.sessionId).alias,
       "Stage 1 baseline");
+    const roleFile = join(root, "external-role.md");
+    writeFileSync(roleFile, "ROLE-EXTERNAL: v1\nExternal role file content.", "utf8");
+    const roleCreated = await request("/sessions", { title: "Role file record", settings: { mode: "read-only", roleFile } });
+    assert.equal(roleCreated.status, 201, await roleCreated.clone().text());
+    const roleBody = await roleCreated.json();
+    const roleRecords = join(dataDir, "sessions", roleBody.sessionId, "records");
+    assert.equal(readFileSync(join(roleRecords, "role-preset.md"), "utf8"), "ROLE-EXTERNAL: v1\nExternal role file content.");
+    const roleManifest = JSON.parse(readFileSync(join(roleRecords, "assembly-manifest.json"), "utf8"));
+    assert.equal(roleManifest.rolePreset.slug, null);
+    assert.equal(roleManifest.rolePreset.source, "file");
+    assert.equal(roleManifest.rolePreset.displayName, "external-role.md");
+    assert.equal(resolve(roleManifest.rolePreset.path), resolve(join(roleRecords, "role-preset.md")));
+    assert.equal(JSON.parse(readFileSync(join(roleRecords, "role-preset.json"), "utf8")).originPath, resolve(roleFile));
+    assert.equal(listSessionSummaries(dataDir).sessions.find((item) => item.sessionId === roleBody.sessionId)?.rolePresetFile?.displayName,
+      "external-role.md");
+    const roleConflict = await request("/sessions", { settings: { roleFile, rolePresetSlug: "alternate" } });
+    assert.equal(roleConflict.status, 400);
     assert.equal((await request("/sessions", { title: "   " })).status, 400);
     assert.equal((await request("/sessions", { title: "x".repeat(81) })).status, 400);
     assert.equal((await request("/sessions", { title: 7 })).status, 400);

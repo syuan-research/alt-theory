@@ -25,6 +25,7 @@ import {
   KB_DISABLED_DOMAIN,
 } from "../core/alt-theory-core.js";
 import { resolveDataDir, resolveSessionRoot } from "../core/data-dir.js";
+import { ROLE_FILE_META_NAME, ROLE_FILE_SNAPSHOT_NAME } from "../shared/role-file.js";
 import { isAgentSensitivePath, isPathInside, samePath } from "../core/path-verdict.js";
 import {
   resolveAgentAssetPaths,
@@ -2442,6 +2443,14 @@ function assembleAltTheoryServer(
       force: body.force === true,
       conflictCopy: body.conflictCopy === true,
     };
+    if (
+      typeof owner === "string" &&
+      body.root === "records" &&
+      (body.path === ROLE_FILE_SNAPSHOT_NAME || body.path === ROLE_FILE_META_NAME)
+    ) {
+      res.status(403).json({ error: "The saved role file is read-only." });
+      return;
+    }
     try {
       if (body.root === "working") {
         // Writes the user's own folder on this machine; a multi-user
@@ -2500,6 +2509,13 @@ function assembleAltTheoryServer(
   app.post("/api/sessions/:sessionId/files/rename", (req, res) => {
     const sessionId = req.params.sessionId;
     if (!requireSessionRestContentAccess(req, res, sessionId)) return;
+    if (
+      req.body?.root === "records" &&
+      [req.body?.path, req.body?.name].some((value) => value === ROLE_FILE_SNAPSHOT_NAME || value === ROLE_FILE_META_NAME)
+    ) {
+      res.status(403).json({ error: "The saved role file is read-only." });
+      return;
+    }
     try { res.json(renameWorkingFolderFile(dataDir, sessionId, req.body?.root, req.body?.path, req.body?.name)); }
     catch (error) { sendFileApiError(res, error); }
   });
@@ -2873,7 +2889,14 @@ function assembleAltTheoryServer(
       }
       selectors.kbDomain = draft.kbDomain;
     }
-    if (draft.rolePresetSlug !== undefined) selectors.rolePresetSlug = optionalSlug(draft.rolePresetSlug);
+    if (draft.roleFile !== undefined) {
+      if (draft.rolePresetSlug !== undefined && draft.rolePresetSlug !== null) {
+        throw new Error("Choose a role preset or a role file, not both.");
+      }
+      selectors.rolePresetSlug = null;
+    } else if (draft.rolePresetSlug !== undefined) {
+      selectors.rolePresetSlug = optionalSlug(draft.rolePresetSlug);
+    }
     if (draft.soulSlug !== undefined) selectors.soulSlug = optionalSlug(draft.soulSlug);
     if (draft.customInstructionRef !== undefined) {
       selectors.customInstructionRef = optionalSlug(draft.customInstructionRef);
@@ -2900,6 +2923,7 @@ function assembleAltTheoryServer(
         smartApproval: draft.smartApproval ?? defaults.smartApproval,
         modelOverride: draft.modelOverride ?? null,
         workspace,
+        ...(draft.roleFile !== undefined ? { roleFile: draft.roleFile } : {}),
       },
     };
   }
@@ -3186,12 +3210,17 @@ function assembleAltTheoryServer(
             break;
           case "switch_role_preset": {
             const rolePresetSlug = optionalSlug(msg.payload.rolePresetSlug);
+            const rolePresetFromFile = msg.payload.rolePresetFromFile === true;
             if (!attachedSessionId) {
               fail(new Error("A materialized session is required"));
               break;
             }
             try {
-              await switchAsset({ rolePresetSlug });
+              await switchAsset(
+                rolePresetFromFile
+                  ? { rolePresetSlug: null, rolePresetFromFile: true }
+                  : { rolePresetSlug },
+              );
             } catch (error) {
               fail(error);
             }

@@ -555,6 +555,7 @@ export function sessionQueryScore(session: SessionSummary, query: string, title:
     // Parent folders the rail never shows match only when the query is a path.
     { text: isPathQuery(query) ? session.workspacePrimaryDir : null, weight: 3 },
     { text: session.rolePresetSlug, weight: 2 },
+    { text: session.rolePresetFile?.displayName ?? null, weight: 2 },
     { text: session.kbDomain, weight: 2 },
     { text: session.provider, weight: 1 },
     { text: session.model, weight: 1 },

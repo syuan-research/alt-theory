@@ -94,6 +94,12 @@ export interface AssemblyManifest {
   };
   rolePreset: LoadedAssetFileRef & {
     slug: string | null;
+    /** Set when the role is a session-owned snapshot of an external file. */
+    source?: "file";
+    /** Source file name shown to the user (file roles). */
+    displayName?: string;
+    /** Source path the snapshot was taken from (provenance, file roles). */
+    originPath?: string | null;
   };
   customInstruction: LoadedAssetFileRef & {
     ref: string | null;
@@ -179,6 +185,11 @@ export interface AltTheoryConfig extends SessionDirectories {
   rolePresetPath?: string | null;
   /** Agent role/style preset slug */
   rolePresetSlug?: string | null;
+  /** Present when rolePresetPath is a session-owned snapshot of an external file. */
+  rolePresetFile?: {
+    displayName: string;
+    originPath: string | null;
+  } | null;
   /** Optional independent text instruction asset */
   customInstructionPath?: string | null;
   /** Stable reference inside the configured instruction root */
@@ -907,6 +918,13 @@ async function createAltTheorySessionWithManager(
         ? fileRef(resolvedRolePresetPath)
         : emptyFileRef()),
       slug: config.rolePresetSlug ?? null,
+      ...(config.rolePresetFile && resolvedRolePresetPath
+        ? {
+            source: "file" as const,
+            displayName: config.rolePresetFile.displayName,
+            originPath: config.rolePresetFile.originPath,
+          }
+        : {}),
     },
     customInstruction: {
       ...(resolvedCustomInstructionPath

@@ -64,9 +64,11 @@ import {
 import {
   buildEffectiveConfig,
   readConfigEvents,
+  roleFileInfoOf,
   type ConfigEvent,
   type EffectiveSessionConfig,
 } from "./config-events.js";
+import type { RolePresetFileInfo } from "../shared/role-file.js";
 import {
   latestRunSnapshots,
   readRunRecords,
@@ -99,6 +101,8 @@ export interface SessionSummary {
   delistedFor?: string;
   status: "available" | "incomplete" | "error";
   rolePresetSlug: string | null;
+  /** Present when the conversation's role is a saved file snapshot. */
+  rolePresetFile?: RolePresetFileInfo;
   kbDomain: string | null;
   provider: string | null;
   model: string | null;
@@ -1667,6 +1671,7 @@ function buildSummary(sessionId: string, parts: SessionParts, writeCache = true)
         ? "available"
         : "incomplete",
     rolePresetSlug: parts.manifest?.rolePreset?.slug ?? null,
+    ...(roleFileInfoOf(parts.manifest) ? { rolePresetFile: roleFileInfoOf(parts.manifest)! } : {}),
     kbDomain: parts.manifest?.kb?.domain ?? parts.manifest?.kbDomain ?? null,
     provider: parts.manifest?.provider ?? null,
     model: parts.manifest?.model ?? null,
@@ -1916,6 +1921,7 @@ export function readAgentHistory(dataDir: string, sessionId: string) {
       sessionId, status: "idle" as const, pending: {},
       currentDomain: manifest?.kbDomain,
       rolePresetSlug: manifest?.rolePreset?.slug,
+      ...(roleFileInfoOf(manifest) ? { rolePresetFile: roleFileInfoOf(manifest)! } : {}),
       soulSlug: manifest?.soul?.slug,
       customInstructionRef: manifest?.customInstruction?.ref ?? null,
       mode: header?.mode ?? manifest?.altMode,

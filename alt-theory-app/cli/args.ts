@@ -8,7 +8,7 @@ const commands: Record<string, { args: string; options: Record<string, Mode> }> 
   sessions: { args: "[query]", options: { marks: "optional", family: "value", project: "value", ref: "value", limit: "value" } },
   read: { args: "<sessionId>", options: { all: "flag", before: "value", row: "value", count: "value", full: "flag", thinking: "flag", export: "value" } },
   start: { args: "", options: { ...sendOptions, project: "value", dir: "value", model: "value", thinking: "value", permission: "value",
-    role: "value", kb: "value", soul: "value", ref: "value", visibility: "value", title: "value" } },
+    role: "value", "role-file": "value", kb: "value", soul: "value", ref: "value", visibility: "value", title: "value" } },
   reply: { args: "<sessionId>", options: { ...sendOptions, steer: "value" } },
   wait: { args: "<sessionId>", options: { ...waitOptions, "run-id": "value" } },
   approve: { args: "<sessionId> [requestId]", options: { ...waitOptions, "allow-once": "flag", "allow-session": "flag",

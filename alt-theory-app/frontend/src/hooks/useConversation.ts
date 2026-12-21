@@ -378,8 +378,16 @@ export function useConversation({ sessionId, enabled, onMessage }: ConversationO
         response: { accept?: boolean; choice?: string | null; text?: string | null },
       ) => send({ type: "respond_approval", payload: { approvalId, ...response } }),
       switchKb: (domain: string) => setting({ kbDomain: domain }, { type: "switch_kb", payload: { domain } }),
-      switchRolePreset: (rolePresetSlug: string | null) =>
-        setting({ rolePresetSlug }, { type: "switch_role_preset", payload: { rolePresetSlug } }),
+      switchRolePreset: (rolePresetSlug: string | null, rolePresetFromFile = false) =>
+        setting(
+          { rolePresetSlug: rolePresetFromFile ? null : rolePresetSlug },
+          {
+            type: "switch_role_preset",
+            payload: rolePresetFromFile
+              ? { rolePresetSlug: null, rolePresetFromFile: true }
+              : { rolePresetSlug },
+          },
+        ),
       /** One permission choice = the stored mode, Full Access and smart approval, each sent only when it changes. */
       setPermission(permission: Permission) {
         const now = effectiveSettings(current(), {
@@ -526,6 +534,8 @@ function useConversationView(
       queuedTexts: queuedTexts(state),
       pendingChanges: pendingChanges(state),
       selectors: settings.selectors,
+      rolePresetFile: settings.rolePresetFile,
+      savedRolePresetFile: settings.savedRolePresetFile,
       sessionMode: settings.mode,
       permission: permissionOf(settings),
       fullAccess: settings.fullAccess,

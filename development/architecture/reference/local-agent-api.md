@@ -49,13 +49,25 @@ can supply a recorded level with source `history`, otherwise thinking is null.
 For a new conversation, `settings` accepts desktop draft fields including
 `projectId` for a named project or `workspacePrimaryDir` for a custom directory, plus `modelOverride` (provider, modelId, and optional
 thinkingLevel), `mode`, `smartApproval`, `fullAccess`, `rolePresetSlug`,
-`kbDomain`, `soulSlug`, and `customInstructionRef`. Use `externalOrigin.client`
+`roleFile`, `kbDomain`, `soulSlug`, and `customInstructionRef`. Use `externalOrigin.client`
 to identify the application and `externalOrigin.externalRef` for its own
 reference, such as a Tracecraft project or quotation ID. These values can
 identify the conversation in a later search. `externalOrigin.listVisibility`
 defaults to `visible`. Use `background` to place it under Background conversations.
 A successfully created session can be listed and reopened by ID across a
 restart, including before its first prompt.
+
+To use a temporary role file, pass `roleFile` (an absolute local path) instead
+of a role slug. The server copies the file at creation into the conversation's
+`records/role-preset.md` with `records/role-preset.json` provenance metadata
+(source path, display name, SHA-256), and uses that snapshot as the real
+`## Role` prompt layer. Later edits or removal of the source file do not change
+the conversation: each conversation keeps its own version, and the snapshot
+is read-only through the file API. Do not send `roleFile` with a non-null
+`rolePresetSlug`. Reads expose the active file role as `rolePresetFile` and any
+restorable saved snapshot as `savedRolePresetFile` in the snapshot, session
+summary, and effective config. Selecting `rolePresetSlug` through `kind: "assets"`
+(including `null`) leaves an active file role while keeping the saved snapshot.
 
 To change settings on an existing conversation, send `kind` and the corresponding
 fields to its `config` route.
@@ -66,7 +78,7 @@ fields to its `config` route.
 | `thinking` | `thinkingLevel` applies to the conversation model in use when the change takes effect. |
 | `permission` | `permission`: `read-only`, `ask`, `smart`, `strict`, or `full` |
 | `knowledge` | `kbDomain` |
-| `assets` | `rolePresetSlug`, `soulSlug`, or `customInstructionRef` |
+| `assets` | `rolePresetSlug` (selecting a slug or `null` leaves an active file role), `soulSlug`, or `customInstructionRef` |
 | `workspace` | `projectId` or `workspacePrimaryDir`. Uses the desktop workspace move and recalculates working-folder permissions. |
 | `visibility` | `listVisibility`: `visible` or `background` changes where the conversation appears in the desktop list |
 
@@ -108,7 +120,9 @@ collaboration the CLI uses the local instance record and the routes above.
 Use `alt-theory wait <sessionId> --run-id <runId>` after a timeout. A successful
 run with final text can write `--out` atomically, after the run settles.
 
-The CLI can name a conversation at creation with `start --title "<name>"`. Use
+The CLI can name a conversation at creation with `start --title "<name>"` and
+run a temporary role file with `start --role-file <path>` (not together with
+`--role`). Each conversation keeps its own snapshot of that file. Use
 `link <sessionId> [--row <rowId>]` to print its stable link
 (`alttheory-<profile>://session/<sessionId>[?row=<rowId>]`, daily `alttheory://`),
 or `open [sessionId] [--row <rowId>]` to focus or launch the desktop window at
