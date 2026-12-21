@@ -1,6 +1,8 @@
 **v2.4.0 Beta · 2026-12**
 - [Skills] Upgraded three built-in skills used by default: readable prose for work documents, academic writing and revision for manuscripts and proposals, and prompt and skill writing for agent instructions
 - [Coordination] Other local agent tools can now read and continue your Alt Theory conversations, with one-click setup under Settings → Skills & Prompts → For other agents
+- [Coordination] Added a separate Alt Theory Lab window with its own shortcut, titled runs, direct conversation and message links, and temporary role files for experiments without changing installed roles
+- [Interface] Conversations in Desks share the full conversation menu, hover timestamps show when messages and process steps were recorded, and images replaced under the same filename refresh in replies and the right pane
 - [Other new and fixed] Added a Windows installer alongside the portable folder build, with desktop and Start menu shortcuts; upgrading or uninstalling preserves your conversations and settings
 
 **v2.3.0 Beta · 2026-12**

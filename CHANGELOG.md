@@ -13,6 +13,7 @@ This update lets other agent tools read and continue your Alt Theory conversatio
 
 - Other local agent tools can now search and read your Alt Theory conversations and bookmarks, or send messages to an Alt Theory conversation from the command line.
 - Settings → Skills & Prompts → For other agents installs or updates a guide for your shared skills folder or detected tools (such as Claude Code, Codex, and Gemini CLI) in one click.
+- A separate Alt Theory Lab window and desktop shortcut keep experiments beside your everyday conversations, with their own conversation list, projects, and settings. External agents can launch titled runs, reopen a conversation or exact message from a link, and experiment with a temporary role file without changing installed roles.
 
 ### Permissions and safety
 
@@ -28,6 +29,7 @@ This update lets other agent tools read and continue your Alt Theory conversatio
 - Bookmarks now use cleaner cards with a single-row filter bar, a card menu, and copy options; jumping to a message pins it in view.
 - Images in replies display inline and open larger when clicked, and the right-pane file tree adds search across the main folder. Clicking a desktop notification now brings the Alt Theory window to the front.
 - Conversation steps are easier to scan, with a brief summary above each run and elapsed time for long steps.
+- Conversations in Desks now offer the full conversation right-click menu. Hovering over a message, process summary, thinking block, or compression summary shows its local timestamp, and images replaced under the same filename refresh in replies and the right pane.
 
 ### Skills
 
