@@ -531,7 +531,6 @@ const catalog: Record<string, string> = {
   "How do Branch and BTW differ?": "分支和 BTW 有甚麼分別？",
   "How do roles and knowledge sets change a conversation?": "角色和知識集如何改變對話？",
   "If a conversation gets long, /compact summarizes the early turns and shows you the summary.": "如果對話變長，/compact會總結較早的輪次，並顯示摘要。",
-  "Image input": "圖像輸入",
   "No image input": "不支援圖像輸入",
   "Check only if this model does not accept images. Image input is enabled by default.": "僅當該模型不支援圖片輸入時勾選；預設支援圖像輸入。",
   "Import a conversation": "匯入對話",
