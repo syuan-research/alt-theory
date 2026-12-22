@@ -13,10 +13,8 @@ workspace layout from this public file.
 2. For any UI surface, navigation, settings, or entry-point work, read
    `development/architecture/information-architecture.md`.
 3. Read the relevant map under `development/architecture/`.
-4. Before cutting a release (CHANGELOG, tag page, bundle build, or bundle
-   naming), read `development/releases/release-standard.md`. It is the
-   canonical release procedure: CHANGELOG format, tag-page flow, bundle
-   naming, and the Windows/macOS build.
+4. See `development/releases/release-standard.md` for local trials and
+   one-command publishing. Release writing guidance is in `development/releases/release-note-review.md`.
 5. Read the matching private development `swe-plan` when one is provided.
 6. Check the exact Git status before editing and keep unrelated changes intact.
 
@@ -64,15 +62,8 @@ For frontend changes:
 npm run build:frontend-v6
 ```
 
-Run both when a code change spans backend and frontend. Starting a bundle or
-release does not itself invalidate completed checks; reuse and invalidation of
-release-time test evidence are governed only by
-`development/releases/release-standard.md`.
-
-For a release, the checks above are not the release procedure. Follow
-`development/releases/release-standard.md`, including its CHANGELOG format,
-tag-page flow, bundle naming, clean-commit, package-content, extraction,
-and launch checks.
+Run both when a code change spans backend and frontend. Reuse completed
+checks for packaging. GitHub Actions builds both release platforms.
 
 ## Safety
 

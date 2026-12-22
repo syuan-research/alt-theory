@@ -39,17 +39,40 @@ if (mode === "--dry-run") {
   console.log(body + "\n\nPreview only. No changes or push.");
   process.exit(0);
 }
-if (git("ls-remote", "--tags", "origin", "refs/tags/" + tag)) {
-  throw Error(tag + " already exists. Retry failed jobs in Actions.");
+const gh = (...args) => execFileSync("gh", args, { encoding: "utf8" }).trim();
+const existing = git("ls-remote", "--tags", "origin", "refs/tags/" + tag).split("\t")[0];
+if (!existing) {
+  const original = read("package.json");
+  const updated = original.replace(/^(  "version": |  "shortVersionWindows": |    "buildVersion": )"[^"]+"/gm,
+    (_, prefix) => prefix + JSON.stringify(prefix.includes('"version"') ? version : version + ".0"));
+  if (JSON.stringify(JSON.parse(updated)) !== JSON.stringify(pkg)) throw Error("Unexpected version fields");
+  if (updated !== original) writeFileSync("package.json", updated);
+  if (git("diff", "--name-only", "HEAD", "--", ...files)) {
+    git("commit", "--only", "-m", "Release " + tag, "--", ...files);
+  }
+  git("push", "--atomic", "origin", "HEAD:refs/heads/main", "HEAD:refs/tags/" + tag);
+  console.log("Pushed " + tag + " at " + git("rev-parse", "--short", "HEAD"));
 }
-const original = read("package.json");
-const updated = original.replace(/^(  "version": |  "shortVersionWindows": |    "buildVersion": )"[^"]+"/gm,
-  (_, prefix) => prefix + JSON.stringify(prefix.includes('"version"') ? version : version + ".0"));
-if (JSON.stringify(JSON.parse(updated)) !== JSON.stringify(pkg)) throw Error("Unexpected version fields");
-if (updated !== original) writeFileSync("package.json", updated);
-if (git("diff", "--name-only", "HEAD", "--", ...files)) {
-  git("commit", "--only", "-m", "Release " + tag, "--", ...files);
+const revision = existing || git("rev-parse", "HEAD");
+async function finishRelease() {
+  for (let i = 0; i < 12; i++) {
+    const runs = JSON.parse(gh("run", "list", "--workflow", "release.yml", "--commit", revision,
+      "--json", "databaseId,headBranch,url,status,conclusion"));
+    const run = runs.find(r => r.headBranch === tag);
+    if (!run) {
+      await new Promise(resolve => setTimeout(resolve, 5000));
+      continue;
+    }
+    console.log(run.url);
+    if (run.status !== "completed") {
+      execFileSync("gh", ["run", "watch", String(run.databaseId), "--interval", "45", "--exit-status"], {stdio:"inherit"});
+    } else if (run.conclusion !== "success") {
+      throw Error("Re-run failed jobs at " + run.url);
+    }
+    console.log(gh("release", "view", tag, "--json", "url", "--jq", ".url"));
+    if (process.platform === "win32") console.log(require("./local-windows.cjs").localBundle(tag, revision));
+    return;
+  }
+  throw Error("Check https://github.com/syuan-research/alt-theory/actions/workflows/release.yml");
 }
-git("push", "--atomic", "origin", "HEAD:refs/heads/main", "HEAD:refs/tags/" + tag);
-console.log("Pushed " + tag + " at " + git("rev-parse", "--short", "HEAD"));
-console.log("https://github.com/syuan-research/alt-theory/actions/workflows/release.yml");
+finishRelease().catch(error => { console.error(error.message); process.exitCode = 1; });
