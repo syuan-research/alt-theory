@@ -21,7 +21,7 @@ export const DEFAULT_SWEEP_INITIAL_DELAY_MS = 10_000;
 
 const REGISTRY_FILE_NAME = "command-output-files.json";
 const OWNED_OUTPUT_FILE_RE = /^pi-(?:bash|powershell)-[0-9a-f]+\.log$/i;
-const FULL_OUTPUT_PATH_RE = /Full output:\s*([^\r\n\]]+)\]/g;
+const FULL_OUTPUT_PATH_RE = /\[Showing [^\r\n]*Full output:\s*([^\r\n\]]+)\]/g;
 
 export interface BoundedShellOperationsOptions {
   maxBytes?: number;
@@ -115,6 +115,23 @@ function stripLeadingUtf8Continuation(buf: Buffer): Buffer {
   return start === 0 ? buf : buf.subarray(start);
 }
 
+function stripTrailingIncompleteUtf8(buf: Buffer): Buffer {
+  if (buf.length === 0) return buf;
+  // Scan back up to 3 bytes to locate the start of the final UTF-8 code point.
+  let i = buf.length - 1;
+  const minIdx = Math.max(0, buf.length - 4);
+  while (i > minIdx && (buf[i] & 0xc0) === 0x80) i--;
+  const lead = buf[i];
+  let expectedLen = 1;
+  if ((lead & 0x80) === 0x00) expectedLen = 1;
+  else if ((lead & 0xe0) === 0xc0) expectedLen = 2;
+  else if ((lead & 0xf0) === 0xe0) expectedLen = 3;
+  else if ((lead & 0xf8) === 0xf0) expectedLen = 4;
+  else return buf; // Stray continuation or invalid byte; leave unchanged.
+  const actualLen = buf.length - i;
+  return actualLen < expectedLen ? buf.subarray(0, i) : buf;
+}
+
 /**
  * Wraps Pi's local shell operations to bound how much output a single runaway
  * or long-running command can stream into Pi's temp log file, while keeping an
@@ -167,10 +184,10 @@ export function createBoundedShellOperations(
             execOptions.onData(data);
             return;
           }
-          const head = data.subarray(0, remaining);
-          const overflow = data.subarray(remaining);
+          const safeHead = stripTrailingIncompleteUtf8(data.subarray(0, remaining));
+          const overflow = Buffer.from(data.subarray(safeHead.length));
           bytesForwarded = maxBytes;
-          if (head.length > 0) execOptions.onData(head);
+          if (safeHead.length > 0) execOptions.onData(safeHead);
           overflowBytes += overflow.length;
           pushTail(overflow);
           return;
@@ -179,21 +196,36 @@ export function createBoundedShellOperations(
         pushTail(data);
       };
 
+      let execFailed = false;
       try {
         return await base.exec(command, cwd, {
           ...execOptions,
           onData: boundedOnData,
         });
+      } catch (error) {
+        execFailed = true;
+        throw error;
       } finally {
         if (overflowBytes > 0) {
           compactTail();
           const tail = tailChunks.length > 0 ? stripLeadingUtf8Continuation(tailChunks[0]) : Buffer.alloc(0);
           const omittedBytes = Math.max(0, overflowBytes - tail.length);
-          const notice = Buffer.from(
-            `\n\n[Alt Theory: command output exceeded ${formatSize(maxBytes)}; ${formatSize(omittedBytes)} omitted to limit disk usage.${tail.length > 0 ? " Showing final output below." : ""}]\n\n`,
-            "utf-8",
-          );
-          execOptions.onData(tail.length > 0 ? Buffer.concat([notice, tail]) : notice);
+          const payload = omittedBytes === 0
+            ? tail
+            : (() => {
+                const notice = Buffer.from(
+                  `\n\n[Alt Theory: command output exceeded ${formatSize(maxBytes)}; ${formatSize(omittedBytes)} omitted to limit disk usage.${tail.length > 0 ? " Showing final output below." : ""}]\n\n`,
+                  "utf-8",
+                );
+                return tail.length > 0 ? Buffer.concat([notice, tail]) : notice;
+              })();
+          if (payload.length > 0) {
+            try {
+              execOptions.onData(payload);
+            } catch (flushError) {
+              if (!execFailed) throw flushError;
+            }
+          }
         }
       }
     },
@@ -272,7 +304,7 @@ export function createCommandOutputRegistry(
 
   const recordPath = (filePath: string, now = Date.now()): boolean => {
     if (!isOwnedCommandOutputPath(filePath, tempDir)) return false;
-    ensureLoaded();
+    syncFromDisk();
     const resolved = resolve(filePath);
     const key = pathKey(resolved);
     if (entries.has(key)) return false;
@@ -292,7 +324,7 @@ export function createCommandOutputRegistry(
     }
   };
 
-  const sweep = (now = Date.now()): CommandOutputSweepResult => {
+  const sweepInternal = (now = Date.now(), protectKey?: string): CommandOutputSweepResult => {
     syncFromDisk();
     let dirty = false;
     let scanned = 0;
@@ -317,7 +349,7 @@ export function createCommandOutputRegistry(
         dirty = true;
         continue;
       }
-      if (activeKeys.has(key)) {
+      if (activeKeys.has(key) || (protectKey !== undefined && key === protectKey)) {
         const stats = statSync(entry.path, { throwIfNoEntry: false });
         if (stats?.isFile()) {
           totalBytes += stats.size;
@@ -371,6 +403,8 @@ export function createCommandOutputRegistry(
     return { scanned, removed, freedBytes, kept: entries.size };
   };
 
+  const sweep = (now = Date.now()): CommandOutputSweepResult => sweepInternal(now);
+
   return {
     markActive(filePath: string) {
       if (!isOwnedCommandOutputPath(filePath, tempDir)) return;
@@ -379,10 +413,11 @@ export function createCommandOutputRegistry(
     },
     markFinished(filePath: string) {
       if (!isOwnedCommandOutputPath(filePath, tempDir)) return;
-      activeKeys.delete(pathKey(filePath));
+      const key = pathKey(filePath);
+      activeKeys.delete(key);
       recordPath(filePath);
       if (entries.size > maxFiles) {
-        sweep();
+        sweepInternal(Date.now(), key);
         return;
       }
       // Opportunistically enforce total byte budget on heavy bursts (only runs
@@ -392,7 +427,7 @@ export function createCommandOutputRegistry(
         const stats = statSync(entry.path, { throwIfNoEntry: false });
         if (stats?.isFile()) estimatedBytes += stats.size;
       }
-      if (estimatedBytes > maxTotalBytes) sweep();
+      if (estimatedBytes > maxTotalBytes) sweepInternal(Date.now(), key);
     },
     sweep,
     trackedCount() {

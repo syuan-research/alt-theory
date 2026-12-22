@@ -29,14 +29,15 @@ test("createBoundedShellOperations passes normal output through untouched", asyn
   assert.equal(Buffer.concat(received).toString("utf-8"), "line 1\nline 2\n");
 });
 
-test("createBoundedShellOperations caps oversized output and preserves final tail", async () => {
+test("createBoundedShellOperations caps oversized output, respects UTF-8 boundaries, and preserves final tail", async () => {
   const base: BashOperations = {
     async exec(_command, _cwd, options) {
-      options.onData(Buffer.from("HEAD-START\n"));
+      // Multi-byte CJK + emoji intentionally straddle the 512-byte head cap.
+      options.onData(Buffer.from("HEAD-START-中文边界测试🚀".repeat(25) + "\n"));
       for (let i = 0; i < 200; i++) {
-        options.onData(Buffer.from(`noise-line-${String(i).padStart(4, "0")}-${"x".repeat(40)}\n`));
+        options.onData(Buffer.from(`noise-line-${String(i).padStart(4, "0")}-${"中".repeat(15)}\n`));
       }
-      options.onData(Buffer.from("FINAL-ERROR: exact failure marker\n"));
+      options.onData(Buffer.from("FINAL-ERROR: 最终错误标记🚀\n"));
       return { exitCode: 1 };
     },
   };
@@ -48,10 +49,26 @@ test("createBoundedShellOperations caps oversized output and preserves final tai
   assert.equal(res.exitCode, 1);
   const combined = Buffer.concat(received);
   const text = combined.toString("utf-8");
-  assert.ok(text.startsWith("HEAD-START\n"), "keeps leading output up to cap");
+  assert.ok(text.startsWith("HEAD-START-中文边界测试🚀"), "keeps leading output up to cap");
+  assert.ok(!text.includes("\uFFFD"), "does not split multi-byte UTF-8 characters at head or tail boundary");
   assert.ok(text.includes("omitted to limit disk usage"), "emits omission notice");
-  assert.ok(text.includes("FINAL-ERROR: exact failure marker"), "preserves final tail");
+  assert.ok(text.includes("FINAL-ERROR: 最终错误标记🚀"), "preserves final tail");
   assert.ok(combined.length < 1024, `total forwarded bytes (${combined.length}) stay strictly bounded`);
+
+  // Slightly over maxBytes (within tailBytes) must forward cleanly without a "0B omitted" banner.
+  const tinyOverflow = createBoundedShellOperations(
+    {
+      async exec(_command, _cwd, options) {
+        options.onData(Buffer.from("a".repeat(530)));
+        return { exitCode: 0 };
+      },
+    },
+    { maxBytes: 512, tailBytes: 64 },
+  );
+  const tinyReceived: Buffer[] = [];
+  await tinyOverflow.exec("tiny", process.cwd(), { onData: (chunk) => tinyReceived.push(Buffer.from(chunk)) });
+  const tinyText = Buffer.concat(tinyReceived).toString("utf-8");
+  assert.equal(tinyText, "a".repeat(530));
 });
 
 test("createBoundedShellOperations still flushes final tail when exec throws (abort/timeout)", async () => {
@@ -169,6 +186,16 @@ test("CommandOutputRegistry cleans expired and over-budget tracked files while p
     assert.equal(existsSync(recentNewer), false, "opportunistic eviction removes oldest non-active file");
     assert.equal(existsSync(burstFile), true, "newly finished file stays readable");
     assert.equal(existsSync(activeFile), true, "active file remains protected during opportunistic eviction");
+
+    // Even when active files alone already exceed maxTotalBytes, markFinished must never self-evict the just-finished file.
+    const heavyActive = join(fakeTemp, "pi-bash-6666666666666666.log");
+    const justFinished = join(fakeTemp, "pi-bash-7777777777777777.log");
+    writeFileSync(heavyActive, "x".repeat(1000));
+    writeFileSync(justFinished, "x".repeat(200));
+    reloaded.markActive(heavyActive);
+    reloaded.markActive(justFinished);
+    reloaded.markFinished(justFinished);
+    assert.equal(existsSync(justFinished), true, "just-finished file is protected from self-eviction");
   } finally {
     rmSync(dataDir, { recursive: true, force: true });
     rmSync(fakeTemp, { recursive: true, force: true });
