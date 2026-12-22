@@ -512,7 +512,7 @@ export function relatedKindLabel(kind: RelatedKind): string {
     fork: t("Branches"),
     subagent: t("Subagents"),
     side: t("BTW"),
-    advisor: t("Advisors"),
+    advisor: t("Agent Designers"),
   }[kind];
 }
 
@@ -523,7 +523,7 @@ export function listedOriginLabel(session: SessionSummary): string | null {
   if (!fork.listed) return null;
   if (fork.purpose === "subagent") return "From subagent";
   if (fork.purpose === "side") return "From BTW";
-  if (fork.purpose === "advisor") return "From advisor";
+  if (fork.purpose === "advisor") return "From Agent Designer";
   return null;
 }
 

@@ -4,7 +4,7 @@ const { basename, dirname, join, resolve } = require("node:path");
 /**
  * Desktop profile rules shared by electron/desktop.cjs and the CLI-side mirror
  * alt-theory-app/cli/desktop-profile.ts. The daily app uses ~/.alt-theory/data
- * and ~/.alt-theory/pi-agent. A second profile (the experiment Lab) passes
+ * and ~/.alt-theory/pi-agent. An isolated execution profile passes
  * --data-dir DIR: its data is DIR, its Pi config lives beside it in
  * <parent>/pi-agent, its Chromium user data lives in DIR/.electron-userdata,
  * and its protocol link scheme is alttheory-<parent folder name>.

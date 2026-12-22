@@ -564,8 +564,10 @@ interface ReclaimedRuntime {
 const SUBAGENT_CONCURRENCY = 10;
 /** Messages each way one approval allows between two conversations (owner 2026-10-12: default starting point). */
 const PEER_MESSAGE_ALLOWANCE = 5;
-/** The role an /advisor conversation starts with (agent-assets/role-presets). */
-export const ADVISOR_ROLE = "role-advisor";
+/** The role an /agent-designer conversation starts with (agent-assets/role-presets). */
+export const AGENT_DESIGNER_ROLE = "role-agent-designer";
+/** Legacy alias kept for compatibility with older callers and tests. */
+export const ADVISOR_ROLE = AGENT_DESIGNER_ROLE;
 export const PEER_ALLOW_MESSAGES = "Allow 5 messages each way";
 export const PEER_ALLOW_ALWAYS = "Always allow between these conversations";
 
@@ -3945,7 +3947,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     });
     writeJsonAtomic(join(this.requireSession(advisor.sessionId).manifest.recordsDir, "ui-alias.json"), {
       schemaVersion: 1,
-      alias: "Advisor",
+      alias: "Agent Designer",
       updatedAt: new Date().toISOString(),
     });
     return advisor;

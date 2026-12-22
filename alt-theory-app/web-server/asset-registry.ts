@@ -167,9 +167,12 @@ export function resolveRolePresetSlug(
   slug: string
 ): string | null {
   if (!/^[A-Za-z0-9][A-Za-z0-9._ -]*$/.test(slug)) return null;
-  for (const dir of [resolve(rolePresetsDir), ...extraRoleDirs]) {
-    const match = scanMarkdownAssets(dir).find((asset) => asset.slug === slug);
-    if (match) return match.path;
+  const candidates = slug === "role-advisor" ? [slug, "role-agent-designer"] : [slug];
+  for (const candidate of candidates) {
+    for (const dir of [resolve(rolePresetsDir), ...extraRoleDirs]) {
+      const match = scanMarkdownAssets(dir).find((asset) => asset.slug === candidate);
+      if (match) return match.path;
+    }
   }
   return null;
 }

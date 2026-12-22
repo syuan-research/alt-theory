@@ -402,9 +402,9 @@ test("explicitly requesting a subagent role overrides the parent's temporary rol
   }
 });
 
-test("advisor creation from a temporary-role parent uses the advisor preset", async () => {
+test("advisor creation from a temporary-role parent uses the agent-designer preset", async () => {
   const fixture = setupFixture();
-  writeFileSync(join(fixture.rolePresetsDir, "role-advisor.md"), "Advisor role", "utf-8");
+  writeFileSync(join(fixture.rolePresetsDir, "role-agent-designer.md"), "Agent Designer role", "utf-8");
   const roleFile = join(fixture.root, "draft-role.md");
   writeFileSync(roleFile, "DRAFT-ROLE: parent", "utf-8");
   const service = createTestService(fixture);
@@ -417,7 +417,7 @@ test("advisor creation from a temporary-role parent uses the advisor preset", as
     assert.equal(advisor.rolePresetFile, undefined);
     assert.ok(advisor.rolePresetSlug);
     const managed = managedOf(service, advisor.sessionId);
-    assert.match(managed.session.systemPrompt as string, /Advisor role/);
+    assert.match(managed.session.systemPrompt as string, /Agent Designer role/);
     assert.doesNotMatch(managed.session.systemPrompt as string, /DRAFT-ROLE/);
   } finally {
     await service.disposeAll();

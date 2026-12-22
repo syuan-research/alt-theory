@@ -51,10 +51,10 @@ export function useSlashCommands({
               immediate: true,
             },
             {
-              name: "advisor",
-              description: t("Open an advisor conversation on this one"),
-              // The advisor starts from this conversation's Session ID and
-              // any words typed after the command. Bare `/advisor` prefills
+              name: "agent-designer",
+              description: t("Open an Agent Designer conversation on this one"),
+              // Agent Designer starts from this conversation's Session ID and
+              // any words typed after the command. Bare `/agent-designer` prefills
               // the source reference in the draft instead of auto-running
               // without a user prompt.
               run: (args: string) => {
