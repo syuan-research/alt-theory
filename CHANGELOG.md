@@ -5,45 +5,39 @@
 
 ---
 
-## v2.4.0 — 2026-12-20
+## v2.4.0 — 2026-12-22
 
-This update lets other agent tools read and continue your Alt Theory conversations, combines background model settings under one helper model, adds Trash deletion and clearer approval prompts, and updates the built-in writing skills.
-
-### Coordination
-
-- Other local agent tools can now search and read your Alt Theory conversations and bookmarks, or send messages to an Alt Theory conversation from the command line.
-- Settings → Skills & Prompts → For other agents installs or updates a guide for your shared skills folder or detected tools (such as Claude Code, Codex, and Gemini CLI) in one click.
-- A separate Alt Theory Lab window and desktop shortcut keep experiments beside your everyday conversations, with their own conversation list, projects, and settings. External agents can launch titled runs, reopen a conversation or exact message from a link, and experiment with a temporary role file without changing installed roles.
-
-### Permissions and safety
-
-- When deleting drafts or old output folders, agents now move files to your computer's Trash instead of deleting them permanently.
-- Approval prompts now show a plain explanation alongside command details and let you add a reason when declining. Tool steps also display completed, failed, cancelled, and interrupted states clearly.
-
-### Models
-
-- Smart approval, auto-naming, and context compaction now share a single Helper model under Settings → General, with optional per-task overrides.
-
-### Interface
-
-- Bookmarks now use cleaner cards with a single-row filter bar, a card menu, and copy options; jumping to a message pins it in view.
-- Images in replies display inline and open larger when clicked, and the right-pane file tree adds search across the main folder. Clicking a desktop notification now brings the Alt Theory window to the front.
-- Conversation steps are easier to scan, with a brief summary above each run and elapsed time for long steps.
-- Conversations in Desks now offer the full conversation right-click menu. Hovering over a message, process summary, thinking block, or compression summary shows its local timestamp, and images replaced under the same filename refresh in replies and the right pane.
+2.4.0 Beta expands Alt’s writing capabilities with three new built-in skills for work documents, academic writing, and instructions for agents.
 
 ### Skills
 
-These three skills replace the previous editing skill and are used by default.
+Alt uses the skill that fits the task by default. You can also specify a different skill or writing style.
 
 - Added a readable prose skill for reports, memos, and plans that keeps structure clear, avoids patched rewrites, and trims filler.
 - Added an academic writing skill for manuscripts, chapters, and proposals supporting light edits, restructuring, and flow checks while keeping citations and notes intact.
 - Added a prompt and skill writing skill for drafting and refining prompts, roles, and skills without stacking defensive patches.
 
+### Coordination
+
+- Ask Alt to find and read conversations saved on your computer by Codex, Claude Code, and other supported apps without importing them. This is on by default. You can turn off “Search other apps’ local conversations” in Settings → General.
+- Other local agents can use the command line to search Alt Theory conversations, bookmarks, and annotations, read or export conversations, and send messages to continue a task. They can also give you a link that opens the original conversation at a specific message.
+- Under Settings → Skills & Prompts → For other agents, you can install or update the skill that connects Claude Code, Codex, Gemini CLI, and other tools to Alt Theory in one click.
+- Lab lets you compare models, prompts, or skills using the same conversation in a separate window. It’s off by default and can be enabled under Settings → Feature preview.
+
+### Models
+
+- Choosing a preset fills in the base URL and API type. To edit an existing model, expand just the one you want to change. Explanations beside image input and thinking effort help you decide whether to adjust them.
+- Choose a helper model once in Settings → General to use it for automatic naming, smart approval, and context compaction. You can still select a different model for smart approval or compaction summaries.
+
+### Permissions and safety
+
+- Select Explain to see a plain-language description of what a command will do and how it may affect your work. If you decline, you can tell Alt what to do instead without sending a separate message.
+- When deleting drafts or old output folders, agents now favor moving them to the system Trash so you can restore them.
+
 ### Other new and fixed
 
-- Opening a conversation from the list now uses its own desk by default (adjustable under Settings → General → New desk).
-- Fixed an issue where Markdown list markers were hidden in file previews and where the Continue button inside truncated replies was unstyled.
-- Added a Windows installer option alongside the portable folder build.
+- Click an image in a reply to enlarge it. You can search the main folder in the right pane by filename or path.
+- Windows users can choose an installer or the portable version.
 
 ## v2.3.0 — 2026-12-16
 

@@ -1,9 +1,11 @@
 **v2.4.0 Beta · 2026-12**
-- [Skills] Upgraded three built-in skills used by default: readable prose for work documents, academic writing and revision for manuscripts and proposals, and prompt and skill writing for agent instructions
-- [Coordination] Other local agent tools can now read and continue your Alt Theory conversations, with one-click setup under Settings → Skills & Prompts → For other agents
-- [Coordination] Added a separate Alt Theory Lab window with its own shortcut, titled runs, direct conversation and message links, and temporary role files for experiments without changing installed roles
-- [Interface] Conversations in Desks share the full conversation menu, hover timestamps show when messages and process steps were recorded, and images replaced under the same filename refresh in replies and the right pane
-- [Other new and fixed] Added a Windows installer alongside the portable folder build, with desktop and Start menu shortcuts; upgrading or uninstalling preserves your conversations and settings
+- [Skills] Alt now chooses among three new built-in writing skills by default. Readable prose helps organize reports, memos, and plans, integrate revisions, and trim filler
+- [Skills] Academic writing helps restructure early drafts, check the flow of an argument, or lightly polish near-final papers, books, and proposals while preserving citations and notes
+- [Skills] Prompt and skill writing helps you draft and revise prompts, roles, and skills by finding instructions agents may misunderstand and reducing the need for extra rules and exceptions
+- [Coordination] Other local agents can find, read, and continue Alt Theory conversations and link directly to the original messages. Install or update the skill that connects them in Settings → Skills & Prompts → For other agents
+- [Coordination] Ask Alt to find and read conversations saved locally by Codex, Claude Code, and other supported apps without importing them
+- [Models] Selecting a preset fills in the base URL and API type. Choose a helper model once for automatic naming, smart approval, and context compaction
+- [Other new and fixed] Windows users can choose an installer or the portable version
 
 **v2.3.0 Beta · 2026-12**
 - [Skills] Save recurring instructions as reusable prompts from conversations, bookmarks, or files, ask Alt to refine them, and pin prompts and personal skills to the Steer bar above the composer; Settings adds on-demand scanning for local skill folders and side-pane reading and editing
