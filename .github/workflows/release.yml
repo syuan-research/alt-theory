@@ -1,5 +1,13 @@
 name: Release
 on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag for a Mac retry
+        required: true
+      windows_run:
+        description: Original Release run ID with successful Windows artifacts
+        required: true
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
 
@@ -10,9 +18,10 @@ jobs:
   mac:
     uses: ./.github/workflows/build-macos.yml
     with:
-      tag: ${{ github.ref_name }}
+      tag: ${{ inputs.tag || github.ref_name }}
 
   windows:
+    if: github.event_name == 'push'
     runs-on: windows-2022
     timeout-minutes: 40
     steps:
@@ -35,27 +44,48 @@ jobs:
 
   publish:
     needs: [windows, mac]
+    if: >-
+      always() && needs.mac.result == 'success' &&
+      (needs.windows.result == 'success' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
           persist-credentials: false
+      - name: Match Windows build to the tagged source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WINDOWS_RUN: ${{ inputs.windows_run || github.run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$WINDOWS_RUN" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$WINDOWS_RUN" |
+            jq -e --arg sha "$(git rev-parse HEAD)" --arg tag "$RELEASE_TAG" '.event == "push" and .path == ".github/workflows/release.yml" and .head_sha == $sha and .head_branch == $tag'
       - uses: actions/download-artifact@v4
         with:
-          pattern: AltTheory-${{ github.ref_name }}-*
+          name: AltTheory-${{ env.RELEASE_TAG }}-win
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.windows_run || github.run_id }}
           path: assets
-          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: AltTheory-${{ env.RELEASE_TAG }}-mac
+          path: assets
       - name: Publish both platforms together
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag="$GITHUB_REF_NAME"
+          tag="$RELEASE_TAG"
           version="${tag#v}"
-          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
-          [[ "$(git ls-remote origin "refs/tags/$tag" | cut -f1)" == "$GITHUB_SHA" ]]
+          [[ "$(git ls-remote origin "refs/tags/$tag" | cut -f1)" == "$(git rev-parse HEAD)" ]]
+          grep -Fx "Commit: $(git rev-parse HEAD)" assets/BUILD-INFO-mac.txt
           node scripts/release/release.cjs "$version" --notes > "$RUNNER_TEMP/page.md"
           files=(assets/AltTheory-"$version"-{win.zip,win-setup.exe,mac.zip} assets/BUILD-INFO-{win,mac}.txt)
           for file in "${files[@]}"; do test -s "$file"; done
