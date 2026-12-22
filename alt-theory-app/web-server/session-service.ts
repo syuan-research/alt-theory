@@ -75,6 +75,7 @@ import {
 } from "./asset-registry.js";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { clampPromptCacheKey } from "../core/prompt-cache-continuity.js";
+import { commandCodeSessionHeaders } from "../core/command-code-headers.js";
 import { canonicalPathKey, isPathInside, samePath, verdict } from "../core/path-verdict.js";
 import { type Root } from "../core/root-policy.js";
 import {
@@ -3500,7 +3501,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         const [step] = buildAuxiliaryChain(runtime, [selected]);
         if (!step || (step.model.provider === ctx.model.provider && step.model.id === ctx.model.id)) return;
         const result = await runAuxiliaryChain([step], ({ model }) => compactWithPi(
-          event.preparation, model, undefined, undefined, event.customInstructions,
+          event.preparation, model, undefined, commandCodeSessionHeaders(model.baseUrl, sessionId), event.customInstructions,
           AbortSignal.any([event.signal, AbortSignal.timeout(60_000)]),
           undefined, (selectedModel, context, options) => runtime.streamSimple(selectedModel, context, options),
         ), { signal: event.signal });
@@ -3768,6 +3769,10 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     accept: (text: string) => T | null,
   ): Promise<{ value: T; step: AuxiliaryStep } | { failure: string }> {
     return runAuxiliaryChain(steps, async (step) => {
+        const sessionId = managed.manifest.sessionId;
+        const headers = /^https:\/\/opencode\.ai\//i.test(step.model.baseUrl)
+          ? { "x-opencode-session": sessionId }
+          : commandCodeSessionHeaders(step.model.baseUrl, sessionId);
         const reply = await managed.session.modelRuntime.completeSimple(
           step.model,
           {
@@ -3780,10 +3785,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
             maxTokens: 4096,
             maxRetries: 0,
             timeoutMs: request.timeoutMs,
-            ...(/^https:\/\/opencode\.ai\//i.test(step.model.baseUrl) ? {
-              sessionId: managed.manifest.sessionId,
-              headers: { "x-opencode-session": managed.manifest.sessionId },
-            } : {}),
+            ...(headers ? { sessionId, headers } : {}),
             ...(request.signal ? { signal: request.signal } : {}),
           },
         );

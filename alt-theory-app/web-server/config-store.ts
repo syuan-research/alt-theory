@@ -29,6 +29,7 @@ import {
   type BuiltinProvider,
 } from "@earendil-works/pi-ai/providers/all";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+import { randomUUID } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -37,6 +38,7 @@ import {
 } from "fs";
 import { dirname, join, resolve } from "path";
 import { ensureLocalModeDefaults } from "./local-mode-paths.js";
+import { commandCodeSessionHeaders } from "../core/command-code-headers.js";
 import { writeJsonAtomic } from "../core/data-dir.js";
 import { PROVIDER_AUTH_IDS } from "./provider-auth.js";
 import { resolveThinkingLevel } from "./thinking-level.js";
@@ -1750,6 +1752,8 @@ export async function testProviderConnectionFromDraft(
   if (isOpenCodeGoBaseUrl(input.baseUrl)) {
     headers["x-opencode-session"] = "alt-theory-connection-test";
     headers["User-Agent"] = "AltTheory";
+  } else {
+    Object.assign(headers, commandCodeSessionHeaders(input.baseUrl, randomUUID()));
   }
   if (apiKey) {
     if (

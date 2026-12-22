@@ -16,6 +16,7 @@ import {
   getRuntimeModelConfig,
   listProviders,
   normalizeModelListPayload,
+  testProviderConnectionFromDraft,
   upsertProvider,
 } from "./config-store.js";
 
@@ -44,6 +45,26 @@ function piThinkingLevels(entry: Record<string, unknown>) {
     thinkingLevelMap: entry.thinkingLevelMap,
   } as unknown as Model<any>);
 }
+
+test("Command Code connection test shares a session ID across its completion probes", async (t) => {
+  const sessionIds: Array<string | null> = [];
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    sessionIds.push(new Headers(init.headers).get("CommandCode-Session-Id"));
+    return new Response(null, { status: sessionIds.length === 1 ? 404 : 200 });
+  });
+
+  await testProviderConnectionFromDraft(tmpdir(), {
+    provider: "saved-plan",
+    baseUrl: "https://api.commandcode.ai/provider/v1/",
+    api: "openai-responses",
+    apiKey: "test-key",
+    modelId: "test-model",
+  });
+
+  assert.equal(sessionIds.length, 2);
+  assert.ok(sessionIds[0]);
+  assert.equal(sessionIds[0], sessionIds[1]);
+});
 
 test("provider save completes after the key is durable even when catalog refresh stalls", async (t) => {
   const agentDir = mkdtempSync(join(tmpdir(), "alt-theory-provider-save-"));

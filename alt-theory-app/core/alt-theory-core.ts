@@ -32,6 +32,7 @@ import { mkdir, writeFile } from "fs/promises";
 import { dirname, join, resolve, sep } from "path";
 import { createApprover } from "./approval-ask.js";
 import { CODEX_IMAGE_TOOL, createCodexImageTool, hasCodexImageLogin } from "./codex-image.js";
+import { commandCodeSessionHeaders } from "./command-code-headers.js";
 import {
   createSecurityExtension,
   type SecurityAuditEntry,
@@ -685,10 +686,13 @@ async function createAltTheorySessionWithManager(
             display: false,
           } };
         });
-        // Custom provider names bypass Pi's built-in OpenCode header wrapper.
         pi.on("before_provider_headers", (event, context) => {
-          if (/^https:\/\/opencode\.ai\//i.test(context.model?.baseUrl ?? "")) {
+          const baseUrl = context.model?.baseUrl;
+          // Custom provider names bypass Pi's built-in OpenCode header wrapper.
+          if (/^https:\/\/opencode\.ai\//i.test(baseUrl ?? "")) {
             event.headers["x-opencode-session"] = sessionId;
+          } else {
+            Object.assign(event.headers, commandCodeSessionHeaders(baseUrl, sessionId));
           }
         });
       },
