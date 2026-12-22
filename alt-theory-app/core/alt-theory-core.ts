@@ -38,6 +38,7 @@ import {
   type SecurityExtensionOptions,
 } from "./security-extension.js";
 import { createSessionShellTool, selectSessionShell } from "./session-shell.js";
+import type { CommandOutputLifecycle } from "./command-output-lifecycle.js";
 import { osTrashItem } from "./os-trash.js";
 import { createMoveToTrashToolDefinition, MOVE_TO_TRASH_TOOL } from "./trash-tool.js";
 import {
@@ -256,6 +257,8 @@ export interface AltTheoryConfig extends SessionDirectories {
   parsePowerShell?: SecurityExtensionOptions["parsePowerShell"];
   /** The system temp folder's spellings; default: the OS temp folder (and /tmp outside Windows). */
   tempDirs?: string[];
+  /** Shared lifecycle tracker for Alt Theory's own command temp output files. */
+  commandOutputLifecycle?: CommandOutputLifecycle;
   /**
    * User-enabled external skill paths (files or directories), resolved by the
    * app settings layer (spec §6.1). Snapshot at session open; settings
@@ -871,7 +874,9 @@ async function createAltTheorySessionWithManager(
     await guardedWrites.writeImage(path, bytes);
   }) : undefined;
   sessionOpts.customTools = [
-    createSessionShellTool(cwd, commandShell, settingsManager.getShellCommandPrefix()),
+    createSessionShellTool(cwd, commandShell, settingsManager.getShellCommandPrefix(), {
+      outputLifecycle: config.commandOutputLifecycle,
+    }),
     createWriteToolDefinition(cwd, {
       operations: guardedWrites,
     }),

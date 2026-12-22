@@ -51,6 +51,10 @@ import {
   type SmartApprovalSetting,
 } from "../core/alt-theory-core.js";
 import {
+  createCommandOutputRegistry,
+  type CommandOutputLifecycle,
+} from "../core/command-output-lifecycle.js";
+import {
   allocateReadableSessionId,
   createSessionDirs,
   getSessionDirs,
@@ -669,7 +673,11 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     );
   }
 
-  constructor(private readonly config: SessionServiceConfig) {}
+  readonly commandOutputLifecycle: CommandOutputLifecycle;
+
+  constructor(private readonly config: SessionServiceConfig) {
+    this.commandOutputLifecycle = createCommandOutputRegistry({ dataDir: config.dataDir });
+  }
 
   private resolveRuntimeModelConfig(): RuntimeModelConfig {
     return (
@@ -3463,6 +3471,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       skillsDir: this.config.skillsDir,
       trustedReadRoots: this.config.trustedReadRoots,
       dataDir: this.config.dataDir,
+      commandOutputLifecycle: this.commandOutputLifecycle,
       readCommandAllowlist: () =>
         readAppSettings(this.config.dataDir).commandAllowlist ?? [],
       runLabel: this.config.runLabel,
