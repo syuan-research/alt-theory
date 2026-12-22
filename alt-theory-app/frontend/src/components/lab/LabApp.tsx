@@ -22,7 +22,10 @@ import {
   listLabExperiments,
   removeLabMaterial,
   removeLabStartPoint,
+  runLabBatch,
   updateLabExperiment,
+  updateLabPlan,
+  type LabAttempt,
   type LabCatalog,
   type LabExperimentDetail,
   type LabExperimentListItem,
@@ -34,6 +37,7 @@ import {
   type LabSessionRead,
 } from "@/api/lab";
 import { onLabTarget, openProfileSession, takeLabTarget } from "@/lib/native";
+import { LabChatPane, type LabCitationItem, type LabJumpTarget } from "./LabChatPane";
 import { LabPlanView } from "./LabPlanView";
 import { LabResultsView } from "./LabResultsView";
 import "./LabApp.css";
@@ -57,7 +61,11 @@ export function LabApp() {
   const [loadingExp, setLoadingExp] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [centerTab, setCenterTab] = useState<CenterTab>("materials");
+  const [rightTab, setRightTab] = useState<"chat" | "notes">("chat");
   const [runningCount, setRunningCount] = useState(0);
+  const [activeAttempt, setActiveAttempt] = useState<LabAttempt | null>(null);
+  const [queuedCitations, setQueuedCitations] = useState<LabCitationItem[]>([]);
+  const [focusTarget, setFocusTarget] = useState<LabJumpTarget | null>(null);
 
   // Selected material & loaded transcript
   const [selectedMaterialId, setSelectedMaterialId] = useState<string | null>(null);
@@ -308,6 +316,78 @@ export function LabApp() {
     setDetail((prev) => (prev ? { ...prev, plan } : prev));
   };
 
+  const handleCiteToChat = useCallback((citation: Omit<LabCitationItem, "id">) => {
+    setQueuedCitations((prev) => [
+      ...prev,
+      { ...citation, id: `cite-${Date.now()}-${Math.random().toString(36).slice(2, 6)}` },
+    ]);
+    setRightTab("chat");
+  }, []);
+
+  const handleJumpToTarget = useCallback((target: LabJumpTarget) => {
+    if (target.attemptId) {
+      setCenterTab("results");
+      setFocusTarget({ ...target });
+    }
+  }, []);
+
+  const handleRerunAttempt = useCallback(
+    async (attempt: LabAttempt) => {
+      if (!activeExpId) return;
+      try {
+        await runLabBatch(activeExpId, [attempt.planItemId]);
+        void refreshDetail(activeExpId, true);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [activeExpId, refreshDetail],
+  );
+
+  const handleIterateAttempt = useCallback(
+    async (attempt: LabAttempt) => {
+      if (!detail) return;
+      const srcItem = detail.plan.items.find((i) => i.id === attempt.planItemId);
+      const nextItem = srcItem
+        ? {
+            ...srcItem,
+            id: "",
+            label: `${srcItem.label} (v2)`,
+            enabled: true,
+            overrides: { ...srcItem.overrides },
+            createdAt: "",
+            updatedAt: "",
+          }
+        : {
+            id: "",
+            label: `${attempt.label} (v2)`,
+            enabled: true,
+            prompt: attempt.effectiveConfig.prompt,
+            overrides: {
+              model: attempt.effectiveConfig.model,
+              rolePresetSlug: attempt.effectiveConfig.rolePresetSlug,
+              skill: attempt.effectiveConfig.skill,
+              appContextFile: attempt.effectiveConfig.appContextFile,
+              skillDirs: attempt.effectiveConfig.skillDirs,
+              onlySkills: attempt.effectiveConfig.onlySkills,
+            },
+            createdAt: "",
+            updatedAt: "",
+          };
+      try {
+        const { plan: next } = await updateLabPlan(detail.meta.id, {
+          expectedRevision: detail.plan.revision,
+          items: [...detail.plan.items, nextItem],
+        });
+        setDetail((prev) => (prev ? { ...prev, plan: next } : prev));
+        setCenterTab("plan");
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [detail],
+  );
+
   const jumpToRow = (rowId: string) => {
     setCenterTab("materials");
     setHighlightedRow(rowId);
@@ -519,7 +599,14 @@ export function LabApp() {
                   onError={setError}
                 />
               ) : centerTab === "results" ? (
-                <LabResultsView detail={detail} />
+                <LabResultsView
+                  detail={detail}
+                  focusTarget={focusTarget}
+                  onActiveAttemptChange={setActiveAttempt}
+                  onCiteToChat={handleCiteToChat}
+                  onRerunAttempt={(att) => void handleRerunAttempt(att)}
+                  onIterateAttempt={(att) => void handleIterateAttempt(att)}
+                />
               ) : !selectedMaterial ? (
                 <div className="lab-transcript">
                   <h2 style={{ margin: "0 0 8px", fontSize: 18 }}>{detail.meta.title}</h2>
@@ -635,6 +722,22 @@ export function LabApp() {
                                   >
                                     Continue after
                                   </button>
+                                  <button
+                                    type="button"
+                                    className="lab-btn ghost sm"
+                                    onClick={() => {
+                                      const sel = window.getSelection()?.toString().trim();
+                                      handleCiteToChat({
+                                        label: `${selectedMaterial.title?.slice(0, 22) || selectedMaterial.sessionId} · ${row.row}`,
+                                        materialId: selectedMaterial.id,
+                                        rowId: row.row,
+                                        quote: sel || (row.fullText ?? row.text).slice(0, 280),
+                                      });
+                                    }}
+                                    title="Cite this passage to the right-pane conversation"
+                                  >
+                                    <i className="ph ph-quotes" />
+                                  </button>
                                 </div>
                               </div>
                               <div className="lab-row-body">{row.fullText ?? row.text}</div>
@@ -650,10 +753,25 @@ export function LabApp() {
           )}
         </main>
 
-        {/* Right column: Start Points & Experiment Notes (Stage 3 embeds live Alt Theory chat here) */}
+        {/* Right column: Live Alt Theory Conversation (default) + Start Points & Notes */}
         <aside className="lab-col lab-right">
-          <div className="lab-section-head">
-            <span>Start Points &amp; Notes</span>
+          <div className="lab-section-head" style={{ padding: "6px 10px" }}>
+            <div style={{ display: "flex", gap: 4 }}>
+              <button
+                type="button"
+                className={`lab-btn sm ${rightTab === "chat" ? "primary" : "ghost"}`}
+                onClick={() => setRightTab("chat")}
+              >
+                Chat
+              </button>
+              <button
+                type="button"
+                className={`lab-btn sm ${rightTab === "notes" ? "primary" : "ghost"}`}
+                onClick={() => setRightTab("notes")}
+              >
+                Notes{selectedMaterial?.startPoints.length ? ` (${selectedMaterial.startPoints.length})` : ""}
+              </button>
+            </div>
             {detail ? (
               <button
                 type="button"
@@ -665,79 +783,101 @@ export function LabApp() {
               </button>
             ) : null}
           </div>
-          <div className="lab-scroll">
-            {detail ? (
-              <>
-                <div className="lab-card">
-                  <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6, color: "#55575c" }}>
-                    Experiment Goal
-                  </div>
-                  <textarea
-                    className="lab-textarea"
-                    rows={3}
-                    placeholder="What are you comparing or trying to improve?"
-                    defaultValue={detail.meta.description ?? ""}
-                    key={detail.meta.id}
-                    onBlur={(e) => {
-                      const nextDesc = e.target.value;
-                      if (nextDesc !== (detail.meta.description ?? "")) {
-                        void updateLabExperiment(detail.meta.id, { description: nextDesc }).then(({ meta }) =>
-                          setDetail((prev) => (prev ? { ...prev, meta } : prev)),
-                        );
-                      }
-                    }}
-                  />
-                </div>
-
-                {selectedMaterial ? (
+          {rightTab === "chat" ? (
+            <LabChatPane
+              contextSnapshot={{
+                experimentId: detail?.meta.id,
+                experimentTitle: detail?.meta.title,
+                planRevision: detail?.plan.revision,
+                activeTab: centerTab,
+                selectedMaterialLabel: selectedMaterial?.title || selectedMaterial?.sessionId,
+                selectedAttemptId: centerTab === "results" ? activeAttempt?.attemptId : undefined,
+                selectedAttemptLabel: centerTab === "results" ? activeAttempt?.label : undefined,
+              }}
+              queuedCitations={queuedCitations}
+              onRemoveCitation={(id) => setQueuedCitations((prev) => prev.filter((c) => c.id !== id))}
+              onClearCitations={() => setQueuedCitations([])}
+              onJumpToTarget={handleJumpToTarget}
+              onLabMutated={() => {
+                if (activeExpId) void refreshDetail(activeExpId, true);
+                void refreshList(activeExpId);
+              }}
+            />
+          ) : (
+            <div className="lab-scroll">
+              {detail ? (
+                <>
                   <div className="lab-card">
-                    <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8, color: "#55575c" }}>
-                      Candidate Start Points ({selectedMaterial.startPoints.length})
+                    <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6, color: "#55575c" }}>
+                      Experiment Goal
                     </div>
-                    {selectedMaterial.startPoints.length === 0 ? (
-                      <div style={{ fontSize: 12.5, color: "#7a7d84" }}>
-                        Mark “Retry from here” or “Continue after” on any message in the transcript.
-                      </div>
-                    ) : (
-                      selectedMaterial.startPoints.map((sp) => (
-                        <div
-                          key={sp.id}
-                          style={{
-                            padding: "7px 9px",
-                            borderRadius: 7,
-                            border: "1px solid rgba(0,0,0,0.08)",
-                            marginBottom: 6,
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                            gap: 6,
-                          }}
-                        >
-                          <button
-                            type="button"
-                            className="lab-btn ghost sm"
-                            style={{ padding: 0, textAlign: "left" }}
-                            onClick={() => sp.rowId && jumpToRow(sp.rowId)}
-                          >
-                            <span>{sp.label}</span>
-                          </button>
-                          <button
-                            type="button"
-                            className="lab-btn ghost sm"
-                            onClick={() => void handleRemoveStartPoint(selectedMaterial.id, sp.id)}
-                          >
-                            <i className="ph ph-x" />
-                          </button>
-                        </div>
-                      ))
-                    )}
+                    <textarea
+                      className="lab-textarea"
+                      rows={3}
+                      placeholder="What are you comparing or trying to improve?"
+                      defaultValue={detail.meta.description ?? ""}
+                      key={detail.meta.id}
+                      onBlur={(e) => {
+                        const nextDesc = e.target.value;
+                        if (nextDesc !== (detail.meta.description ?? "")) {
+                          void updateLabExperiment(detail.meta.id, { description: nextDesc }).then(({ meta }) =>
+                            setDetail((prev) => (prev ? { ...prev, meta } : prev)),
+                          );
+                        }
+                      }}
+                    />
                   </div>
-                ) : null}
-              </>
-            ) : (
-              <div className="lab-empty">Select an experiment to view its notes and candidate start points.</div>
-            )}
-          </div>
+
+                  {selectedMaterial ? (
+                    <div className="lab-card">
+                      <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8, color: "#55575c" }}>
+                        Candidate Start Points ({selectedMaterial.startPoints.length})
+                      </div>
+                      {selectedMaterial.startPoints.length === 0 ? (
+                        <div style={{ fontSize: 12.5, color: "#7a7d84" }}>
+                          Mark “Retry from here” or “Continue after” on any message in the transcript.
+                        </div>
+                      ) : (
+                        selectedMaterial.startPoints.map((sp) => (
+                          <div
+                            key={sp.id}
+                            style={{
+                              padding: "7px 9px",
+                              borderRadius: 7,
+                              border: "1px solid rgba(0,0,0,0.08)",
+                              marginBottom: 6,
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              gap: 6,
+                            }}
+                          >
+                            <button
+                              type="button"
+                              className="lab-btn ghost sm"
+                              style={{ padding: 0, textAlign: "left" }}
+                              onClick={() => sp.rowId && jumpToRow(sp.rowId)}
+                            >
+                              <span>{sp.label}</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="lab-btn ghost sm"
+                              onClick={() => void handleRemoveStartPoint(selectedMaterial.id, sp.id)}
+                            >
+                              <i className="ph ph-x" />
+                            </button>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  ) : null}
+                </>
+              ) : (
+                <div className="lab-empty">Select an experiment to view its notes and candidate start points.</div>
+              )}
+            </div>
+          )}
         </aside>
       </div>
 

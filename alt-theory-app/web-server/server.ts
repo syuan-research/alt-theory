@@ -202,6 +202,7 @@ import {
 import { ExperimentService } from "./lab-store.js";
 import { ProfileBridge } from "./profile-bridge.js";
 import { LabRunner } from "./lab-runner.js";
+import { createLabTools } from "./lab-tools.js";
 import { createLabRoutes } from "./lab-routes.js";
 
 ensureLocalModeDefaults();
@@ -2730,6 +2731,12 @@ function assembleAltTheoryServer(
   const labExperiments = new ExperimentService();
   const labProfiles = new ProfileBridge();
   const labRunner = new LabRunner({ experiments: labExperiments, profiles: labProfiles, dailyFacade: facade });
+  const isIsolatedServer = resolve(dataDir).toLowerCase() === resolve(labProfiles.dataDirFor("isolated")).toLowerCase();
+  if (!isIsolatedServer) {
+    sessionService.setExtraLeadToolsProvider(() =>
+      createLabTools({ experiments: labExperiments, runner: labRunner, profiles: labProfiles }),
+    );
+  }
   app.use("/api/lab", createLabRoutes({
     experiments: labExperiments,
     profiles: labProfiles,

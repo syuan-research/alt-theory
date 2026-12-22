@@ -730,6 +730,12 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
 
   readonly commandOutputLifecycle: CommandOutputLifecycle;
 
+  private extraLeadToolsProvider?: () => ToolDefinition[];
+
+  setExtraLeadToolsProvider(provider: () => ToolDefinition[]): void {
+    this.extraLeadToolsProvider = provider;
+  }
+
   constructor(private readonly config: SessionServiceConfig) {
     this.commandOutputLifecycle = createCommandOutputRegistry({ dataDir: config.dataDir });
   }
@@ -3699,8 +3705,12 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         ],
       };
     }
+    const dirs = getSessionDirs(this.config.dataDir, sessionId);
+    const header = dirs ? readV4SessionHeader(dirs.recordsDir) : null;
+    const isBackground = header?.externalOrigin?.listVisibility === "background";
+    const extraLeadTools = !isBackground && this.extraLeadToolsProvider ? this.extraLeadToolsProvider() : [];
     return {
-      extraTools: [...createAgentTeamTools(this, sessionId, "lead", roleIds), ...historyTools, documentTool],
+      extraTools: [...createAgentTeamTools(this, sessionId, "lead", roleIds), ...historyTools, documentTool, ...extraLeadTools],
       extraPromptSections: [
         LEAD_DELEGATION_PROMPT_SECTION,
         formatSubagentConfigForPrompt(subagentConfig, roleIds),

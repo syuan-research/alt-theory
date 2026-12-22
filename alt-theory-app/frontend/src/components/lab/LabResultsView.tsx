@@ -29,7 +29,13 @@ interface LabResultsViewProps {
     quote: string;
   }) => void;
   /** Optional external jump target (e.g. clicking a citation in right-pane chat). */
-  focusTarget?: { attemptId: string; rowId?: string; artifactPath?: string } | null;
+  focusTarget?: { attemptId?: string; rowId?: string; artifactPath?: string } | null;
+  /** Reports currently viewed attempt to update the right-pane Context Pill. */
+  onActiveAttemptChange?: (attempt: LabAttempt | null) => void;
+  /** Stage 5: Re-run this attempt's condition (e.g. after editing a Skill or instruction). */
+  onRerunAttempt?: (attempt: LabAttempt) => void;
+  /** Stage 5: Duplicate this condition into the Plan as a new variant to iterate and compare. */
+  onIterateAttempt?: (attempt: LabAttempt) => void;
 }
 
 type ReaderSubTab = "deliverable" | "transcript" | "config";
@@ -203,22 +209,33 @@ function AttemptPane({
 
         {attempt.artifacts.length > 0 ? (
           <div style={{ marginBottom: 14 }}>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 8 }}>
-              {attempt.artifacts.map((art) => (
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 6, marginBottom: 8 }}>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                {attempt.artifacts.map((art) => (
+                  <button
+                    key={art.relativePath}
+                    type="button"
+                    className={`lab-mark-chip ${activeArtifact?.relativePath === art.relativePath ? "active" : ""}`}
+                    style={
+                      activeArtifact?.relativePath === art.relativePath
+                        ? { background: "#1f1e1a", color: "#fff", borderColor: "#1f1e1a" }
+                        : undefined
+                    }
+                    onClick={() => onSelectArtifact(art.relativePath)}
+                  >
+                    {art.relativePath}
+                  </button>
+                ))}
+              </div>
+              {onCiteToChat && activeArtifact ? (
                 <button
-                  key={art.relativePath}
                   type="button"
-                  className={`lab-mark-chip ${activeArtifact?.relativePath === art.relativePath ? "active" : ""}`}
-                  style={
-                    activeArtifact?.relativePath === art.relativePath
-                      ? { background: "#1f1e1a", color: "#fff", borderColor: "#1f1e1a" }
-                      : undefined
-                  }
-                  onClick={() => onSelectArtifact(art.relativePath)}
+                  className="lab-btn ghost sm"
+                  onClick={() => handleCiteSelection(undefined, `Artifact: ${activeArtifact.relativePath}`)}
                 >
-                  {art.relativePath}
+                  <i className="ph ph-quotes" /> Cite Artifact
                 </button>
-              ))}
+              ) : null}
             </div>
             {activeArtifact ? (
               <ArtifactPreview expId={detail.meta.id} attemptId={attempt.attemptId} artifact={activeArtifact} />
@@ -487,7 +504,14 @@ function AttemptPane({
   );
 }
 
-export function LabResultsView({ detail, onCiteToChat, focusTarget }: LabResultsViewProps) {
+export function LabResultsView({
+  detail,
+  onCiteToChat,
+  focusTarget,
+  onActiveAttemptChange,
+  onRerunAttempt,
+  onIterateAttempt,
+}: LabResultsViewProps) {
   const attempts = useMemo(() => [...detail.attempts].reverse(), [detail.attempts]);
   const [selectedId, setSelectedId] = useState<string | null>(attempts[0]?.attemptId ?? null);
   const [compareId, setCompareId] = useState<string | null>(null);
@@ -513,6 +537,10 @@ export function LabResultsView({ detail, onCiteToChat, focusTarget }: LabResults
 
   const primaryAttempt = attempts.find((a) => a.attemptId === selectedId) ?? attempts[0] ?? null;
   const secondaryAttempt = attempts.find((a) => a.attemptId === compareId) ?? attempts[1] ?? null;
+
+  useEffect(() => {
+    onActiveAttemptChange?.(primaryAttempt);
+  }, [primaryAttempt, onActiveAttemptChange]);
 
   if (attempts.length === 0) {
     return (
@@ -563,16 +591,41 @@ export function LabResultsView({ detail, onCiteToChat, focusTarget }: LabResults
                         ? "#dc2626"
                         : att.status === "running"
                           ? "#2563eb"
-                          : "#9aa0a6",
+                          : att.status === "awaiting_approval"
+                            ? "#d97706"
+                            : att.status === "interrupted"
+                              ? "#ea580c"
+                              : "#9aa0a6",
                 }}
               />
               {att.label}
+              {att.configDiffs && att.configDiffs.length > 0 ? " *" : ""}
               {att.boundaryEvents.length > 0 ? ` (${att.boundaryEvents.length}!)` : ""}
             </button>
           ))}
         </div>
 
         <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          {primaryAttempt && onRerunAttempt ? (
+            <button
+              type="button"
+              className="lab-btn sm"
+              onClick={() => onRerunAttempt(primaryAttempt)}
+              title="Re-run this condition (e.g. after editing a Skill or instruction)"
+            >
+              <i className="ph ph-arrow-clockwise" /> Re-run
+            </button>
+          ) : null}
+          {primaryAttempt && onIterateAttempt ? (
+            <button
+              type="button"
+              className="lab-btn sm"
+              onClick={() => onIterateAttempt(primaryAttempt)}
+              title="Duplicate this condition into the Plan to tweak Skill/prompt and compare"
+            >
+              <i className="ph ph-git-branch" /> Iterate
+            </button>
+          ) : null}
           {viewMode !== "table" ? (
             <>
               <button
