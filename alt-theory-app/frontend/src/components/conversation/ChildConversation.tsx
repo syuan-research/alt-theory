@@ -61,7 +61,7 @@ function ChildPane({ sessionId }: { sessionId: string }) {
   const conversation = useConversationContext();
   const actions = useTranscriptActions();
   const parts = useTurnParts();
-  const { messages, isRunning: running } = conversation;
+  const { messages, isRunning: running, serverRunning } = conversation;
   const { containerRef: messagesRef, onScroll } = useStickToBottom([messages, parts]);
   const earlier = useEarlierRows(messagesRef, messages, conversation);
   useFindTarget(messagesRef, earlier.findSpec);
@@ -92,7 +92,7 @@ function ChildPane({ sessionId }: { sessionId: string }) {
     () => latestMessageIndexes(messages),
     [messages],
   );
-  const turnTiming = useTurnTiming(sessionId, running);
+  const turnTiming = useTurnTiming(sessionId, serverRunning);
 
   return (
     <div className="child-conv panel">
@@ -117,7 +117,7 @@ function ChildPane({ sessionId }: { sessionId: string }) {
           turnDurationMs={!running ? turnTiming.lastMs : null}
         />
         <StreamPartsView parts={parts} />
-        <RunFooter isRunning={running} runningSince={turnTiming.runningSince} />
+        <RunFooter isRunning={serverRunning} runningSince={turnTiming.runningSince} />
         {marks.menu}
       </div>
 

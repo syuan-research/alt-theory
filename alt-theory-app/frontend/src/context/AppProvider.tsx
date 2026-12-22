@@ -37,7 +37,7 @@ import {
 } from "@/api/workspaces";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { pruneDrafts, setDraftScope } from "@/lib/draft";
-import { stepActivity, type ActivityChange, type ActivityMap, type ActivityMessage } from "@/lib/listActivity";
+import { stepActivity, stepTurnRuns, type ActivityChange, type ActivityMap, type ActivityMessage } from "@/lib/listActivity";
 import { reportStartupReady } from "@/lib/native";
 import { buildSessionIndex, type SessionIndex } from "@/lib/sessionList";
 
@@ -348,14 +348,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const applyActivity = useCallback(
     (message: ActivityMessage): ActivityChange[] => {
       const { next, changes } = stepActivity(activityRef.current, message);
-      for (const { sessionId, before, now } of changes) {
-        const activeBefore = before === "running" || before === "awaiting-approval";
-        const activeNow = now === "running" || now === "awaiting-approval";
-        if (!activeBefore && activeNow) noteTurnStarted(sessionId);
-        else if (activeBefore && !activeNow) {
-          const startedAt = turnRunsRef.current[sessionId]?.startedAt;
-          setTurnRun(sessionId, { startedAt: null, durationMs: startedAt != null ? Date.now() - startedAt : null });
-        }
+      const nextRuns = stepTurnRuns(turnRunsRef.current, message, next, changes, Date.now());
+      if (nextRuns !== turnRunsRef.current) {
+        turnRunsRef.current = nextRuns;
+        setTurnRuns(nextRuns);
       }
       if (message.type === "activity_snapshot") {
         const snapshot = message.payload.subagentDispatches ?? {};
@@ -397,7 +393,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (listMoved || turnMoved) refreshSoon();
       return changes;
     },
-    [refreshSoon, noteTurnStarted, setTurnRun],
+    [refreshSoon],
   );
   const listed = useMemo(() => {
     if (!activity) return sessions;

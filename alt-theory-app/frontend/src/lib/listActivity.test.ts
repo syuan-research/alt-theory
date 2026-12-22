@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { alertsFor, stepActivity, conversationState } from "./listActivity.ts";
+import { alertsFor, stepActivity, stepTurnRuns, conversationState } from "./listActivity.ts";
 
 test("the first picture is the baseline; each change after it says what moved", () => {
   const first = stepActivity(null, { type: "activity_snapshot", payload: { activity: { a: "running" } } });
@@ -49,4 +49,26 @@ test("the marks follow the old rules and skip the open conversation", () => {
     ),
     { a: "done", b: "failed", c: "approval" },
   );
+});
+
+test("stepTurnRuns clears stale startedAt on idle snapshots so the next turn starts at zero", () => {
+  const snapshotMsg = { type: "activity_snapshot" as const, payload: { activity: {} } };
+  const snap = stepActivity({}, snapshotMsg);
+  const cleared = stepTurnRuns({ a: { startedAt: 1000, durationMs: null } }, snapshotMsg, snap.next, snap.changes, 5000);
+  assert.deepEqual(cleared, { a: { startedAt: null, durationMs: null } });
+
+  const startMsg = { type: "session_activity" as const, payload: { sessionId: "a", status: "running" as const } };
+  const started = stepActivity(snap.next, startMsg);
+  const running = stepTurnRuns(cleared, startMsg, started.next, started.changes, 130_000);
+  assert.deepEqual(running, { a: { startedAt: 130_000, durationMs: null } });
+
+  const otherMsg = { type: "session_activity" as const, payload: { sessionId: "b", status: "idle" as const } };
+  const other = stepActivity(started.next, otherMsg);
+  const untouched = stepTurnRuns(running, otherMsg, other.next, other.changes, 131_000);
+  assert.equal(untouched, running, "an unrelated session update must not disturb a running timer");
+
+  const doneMsg = { type: "session_activity" as const, payload: { sessionId: "a", status: "idle" as const } };
+  const done = stepActivity(other.next, doneMsg);
+  const settled = stepTurnRuns(untouched, doneMsg, done.next, done.changes, 136_000);
+  assert.deepEqual(settled, { a: { startedAt: null, durationMs: 6000 } });
 });

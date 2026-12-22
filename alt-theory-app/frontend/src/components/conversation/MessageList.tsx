@@ -67,7 +67,7 @@ export function MessageList() {
     () => latestMessageIndexes(messages),
     [messages],
   );
-  const turnTiming = useTurnTiming(conv.sessionId, conv.isRunning);
+  const turnTiming = useTurnTiming(conv.sessionId, conv.serverRunning);
 
   // Every user row of the conversation, loaded or not (WP 2.2 ii).
   const userRows = conv.userRows;
@@ -154,7 +154,7 @@ export function MessageList() {
         turnDurationMs={!conv.isRunning ? turnTiming.lastMs : null}
       />
       <StreamPartsView parts={streamParts} />
-      <RunFooter isRunning={conv.isRunning} runningSince={turnTiming.runningSince} />
+      <RunFooter isRunning={conv.serverRunning} runningSince={turnTiming.runningSince} />
       <TurnChangesCard />
       {marks.menu}
     </div>

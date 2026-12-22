@@ -74,3 +74,55 @@ export function stepActivity(
   });
   return { next, changes };
 }
+
+export interface TurnRunState {
+  startedAt: number | null;
+  durationMs: number | null;
+}
+
+function isActiveStatus(status: ListActivity | undefined): boolean {
+  return status === "running" || status === "awaiting-approval";
+}
+
+/**
+ * Advances per-session turn timing from a list activity update. Clears any
+ * stale `startedAt` contradicted by an authoritative snapshot or an idle
+ * update for that session, while leaving unrelated sessions untouched.
+ */
+export function stepTurnRuns(
+  current: Record<string, TurnRunState>,
+  message: ActivityMessage,
+  nextActivity: Record<string, ListActivity>,
+  changes: ActivityChange[],
+  now: number,
+): Record<string, TurnRunState> {
+  let next = current;
+  const write = (sessionId: string, run: TurnRunState) => {
+    if (next === current) next = { ...current };
+    next[sessionId] = run;
+  };
+  for (const { sessionId, before, now: status } of changes) {
+    const activeBefore = isActiveStatus(before);
+    const activeNow = isActiveStatus(status);
+    if (!activeBefore && activeNow) {
+      if (next[sessionId]?.startedAt == null) write(sessionId, { startedAt: now, durationMs: null });
+    } else if (activeBefore && !activeNow) {
+      const startedAt = next[sessionId]?.startedAt;
+      write(sessionId, { startedAt: null, durationMs: startedAt != null ? Math.max(0, now - startedAt) : null });
+    }
+  }
+  if (message.type === "activity_snapshot") {
+    for (const [sessionId, run] of Object.entries(next)) {
+      if (run.startedAt != null && !isActiveStatus(nextActivity[sessionId])) {
+        write(sessionId, { startedAt: null, durationMs: run.durationMs });
+      }
+    }
+  } else {
+    const { sessionId, status } = message.payload;
+    const run = next[sessionId];
+    if (run?.startedAt != null && !isActiveStatus(status)) {
+      write(sessionId, { startedAt: null, durationMs: run.durationMs });
+    }
+  }
+  return next;
+}
