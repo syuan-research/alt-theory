@@ -40,7 +40,7 @@ import { useShell } from "@/context/ShellContext";
 
 function manualModelListHint(providerName: string): string | null {
   if (!MANUAL_MODEL_PROVIDER_NAMES.has(providerName)) return null;
-  return t("This preset already includes the expected model ids; the provider may not expose a /models endpoint. Use Test connection to check your key works.");
+  return t("This provider may not expose a /models endpoint. Use + Add model to enter a model id manually before testing the connection.");
 }
 
 function friendlyFetchError(error: unknown): string {
@@ -417,7 +417,9 @@ export function ModelConfigPage({
     setKeyHint(nextKeyHint);
     setActivePreset(null);
     setActiveRegionId(undefined);
-    setConnDrawerOpen(!existingName);
+    const keyReady =
+      provider?.keyState === "stored" || provider?.keyState === "env-set";
+    setConnDrawerOpen(!existingName || !keyReady);
     setExpandedModels(existingName ? new Set() : new Set(nextModelRows.map((_, i) => i)));
   };
 
@@ -487,21 +489,39 @@ export function ModelConfigPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading]);
 
-  const applyPreset = (preset: ProviderPresetItem, regionId?: PresetRegionId) => {
+  const applyPreset = (
+    preset: ProviderPresetItem,
+    regionId?: PresetRegionId,
+    options?: { preserveModels?: boolean },
+  ) => {
     const region = resolvePresetRegion(preset, regionId);
+    const nextName = region?.providerName ?? preset.providerName ?? preset.id;
+    const nextBaseUrl = region?.baseUrl ?? preset.baseUrl ?? "";
+    const nextApiType = region?.api ?? preset.api;
+    const nextRows = options?.preserveModels
+      ? modelRowsRef.current
+      : preset.models.map((model) => configModelToRow(model));
     setActivePreset(preset);
     setActiveRegionId(region?.id);
-    setName(region?.providerName ?? preset.providerName ?? preset.id);
-    setBaseUrl(region?.baseUrl ?? preset.baseUrl ?? "");
-    setApiType(region?.api ?? preset.api);
-    const nextRows = preset.models.map((model) => configModelToRow(model));
-    setModelRows(nextRows);
-    setExpandedModels(new Set());
-    setOptionRows([]);
+    setName(nextName);
+    setBaseUrl(nextBaseUrl);
+    setApiType(nextApiType);
+    if (!options?.preserveModels) {
+      setModelRows(nextRows);
+      setExpandedModels(new Set());
+      setOptionRows([]);
+    }
     setKeyStorage("literal");
     setKeyHint(t("Paste the provider API key."));
     setKeyUrl(region?.keyUrl ?? preset.keyUrl ?? null);
     setConnDrawerOpen(true);
+    return {
+      name: nextName,
+      baseUrl: nextBaseUrl,
+      apiType: nextApiType,
+      modelRows: nextRows,
+      optionRows: options?.preserveModels ? optionRows : [],
+    };
   };
 
   // Pick a preset card → prefill a NEW provider and open the editor inline.
@@ -511,7 +531,16 @@ export function ModelConfigPage({
     setAddingProvider(false);
     setEditingName(null);
     setApiKey("");
-    applyPreset(preset, regionId);
+    const applied = applyPreset(preset, regionId);
+    editorBaseline.current = editorFingerprint({
+      name: applied.name,
+      baseUrl: applied.baseUrl,
+      apiType: applied.apiType,
+      apiKey: "",
+      keyStorage: "literal",
+      modelRows: applied.modelRows,
+      optionRows: applied.optionRows,
+    });
     setEditorOpen(true);
   };
 
@@ -1111,7 +1140,15 @@ export function ModelConfigPage({
                   {editingName ? (
                     <div className="conn-summary-strip">
                       <span className="conn-summary-text">
-                        <span className="conn-status-dot" aria-hidden="true" />
+                        <span
+                          className={cn(
+                            "conn-status-dot",
+                            editingProvider?.keyState !== "stored" &&
+                              editingProvider?.keyState !== "env-set" &&
+                              "warn",
+                          )}
+                          aria-hidden="true"
+                        />
                         <strong>
                           {editingProvider?.keyState === "stored" || editingProvider?.keyState === "env-set"
                             ? t("Connected · API key saved")
@@ -1142,7 +1179,7 @@ export function ModelConfigPage({
                             className={cn("segmented-btn", activeRegionId === region.id && "on")}
                             onClick={() => {
                               invalidateRequests();
-                              applyPreset(activePreset, region.id);
+                              applyPreset(activePreset, region.id, { preserveModels: true });
                             }}
                           >
                             {t(region.label)}

@@ -2417,6 +2417,7 @@
   .conn-summary-strip { display: flex; align-items: center; justify-content: space-between; gap: var(--space-control); padding: var(--space-tight) var(--space-control); border-radius: var(--r-md); background: var(--card); font-size: var(--fs-secondary); color: var(--text-2); flex-wrap: wrap; }
   .conn-summary-text { display: inline-flex; align-items: center; gap: 8px; }
   .conn-status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--success, #16a34a); flex: none; }
+  .conn-status-dot.warn { background: var(--warning, #d97706); }
   .conn-summary-meta { color: var(--text-3); }
   .conn-drawer-panel { padding: var(--space-control); border-radius: var(--r-md); border: 1px solid var(--hairline); background: var(--surface); }
   .model-config-card { border-radius: var(--r-md); border: 1px solid var(--hairline); background: var(--surface); overflow: visible; }
@@ -2436,7 +2437,7 @@
   .info-popover-root { position: relative; display: inline-flex; align-items: center; vertical-align: middle; }
   .info-popover-trigger { border: none; background: transparent; color: var(--text-3); cursor: pointer; padding: 2px; border-radius: 50%; display: inline-flex; font-size: 0.92rem; line-height: 1; }
   .info-popover-trigger:hover, .info-popover-trigger.on { color: var(--ink); }
-  .info-popover-bubble { position: absolute; left: 0; top: calc(100% + 6px); z-index: 60; width: min(320px, 78vw); padding: 10px 12px; border-radius: var(--r-md); border: 1px solid var(--hairline); background: var(--surface); color: var(--ink-soft); font-size: var(--fs-secondary); line-height: 1.5; font-weight: 400; box-shadow: var(--shadow-popup, 0 8px 24px rgba(0, 0, 0, 0.12)); }
+  .info-popover-bubble { position: absolute; left: 0; top: calc(100% + 6px); z-index: 60; width: min(320px, calc(100vw - 48px)); padding: 10px 12px; border-radius: var(--r-md); border: 1px solid var(--hairline); background: var(--surface); color: var(--ink-soft); font-size: var(--fs-secondary); line-height: 1.5; font-weight: 400; box-shadow: var(--shadow-popup, 0 8px 24px rgba(0, 0, 0, 0.12)); }
   .info-popover-bubble p { margin: 0 0 6px; }
   .info-popover-bubble p:last-child { margin-bottom: 0; }
   .info-popover-meta { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--hairline); font-size: var(--fs-micro); color: var(--text-3); }

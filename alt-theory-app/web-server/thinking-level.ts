@@ -30,10 +30,10 @@ export const THINKING_LEVEL_ORDER: readonly ThinkingLevel[] = [
   "max",
 ];
 
-/** True for GPT-family model IDs (e.g. `gpt-5`, `gpt-5.2-codex`, `openai/gpt-4.1`). */
+/** True for GPT-family model IDs (e.g. `gpt-5`, `gpt-5.2-codex`, `openai/gpt-4.1`, `chatgpt-4o-latest`). */
 export function isGptModelId(modelId?: string): boolean {
   if (!modelId) return false;
-  return /(?:^|[\/._-])gpt(?:\d|[._-]|$)/i.test(modelId.trim());
+  return /(?:^|[\/._-])(?:chat)?gpt(?:\d|[._-]|$)/i.test(modelId.trim());
 }
 
 /**

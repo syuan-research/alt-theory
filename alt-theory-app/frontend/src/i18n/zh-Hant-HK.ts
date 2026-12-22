@@ -1566,6 +1566,7 @@ const catalog: Record<string, string> = {
   "No levels detected. Not sure?": "未偵測到檔位，不確定？",
   "Apply common: low / high / max": "套用常用：low / high / max",
   "One OpenRouter key for many upstream models, including free options.": "一把 OpenRouter Key 可用多家上游模型，也包含免費模型。",
+  "This provider may not expose a /models endpoint. Use + Add model to enter a model id manually before testing the connection.": "此供應商可能不提供 /models 端點，請先點「+ 新增模型」手動填入模型 ID，再測試連線。",
 };
 
 export default catalog;

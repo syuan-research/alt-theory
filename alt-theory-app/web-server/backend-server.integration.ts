@@ -183,11 +183,11 @@ import {
 } from "./config-store.js";
 import { defaultThinkingLevel } from "./thinking-level.js";
 
-/** The former config-store default: the resolver's midpoint over the registry's levels. */
+/** Default thinking level when unset: GPT models default to medium, others to low. */
 const initialThinkingLevelForModel = (agentDir: string, provider: string, modelId: string) =>
-  defaultThinkingLevel(thinkingLevelsForModel(agentDir, provider, modelId) ?? []);
+  defaultThinkingLevel(thinkingLevelsForModel(agentDir, provider, modelId) ?? [], modelId);
 
-test("initial thinking effort uses the lower positional middle of model levels", async () => {
+test("initial thinking effort defaults GPT to medium and others to low", async () => {
   const agentDir = mkdtempSync(join(tmpdir(), "alt-theory-thinking-levels-"));
   await upsertProvider(
     agentDir,
@@ -207,6 +207,11 @@ test("initial thinking effort uses the lower positional middle of model levels",
           reasoning: true,
           thinkingLevels: ["off", "low", "medium", "high", "xhigh"],
         },
+        {
+          id: "gpt-5-test",
+          reasoning: true,
+          thinkingLevels: ["off", "low", "medium", "high", "xhigh"],
+        },
         { id: "no-level-metadata" },
       ],
     },
@@ -219,11 +224,15 @@ test("initial thinking effort uses the lower positional middle of model levels",
   );
   assert.equal(
     initialThinkingLevelForModel(agentDir, "effort-test", "four-levels"),
+    "low",
+  );
+  assert.equal(
+    initialThinkingLevelForModel(agentDir, "effort-test", "gpt-5-test"),
     "medium",
   );
   assert.equal(
     initialThinkingLevelForModel(agentDir, "effort-test", "no-level-metadata"),
-    "medium",
+    "low",
   );
 });
 

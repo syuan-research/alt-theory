@@ -380,7 +380,7 @@ async function writeActive(
   const manager = SettingsManager.create(process.cwd(), agentDir);
   manager.setDefaultModelAndProvider(provider, model);
   if (thinkingLevel !== undefined || manager.getDefaultThinkingLevel() !== undefined) {
-    manager.setDefaultThinkingLevel(resolveThinkingLevel(thinkingLevelsForModel(agentDir, provider, model) ?? [], thinkingLevel).level);
+    manager.setDefaultThinkingLevel(resolveThinkingLevel(thinkingLevelsForModel(agentDir, provider, model) ?? [], thinkingLevel, model).level);
   }
   await manager.flush();
 }
