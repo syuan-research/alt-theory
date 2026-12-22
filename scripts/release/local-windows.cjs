@@ -25,7 +25,9 @@ function localBundle(tag, revision) {
     }
   }
   const dir = path.resolve("dist", tag, "AltTheory");
-  if (fs.existsSync(executable(dir))) return executable(dir);
+  const source = path.join(dir, ".release-source");
+  if (fs.existsSync(executable(dir)) && fs.existsSync(source) &&
+      fs.readFileSync(source, "utf8").trim() === revision) return executable(dir);
   fs.mkdirSync("dist", {recursive:true});
   const temp = fs.mkdtempSync(path.resolve("dist", "download-"));
   const zip = "AltTheory-" + tag.slice(1) + "-win.zip";
@@ -35,6 +37,8 @@ function localBundle(tag, revision) {
     {stdio:"inherit", env:{...process.env, AT_ZIP:path.join(temp, zip), AT_STAGE:temp}});
   if (!fs.existsSync(executable(path.join(temp, "AltTheory")))) throw Error("Missing AltTheory.exe");
   fs.mkdirSync(path.dirname(dir), {recursive:true});
+  fs.writeFileSync(path.join(temp, "AltTheory", ".release-source"), revision);
+  if (fs.existsSync(dir)) fs.renameSync(dir, dir + "-previous-" + Date.now());
   fs.renameSync(path.join(temp, "AltTheory"), dir);
   fs.unlinkSync(path.join(temp, zip));
   fs.rmdirSync(temp);
