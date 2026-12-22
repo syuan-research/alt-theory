@@ -45,6 +45,10 @@ interface AltElectron {
   takeOpenTarget?(): Promise<OpenConversationTarget | null>;
   onOpenTarget?(callback: (target: OpenConversationTarget) => void): () => void;
   conversationLink?(sessionId: string, row?: string): Promise<string>;
+  openLabWindow?(expId?: string): Promise<boolean>;
+  takeLabTarget?(): Promise<{ surface: "lab"; expId?: string } | null>;
+  onLabTarget?(callback: (target: { surface: "lab"; expId?: string }) => void): () => void;
+  openProfileSession?(profile: "daily" | "isolated", sessionId: string, row?: string): Promise<boolean>;
   pickDirectory(): Promise<string | null>;
   pickFiles(): Promise<string[]>;
   revealPath(target: string): Promise<void>;
@@ -127,6 +131,34 @@ export async function conversationLink(sessionId: string, row?: string): Promise
   const el = bridge();
   if (!el?.conversationLink) return null;
   return el.conversationLink(sessionId, row);
+}
+
+/** Open or focus the independent Alt Theory Lab window (falls back to a browser tab in dev). */
+export async function openLabWindow(expId?: string): Promise<void> {
+  const el = bridge();
+  if (el?.openLabWindow) {
+    await el.openLabWindow(expId);
+    return;
+  }
+  const params = new URLSearchParams({ surface: "lab" });
+  if (expId) params.set("exp", expId);
+  window.open(`/?${params.toString()}`, "_blank", "noopener");
+}
+
+export function takeLabTarget(): Promise<{ surface: "lab"; expId?: string } | null> {
+  return bridge()?.takeLabTarget?.() ?? Promise.resolve(null);
+}
+
+export function onLabTarget(callback: (target: { surface: "lab"; expId?: string }) => void): () => void {
+  return bridge()?.onLabTarget?.(callback) ?? (() => {});
+}
+
+export async function openProfileSession(profile: "daily" | "isolated", sessionId: string, row?: string): Promise<boolean> {
+  const el = bridge();
+  if (el?.openProfileSession) {
+    return el.openProfileSession(profile, sessionId, row);
+  }
+  return false;
 }
 
 export function desktopFiles() {

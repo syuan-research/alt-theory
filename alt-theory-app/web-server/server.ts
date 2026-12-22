@@ -199,6 +199,9 @@ import {
   readWorkingFolderTextFile,
   resolveWorkingReadableFile,
 } from "./workspace-files.js";
+import { ExperimentService } from "./lab-store.js";
+import { ProfileBridge } from "./profile-bridge.js";
+import { createLabRoutes } from "./lab-routes.js";
 
 ensureLocalModeDefaults();
 
@@ -2707,6 +2710,10 @@ function assembleAltTheoryServer(
       );
     },
   });
+
+  const labExperiments = new ExperimentService();
+  const labProfiles = new ProfileBridge();
+  app.use("/api/lab", createLabRoutes({ experiments: labExperiments, profiles: labProfiles }));
 
   const facade = createLocalAgentFacade({ dataDir, sessions: sessionService, defaults: createDraftSelectors, creationFrom });
   if (localAgent) {

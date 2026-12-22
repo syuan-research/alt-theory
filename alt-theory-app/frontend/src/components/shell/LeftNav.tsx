@@ -31,6 +31,7 @@ import { DesksBlock, useDeskPlaces } from "@/components/shell/Desks";
 import { searchSessionContent } from "@/api/sessions";
 import { getWorkingFolders, saveWorkingFolders, type ProjectFolder } from "@/api/config";
 import {
+  openLabWindow,
   pickDirectory,
   revealPath,
 } from "@/lib/native";
@@ -197,6 +198,14 @@ export function LeftNav() {
             <i className="ph ph-gear" />
           </button>
           <div className="left-foot-tools">
+            <button
+              className="gear"
+              data-tip={t("Lab")}
+              aria-label={t("Lab")}
+              onClick={() => void openLabWindow()}
+            >
+              <i className="ph ph-flask" />
+            </button>
             <VersionsEntry />
             <HelpMenu />
           </div>

@@ -6,6 +6,7 @@ import { requireClient, selectProject, sessionPath } from "./client.js";
 import { approve, receipt, send, waitForRun, type Receipt } from "./collaboration.js";
 import { conversationLink, ensureClient, openDesktop } from "./desktop.js";
 import { headless } from "./headless.js";
+import { runExpCommand, runLabOpenCommand } from "./lab.js";
 import { syncConfig } from "./profile-sync.js";
 import { read, readMany, sessions } from "./reading.js";
 
@@ -92,6 +93,12 @@ export async function runCli(argv: string[]): Promise<Receipt> {
         const result = await requireClient(dataDir).request<{ stopped: boolean }>(sessionPath(id) + "/interrupt", "POST", { runId });
         return receipt(result.stopped ? "stopped" : "idle", 0, { sessionId: id, runId, ...result });
       }
+      case "exp":
+        positionals(positional, 1, Number.MAX_SAFE_INTEGER, command);
+        return await runExpCommand(positional, flags);
+      case "lab":
+        positionals(positional, 0, 1, command);
+        return await runLabOpenCommand(positional);
       default: throw new Error(help());
     }
   } catch (error) {

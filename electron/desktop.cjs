@@ -29,7 +29,9 @@ const { cliInvocation, listDestinations, installSkill } = require("./external-ag
 const {
   cleanRow,
   isSessionId,
+  parseArgvLabTarget,
   parseArgvTarget,
+  parseLabUrl,
   parseSessionUrl,
   resolveProfile,
   seedProfileConfig,
@@ -80,6 +82,11 @@ if (!gotSingleInstanceLock) {
     log("Could not sync profile model config from daily: " + (error instanceof Error ? error.message : String(error)));
   }
   app.on("second-instance", (_event, argv) => {
+    const labTarget = parseArgvLabTarget(argv);
+    if (labTarget) {
+      openOrFocusLabWindow(labTarget.expId);
+      return;
+    }
     const target = parseArgvTarget(argv);
     if (target) deliverOpenTarget(target);
     else bringMainWindowToFront();
@@ -88,6 +95,11 @@ if (!gotSingleInstanceLock) {
 if (isMac) {
   app.on("open-url", (event, url) => {
     event.preventDefault();
+    const labTarget = parseLabUrl(url);
+    if (labTarget) {
+      openOrFocusLabWindow(labTarget.expId);
+      return;
+    }
     const target = parseSessionUrl(url);
     if (target) deliverOpenTarget(target);
   });
@@ -96,6 +108,7 @@ if (isMac) {
 // A conversation target received at launch (protocol URL / CLI flags) stays
 // pending until the renderer asks for it, so nothing is lost during startup.
 let pendingOpenTarget = parseArgvTarget(process.argv.slice(1));
+let pendingLabTarget = parseArgvLabTarget(process.argv.slice(1));
 
 /** Bring the existing app window back to the user: notification clicks,
  *  a second launch, and the macOS dock all need the native window restored,
@@ -142,6 +155,8 @@ const codeRoot = app.getAppPath();
 const resourceRoot = app.isPackaged ? process.resourcesPath : codeRoot;
 let backendInstance = null;
 let mainWindow = null;
+let labWindow = null;
+let labLoaded = false;
 let loadedUrl = false;
 let shellLoaded = false;
 let backendStartError = null;
@@ -179,6 +194,18 @@ function isMainShell(event) {
   const contents = mainWindow?.webContents;
   return Boolean(frame && event.sender === contents && frame === contents.mainFrame &&
     frame.url.startsWith(`http://127.0.0.1:${activePort}/`));
+}
+
+function isTrustedAppWindow(event) {
+  const frame = event.senderFrame;
+  if (!frame || activePort === null || !frame.url.startsWith(`http://127.0.0.1:${activePort}/`)) {
+    return false;
+  }
+  const mainContents = mainWindow?.webContents;
+  if (mainContents && event.sender === mainContents && frame === mainContents.mainFrame) return true;
+  const labContents = labWindow?.webContents;
+  if (labContents && event.sender === labContents && frame === labContents.mainFrame) return true;
+  return false;
 }
 
 async function startBackend(codeRoot, resourceRoot) {
@@ -384,6 +411,91 @@ function createWindow() {
   });
 }
 
+function bringLabWindowToFront() {
+  if (!labWindow || labWindow.isDestroyed()) return;
+  if (labWindow.isMinimized()) labWindow.restore();
+  if (isMac && app.isHidden()) app.show();
+  labWindow.show();
+  labWindow.focus();
+  if (isMac) app.focus({ steal: true });
+  if (isWindows) labWindow.moveTop();
+}
+
+function labSurfaceUrl(expId) {
+  const params = new URLSearchParams({ surface: "lab" });
+  if (expId && isSessionId(expId)) params.set("exp", expId);
+  return `http://127.0.0.1:${activePort}/?${params.toString()}`;
+}
+
+function openOrFocusLabWindow(expId) {
+  // Single Lab window hosted by the Daily process. From an isolated profile,
+  // delegate to alttheory://lab so Daily opens or focuses it.
+  if (!profile.isDefault) {
+    const url = expId && isSessionId(expId)
+      ? `alttheory://lab/${encodeURIComponent(expId)}`
+      : "alttheory://lab";
+    void shell.openExternal(url);
+    return;
+  }
+  const target = { surface: "lab", ...(expId && isSessionId(expId) ? { expId } : {}) };
+  if (labWindow && !labWindow.isDestroyed()) {
+    bringLabWindowToFront();
+    if (labLoaded) {
+      labWindow.webContents.send("alt:labTarget", target);
+    } else {
+      pendingLabTarget = target;
+    }
+    return;
+  }
+  pendingLabTarget = target;
+  labLoaded = false;
+  labWindow = new BrowserWindow({
+    width: 1420,
+    height: 900,
+    minWidth: 960,
+    minHeight: 620,
+    title: "Alt Theory Lab",
+    backgroundColor: "#f6f6f7",
+    titleBarStyle: "hidden",
+    ...(isMac
+      ? {}
+      : {
+          titleBarOverlay: {
+            color: isWindows ? "#00000000" : "#f6f6f7",
+            symbolColor: "#1f1e1a",
+            height: 48,
+          },
+        }),
+    webPreferences: {
+      nodeIntegration: false,
+      contextIsolation: true,
+      preload: path.join(__dirname, "preload.cjs"),
+    },
+  });
+  hardwareAcceleration.watchWindow(labWindow);
+  labWindow.webContents.on("did-finish-load", () => {
+    const currentUrl = labWindow?.webContents.getURL() ?? "";
+    if (activePort !== null && currentUrl.startsWith(`http://127.0.0.1:${activePort}/`)) {
+      labLoaded = true;
+      labWindow.webContents.setZoomFactor(ZOOM_STOPS[viewStop]);
+    }
+  });
+  labWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (isLoopbackWebUrl(url)) return { action: "allow" };
+    if (/^(https?:\/\/|mailto:|alttheory(?:-[a-z0-9-]+)?:\/\/)/i.test(url)) shell.openExternal(url);
+    return { action: "deny" };
+  });
+  labWindow.on("closed", () => {
+    labWindow = null;
+    labLoaded = false;
+  });
+  if (activePort !== null) {
+    labWindow.loadURL(labSurfaceUrl(expId)).catch((err) => log(`lab loadURL failed: ${err.message}`));
+  } else {
+    labWindow.loadURL(loadingSplashUrl()).catch(() => {});
+  }
+}
+
 // Native bridge (renderer → main) for file/folder pickers and reveal. The
 // renderer only ever receives paths the user explicitly picked.
 ipcMain.handle("alt:pickDirectory", async () => {
@@ -434,10 +546,7 @@ ipcMain.handle("alt:openPath", async (_event, target) => {
 });
 
 function requireMainWorkspace(event) {
-  const frame = event.senderFrame;
-  const contents = mainWindow?.webContents;
-  if (!backendInstance || !frame || !contents || event.sender !== contents || frame !== contents.mainFrame ||
-      !frame.url.startsWith(`http://127.0.0.1:${activePort}/`)) {
+  if (!backendInstance || !isTrustedAppWindow(event)) {
     throw new Error("This action is available only in the desktop workspace.");
   }
 }
@@ -490,7 +599,7 @@ ipcMain.handle("alt:takeOpenTarget", (event) => {
 // The stable link for a conversation in this profile (protocol carries the
 // environment; optional row opens at that message).
 ipcMain.handle("alt:conversationLink", (event, sessionId, row) => {
-  if (!isMainShell(event)) throw new Error("This action is available only in the desktop workspace.");
+  if (!isTrustedAppWindow(event)) throw new Error("This action is available only in the desktop workspace.");
   if (typeof sessionId !== "string" || !isSessionId(sessionId)) throw new Error("Invalid session ID.");
   let clean;
   if (row !== undefined && row !== null && row !== "") {
@@ -500,14 +609,45 @@ ipcMain.handle("alt:conversationLink", (event, sessionId, row) => {
   return sessionLink(profile.protocol, sessionId, clean);
 });
 
-ipcMain.handle("alt:setTheme", (_event, theme, surface) => {
+ipcMain.handle("alt:openLabWindow", (event, expId) => {
+  if (!isTrustedAppWindow(event)) throw new Error("This action is available only in the desktop workspace.");
+  openOrFocusLabWindow(typeof expId === "string" ? expId : undefined);
+  return true;
+});
+
+ipcMain.handle("alt:takeLabTarget", (event) => {
+  if (!isTrustedAppWindow(event)) throw new Error("This action is available only in the desktop workspace.");
+  const target = pendingLabTarget;
+  pendingLabTarget = null;
+  return target;
+});
+
+ipcMain.handle("alt:openProfileSession", async (event, targetProfile, sessionId, row) => {
+  if (!isTrustedAppWindow(event)) throw new Error("This action is available only in the desktop workspace.");
+  if (typeof sessionId !== "string" || !isSessionId(sessionId)) throw new Error("Invalid session ID.");
+  const clean = row ? cleanRow(row) : undefined;
+  if (targetProfile === "daily" && profile.isDefault) {
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      createWindow();
+      if (loadedUrl) loadShell();
+    }
+    deliverOpenTarget(clean ? { sessionId, row: clean } : { sessionId });
+    return true;
+  }
+  const scheme = targetProfile === "isolated" ? "alttheory-lab" : "alttheory";
+  await shell.openExternal(sessionLink(scheme, sessionId, clean));
+  return true;
+});
+
+ipcMain.handle("alt:setTheme", (event, theme, surface) => {
   // macOS draws its own traffic lights: no overlay band exists to recolor,
   // and setTitleBarOverlay throws there.
   if (isMac) return;
   const palette = TITLEBAR_OVERLAY[theme === "dark" ? "dark" : "light"];
   const overlay = palette[surface] ?? palette.panel;
+  const targetWin = BrowserWindow.fromWebContents(event.sender) ?? mainWindow;
   try {
-    mainWindow?.setTitleBarOverlay(isWindows ? { ...overlay, color: "#00000000" } : overlay);
+    targetWin?.setTitleBarOverlay(isWindows ? { ...overlay, color: "#00000000" } : overlay);
   } catch (err) {
     log(`setTitleBarOverlay failed: ${err.message}`);
   }
@@ -953,6 +1093,9 @@ app.whenReady().then(async () => {
     await startBackend(codeRoot, resourceRoot);
     loadedUrl = true;
     loadShell();
+    if (pendingLabTarget && profile.isDefault) {
+      openOrFocusLabWindow(pendingLabTarget.expId);
+    }
     void checkForUpdatesInBackground();
     const updateTimer = setInterval(() => {
       void checkForUpdatesInBackground();

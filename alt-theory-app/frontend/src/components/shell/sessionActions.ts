@@ -13,7 +13,8 @@ import { t } from "@/i18n";
 import { copyText } from "@/lib/clipboard";
 import { locateInList } from "@/lib/listLocate";
 import { isListMember } from "@/lib/listMember";
-import { conversationLink, hasConversationLink, revealPath } from "@/lib/native";
+import { addLabMaterials, createLabExperiment, listLabExperiments } from "@/api/lab";
+import { conversationLink, hasConversationLink, openLabWindow, revealPath } from "@/lib/native";
 import { sessionTitle, type SessionIndex } from "@/lib/sessionList";
 import {
   downloadMarkdown,
@@ -196,12 +197,36 @@ export function useSessionActions() {
         onConfirm: () => main.deleteSessionFamily(session.sessionId),
       });
 
+      const addToLab = () => {
+        void (async () => {
+          try {
+            const link = await conversationLink(session.sessionId).catch(() => null);
+            const profile: "daily" | "isolated" = link?.startsWith("alttheory-lab://") ? "isolated" : "daily";
+            const { experiments } = await listLabExperiments();
+            let expId = experiments[0]?.id;
+            if (!expId) {
+              const created = await createLabExperiment({ title });
+              expId = created.meta.id;
+            }
+            await addLabMaterials(expId, [{ profile, sessionId: session.sessionId, title }]);
+            await openLabWindow(expId);
+          } catch (error) {
+            window.alert(error instanceof Error ? error.message : String(error));
+          }
+        })();
+      };
+
       const items: ContextMenuItem[] = [
         ...stopItemsFor(session.sessionId, session),
         {
           label: t("Open on a new desk"),
           icon: "ph-squares-four",
           onSelect: () => openSession(session.sessionId, true),
+        },
+        {
+          label: t("Add to Lab"),
+          icon: "ph-flask",
+          onSelect: addToLab,
         },
         ...(options.surface !== "list" ? [{
           label: t("Find in list"),
