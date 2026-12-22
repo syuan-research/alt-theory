@@ -1537,6 +1537,8 @@ const catalog: Record<string, string> = {
   "Follow current": "切到目前對話",
   "More": "更多",
   "Jump to original message": "跳到原訊息",
+  "Feature preview": "功能預覽",
+  "Compare how models, prompts, and skills perform on real tasks.": "比較模型、提示詞與技能在實際任務中的表現。",
 };
 
 export default catalog;

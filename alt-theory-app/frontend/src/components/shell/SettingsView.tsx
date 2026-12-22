@@ -53,6 +53,7 @@ import type {
 } from "@/api/types";
 import { PERMISSIONS, PERMISSION_LABEL, fullAccessConsequences } from "@/lib/permission";
 import { setShowAllApprovalModes, syncApprovalReviewerFromHelper, useApprovalReviewer } from "@/lib/approvalReviewer";
+import { setFeaturePreview, useFeaturePreviews } from "@/lib/featurePreviews";
 import { ModelConfigPage } from "@/pages/ModelConfigPage";
 import {
   OAUTH_PROVIDER_ICONS,
@@ -103,6 +104,7 @@ const PANEL_KEYS = [
   "rolekb",
   "skills",
   "features",
+  "preview",
   "trash",
   "about",
 ];
@@ -177,6 +179,7 @@ export function SettingsView() {
             />
           ) : null}
           {shell.settingsPanel === "features" ? <FeaturesPanel /> : null}
+          {shell.settingsPanel === "preview" ? <FeaturePreviewPanel /> : null}
           {shell.settingsPanel === "trash" ? <TrashPanel /> : null}
           {shell.settingsPanel === "about" ? <AboutPanel /> : null}
         </div>
@@ -2583,6 +2586,29 @@ function AboutPanel() {
           </div>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+function FeaturePreviewPanel() {
+  const previews = useFeaturePreviews();
+  return (
+    <div className="set-panel">
+      <h2>{t("Feature preview")}</h2>
+      <div className="set-card">
+        <div className="row2">
+          <div>
+            <h4>{t("Lab")}</h4>
+            <p>{t("Compare how models, prompts, and skills perform on real tasks.")}</p>
+          </div>
+          <button
+            className={`toggle${previews.lab ? " on" : ""}`}
+            aria-pressed={previews.lab}
+            aria-label={t("Lab")}
+            onClick={() => void setFeaturePreview("lab", !previews.lab)}
+          />
+        </div>
+      </div>
     </div>
   );
 }

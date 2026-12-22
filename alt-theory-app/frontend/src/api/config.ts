@@ -9,6 +9,22 @@ export function setLocalHistorySettings(searchExternalHistory: boolean) {
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ searchExternalHistory }),
   });
 }
+
+export interface FeaturePreviews {
+  lab: boolean;
+}
+
+export function getFeaturePreviews(): Promise<FeaturePreviews> {
+  return fetchJson<FeaturePreviews>("/api/settings/feature-previews");
+}
+
+export function saveFeaturePreviews(patch: Partial<FeaturePreviews>): Promise<FeaturePreviews> {
+  return fetchJson<FeaturePreviews>("/api/settings/feature-previews", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+}
 import type {
   AppInfoResponse,
   ConfigStatus,

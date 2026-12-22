@@ -35,6 +35,7 @@ import {
   pickDirectory,
   revealPath,
 } from "@/lib/native";
+import { useFeaturePreviews } from "@/lib/featurePreviews";
 import {
   getSessionListSort,
   saveSessionListSort,
@@ -67,6 +68,7 @@ export function LeftNav() {
   const app = useApp();
   const main = useMainView();
   const shell = useShell();
+  const previews = useFeaturePreviews();
   const runningCount = app.sessions.filter((session) =>
     session.runStatus === "running" || session.runStatus === "awaiting-approval").length;
   const railRef = useRef<HTMLElement>(null);
@@ -198,14 +200,16 @@ export function LeftNav() {
             <i className="ph ph-gear" />
           </button>
           <div className="left-foot-tools">
-            <button
-              className="gear"
-              data-tip={t("Lab")}
-              aria-label={t("Lab")}
-              onClick={() => void openLabWindow()}
-            >
-              <i className="ph ph-flask" />
-            </button>
+            {previews.lab ? (
+              <button
+                className="gear"
+                data-tip={t("Lab")}
+                aria-label={t("Lab")}
+                onClick={() => void openLabWindow()}
+              >
+                <i className="ph ph-flask" />
+              </button>
+            ) : null}
             <VersionsEntry />
             <HelpMenu />
           </div>

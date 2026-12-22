@@ -688,6 +688,27 @@ function assembleAltTheoryServer(
       showAllModes: settings.showAllApprovalModes === true,
     });
   });
+  app.get("/api/settings/feature-previews", (_req, res) => {
+    const settings = readAppSettings(dataDir);
+    res.json({
+      lab: settings.featurePreviews?.lab === true,
+    });
+  });
+  app.put("/api/settings/feature-previews", (req, res) => {
+    const body = (req.body ?? {}) as { lab?: unknown };
+    const settings = readAppSettings(dataDir);
+    const next = { ...(settings.featurePreviews ?? {}) };
+    if (typeof body.lab === "boolean") {
+      if (body.lab) next.lab = true;
+      else delete next.lab;
+    }
+    if (Object.keys(next).length > 0) settings.featurePreviews = next;
+    else delete settings.featurePreviews;
+    writeAppSettings(dataDir, settings);
+    res.json({
+      lab: settings.featurePreviews?.lab === true,
+    });
+  });
   // Separate from app/Pi settings so a broken optional agent preset file can
   // never prevent Alt Theory from opening with general/inherit.
   app.get("/api/settings/subagents", (_req, res) => {

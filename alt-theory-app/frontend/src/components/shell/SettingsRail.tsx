@@ -13,6 +13,7 @@ const SETTINGS_NAV_ITEMS = [
   { key: "rolekb", label: () => t("Role & knowledge"), icon: "ph-book-open" },
   { key: "skills", label: () => t("Skills & Prompts"), icon: "ph-magic-wand" },
   { key: "features", label: () => t("Help center"), icon: "ph-lifebuoy" },
+  { key: "preview", label: () => t("Feature preview"), icon: "ph-sparkle" },
   { key: "trash", label: () => t("Trash"), icon: "ph-trash" },
   { key: "about", label: () => t("About"), icon: "ph-info" },
 ] as const;
