@@ -76,6 +76,7 @@ import {
   readToolInputText,
   writeSessionTextFile,
 } from "./session-store.js";
+import { startCommandOutputSweep } from "../core/command-output-lifecycle.js";
 import { fileKind, listConversationFiles } from "./conversation-files.js";
 import {
   deleteWorkspaceFile,
@@ -2787,6 +2788,8 @@ function assembleAltTheoryServer(
     void sessionService.reclaimIdleRuntimes();
   });
   httpServer.on("close", stopRuntimeSweep);
+  const stopCommandOutputSweep = startCommandOutputSweep(sessionService.commandOutputLifecycle);
+  httpServer.on("close", stopCommandOutputSweep);
 
   function resolveLocalRuntimeModelConfig(): RuntimeModelConfig {
     return getRuntimeModelConfig(agentConfigDir());
