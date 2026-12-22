@@ -352,6 +352,8 @@ export interface SessionCreationMetadata {
   allowInstalls?: boolean;
   /** Extra writable folders explicitly opened for this session. */
   extraWritableDirs?: string[];
+  /** Explicitly activate Lab tools at session birth (never allowed for background/subagent sessions). */
+  labToolsEnabled?: boolean;
   /** Pre-populated native Pi conversation history (real fork or edited context). */
   seedHistory?: SessionSeedHistory;
 }
@@ -512,6 +514,8 @@ interface ManagedSession {
   manifest: AssemblyManifest;
   getAltMode: () => AltMode;
   setAltMode: (mode: AltMode) => Promise<void>;
+  getActiveOptionalTools: () => string[];
+  setOptionalToolsActive: (toolNames: string[], active: boolean) => boolean;
   setKbDomain: Awaited<ReturnType<typeof createAltTheorySession>>["setKbDomain"];
   holdReadOnly: (held: boolean) => void;
   getRuntimeMode: () => RuntimeMode;
@@ -734,6 +738,35 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
 
   setExtraLeadToolsProvider(provider: () => ToolDefinition[]): void {
     this.extraLeadToolsProvider = provider;
+  }
+
+  /**
+   * Activates optional lead tools (e.g. Lab management tools) on an existing
+   * foreground conversation and persists the opt-in on its session header so
+   * continuing in the main window or reopening keeps the capability.
+   * Refuses background/tested sessions and subagents.
+   */
+  enableLabTools(sessionId: string): boolean {
+    if (!this.extraLeadToolsProvider) return false;
+    const dirs = getSessionDirs(this.config.dataDir, sessionId);
+    if (!dirs) return false;
+    const header = readV4SessionHeader(dirs.recordsDir);
+    if (header?.externalOrigin?.listVisibility === "background") return false;
+    if (header?.forkedFrom?.purpose === "subagent") return false;
+    if (header && !header.labToolsEnabled) {
+      writeSessionHeader(dirs.recordsDir, { ...header, labToolsEnabled: true });
+    }
+    const managed = this.sessions.get(sessionId);
+    if (managed) {
+      const names = this.extraLeadToolsProvider().map((tool) => tool.name);
+      managed.setOptionalToolsActive(names, true);
+    }
+    return true;
+  }
+
+  getActiveToolNames(sessionId: string): string[] {
+    const managed = this.sessions.get(sessionId);
+    return managed ? managed.session.getActiveToolNames() : [];
   }
 
   constructor(private readonly config: SessionServiceConfig) {
@@ -1251,6 +1284,8 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         modelArgs: this.modelArgsFor(header?.modelOverride),
         altMode: toAltMode(header?.mode),
         forkPurpose: header?.forkedFrom?.purpose ?? null,
+        externalOrigin: header?.externalOrigin ?? null,
+        labToolsEnabled: header?.labToolsEnabled,
         fullAccess: header?.fullAccess,
         smartApproval: header?.smartApproval,
         scopedAuto: header?.scopedAuto,
@@ -3565,6 +3600,10 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     modelArgs: RuntimeModelConfig & { thinkingLevel?: ThinkingLevel };
     altMode: AltMode;
     forkPurpose: ForkPurpose | null | undefined;
+    /** Caller-held external origin (needed at birth before session.json exists). */
+    externalOrigin?: ExternalOrigin | null;
+    /** Persisted or requested Lab tools opt-in. */
+    labToolsEnabled?: boolean;
     /** The header's Full Access; absent (fork, child) = off. */
     fullAccess?: boolean;
     /** The header's smart approval; absent = off. */
@@ -3653,7 +3692,14 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         ...(this.config.extensionFactories ?? []),
         this.compactionModelExtension(input.sessionId),
       ],
-      ...this.agentTeamArgsFor(input.sessionId, input.forkPurpose, subagentConfig),
+      ...this.agentTeamArgsFor(
+        input.sessionId,
+        input.forkPurpose,
+        subagentConfig,
+        input.selectors,
+        input.externalOrigin,
+        input.labToolsEnabled,
+      ),
     };
   }
 
@@ -3681,11 +3727,27 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     };
   }
 
+  private isAgentDesignerRole(rolePresetSlug: string | null | undefined): boolean {
+    return (
+      rolePresetSlug === AGENT_DESIGNER_ROLE ||
+      rolePresetSlug === `${AGENT_DESIGNER_ROLE}-latest` ||
+      rolePresetSlug === "agent-designer"
+    );
+  }
+
   private agentTeamArgsFor(
     sessionId: string,
     purpose: ForkPurpose | null | undefined,
     subagentConfig: SubagentConfig,
-  ): { extraTools: ToolDefinition[]; extraPromptSections: string[] } {
+    selectors?: SessionSelectors,
+    externalOrigin?: ExternalOrigin | null,
+    labToolsEnabled?: boolean,
+  ): {
+    extraTools: ToolDefinition[];
+    optionalExtraTools?: ToolDefinition[];
+    activeOptionalExtraTools?: string[];
+    extraPromptSections: string[];
+  } {
     const roleIds = listRolePresets(this.config.rolePresetsDir).map(
       (asset) => asset.slug,
     );
@@ -3707,10 +3769,27 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     }
     const dirs = getSessionDirs(this.config.dataDir, sessionId);
     const header = dirs ? readV4SessionHeader(dirs.recordsDir) : null;
-    const isBackground = header?.externalOrigin?.listVisibility === "background";
-    const extraLeadTools = !isBackground && this.extraLeadToolsProvider ? this.extraLeadToolsProvider() : [];
+    const effectiveOrigin = externalOrigin ?? header?.externalOrigin;
+    const isBackground = effectiveOrigin?.listVisibility === "background";
+    // Background/tested sessions never even register Lab management tools.
+    const optionalExtraTools = !isBackground && this.extraLeadToolsProvider ? this.extraLeadToolsProvider() : [];
+    const shouldActivateLabTools =
+      !isBackground &&
+      optionalExtraTools.length > 0 &&
+      Boolean(
+        labToolsEnabled ||
+          header?.labToolsEnabled ||
+          this.isAgentDesignerRole(selectors?.rolePresetSlug) ||
+          effectiveOrigin?.client === "alt-theory-lab",
+      );
     return {
-      extraTools: [...createAgentTeamTools(this, sessionId, "lead", roleIds), ...historyTools, documentTool, ...extraLeadTools],
+      extraTools: [...createAgentTeamTools(this, sessionId, "lead", roleIds), ...historyTools, documentTool],
+      ...(optionalExtraTools.length > 0
+        ? {
+            optionalExtraTools,
+            activeOptionalExtraTools: shouldActivateLabTools ? optionalExtraTools.map((tool) => tool.name) : [],
+          }
+        : {}),
       extraPromptSections: [
         LEAD_DELEGATION_PROMPT_SECTION,
         formatSubagentConfigForPrompt(subagentConfig, roleIds),
@@ -3770,6 +3849,16 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     }
     const appSettings = readAppSettings(this.config.dataDir);
     const subagentConfig = readSubagentConfig(this.config.dataDir).config;
+    const isBackgroundCreate = metadata.externalOrigin?.listVisibility === "background";
+    const isSubagentCreate = metadata.forkedFrom?.purpose === "subagent";
+    const initialLabToolsEnabled =
+      !isBackgroundCreate &&
+      !isSubagentCreate &&
+      Boolean(
+        metadata.labToolsEnabled ||
+          this.isAgentDesignerRole(activeSelectors.rolePresetSlug) ||
+          metadata.externalOrigin?.client === "alt-theory-lab",
+      );
     const assembly = this.assemblyArgs({
       sessionId: sessionDirs.sessionId,
       selectors: activeSelectors,
@@ -3788,6 +3877,8 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         metadata.mode ??
         defaultSessionPermission(appSettings).mode,
       forkPurpose: metadata.forkedFrom?.purpose ?? null,
+      externalOrigin: metadata.externalOrigin ?? null,
+      labToolsEnabled: initialLabToolsEnabled,
       fullAccess: metadata.fullAccess,
       smartApproval: metadata.smartApproval,
       scopedAuto: metadata.scopedAuto,
@@ -3852,6 +3943,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       scopedAuto: metadata.scopedAuto,
       allowInstalls: metadata.allowInstalls,
       extraWritableDirs: metadata.extraWritableDirs,
+      ...(initialLabToolsEnabled ? { labToolsEnabled: true } : {}),
       subagentExecution: metadata.subagentExecution ?? null,
     });
     if (metadata.title) {
@@ -5400,6 +5492,8 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         modelArgs: this.modelArgsFor(persistedHeader?.modelOverride),
         altMode: persistedMode,
         forkPurpose: persistedHeader?.forkedFrom?.purpose ?? null,
+        externalOrigin: persistedHeader?.externalOrigin ?? null,
+        labToolsEnabled: persistedHeader?.labToolsEnabled,
         fullAccess: persistedHeader?.fullAccess,
         smartApproval: persistedHeader?.smartApproval,
       }),
@@ -5575,6 +5669,8 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         modelArgs: this.modelArgsFor(replacedHeader?.modelOverride),
         altMode: persistedMode,
         forkPurpose: replacedHeader?.forkedFrom?.purpose ?? null,
+        externalOrigin: replacedHeader?.externalOrigin ?? null,
+        labToolsEnabled: replacedHeader?.labToolsEnabled,
         fullAccess: replacedHeader?.fullAccess,
         smartApproval: replacedHeader?.smartApproval,
       }),
@@ -5648,6 +5744,8 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         modelArgs: this.modelArgsFor(modelOverride),
         altMode: persistedMode,
         forkPurpose: args.forkPurpose ?? persistedHeader?.forkedFrom?.purpose ?? null,
+        externalOrigin: persistedHeader?.externalOrigin ?? null,
+        labToolsEnabled: persistedHeader?.labToolsEnabled,
         fullAccess: args.fullAccess ?? persistedHeader?.fullAccess,
         smartApproval: args.smartApproval ?? persistedHeader?.smartApproval,
         scopedAuto: args.scopedAuto ?? persistedHeader?.scopedAuto,
@@ -5681,6 +5779,8 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     manifest: AssemblyManifest;
     getAltMode: () => AltMode;
     setAltMode: (mode: AltMode) => Promise<void>;
+    getActiveOptionalTools: () => string[];
+    setOptionalToolsActive: (toolNames: string[], active: boolean) => boolean;
     setKbDomain: ManagedSession["setKbDomain"];
     holdReadOnly: (held: boolean) => void;
     getRuntimeMode: () => RuntimeMode;

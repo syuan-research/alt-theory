@@ -2741,6 +2741,8 @@ function assembleAltTheoryServer(
     experiments: labExperiments,
     profiles: labProfiles,
     runner: labRunner,
+    facade,
+    sessions: sessionService,
     getCatalog: () => {
       const models = listProviders(agentConfigDir()).flatMap((p) =>
         p.keyState === "stored" || p.keyState === "oauth" || p.keyState === "env-set"

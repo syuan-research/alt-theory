@@ -321,6 +321,13 @@ export interface AltTheoryConfig extends SessionDirectories {
    * the active set — they carry their own policy in their implementations.
    */
   extraTools?: ToolDefinition[];
+  /**
+   * Optional per-session custom tools registered in Pi's tool registry but
+   * kept inactive until explicitly activated (e.g. Lab tools on demand).
+   */
+  optionalExtraTools?: ToolDefinition[];
+  /** Names of optionalExtraTools that start active on session open. */
+  activeOptionalExtraTools?: string[];
   /** Extra semantic system-prompt sections (alpha.5 M2: delegation contract). */
   extraPromptSections?: string[];
   /**
@@ -979,14 +986,20 @@ async function createAltTheorySessionWithManager(
     // active set (activeToolsForMode). Enablement is a post-1.3 decision.
     ...createWebAccessToolDefinitions(),
     ...(config.extraTools ?? []),
+    ...(config.optionalExtraTools ?? []),
     ...(imageTool ? [imageTool] : []),
   ];
 
   // Extra tools (agent team) are shared application infrastructure.
   const extraToolNames = (config.extraTools ?? []).map((tool) => tool.name);
+  const optionalExtraToolNames = new Set((config.optionalExtraTools ?? []).map((tool) => tool.name));
+  const activeOptionalTools = new Set<string>(
+    (config.activeOptionalExtraTools ?? []).filter((name) => optionalExtraToolNames.has(name)),
+  );
   const activeTools = () => [
     ...activeToolsForMode(isReadOnly(), commandShell.tool),
     ...extraToolNames,
+    ...Array.from(activeOptionalTools),
     ...(imageAuthPath && hasCodexImageLogin(imageAuthPath) ? [CODEX_IMAGE_TOOL] : []),
   ];
 
@@ -1140,6 +1153,24 @@ async function createAltTheorySessionWithManager(
       manifest.altMode = next;
       await loader.reload();
       session.setActiveToolsByName(activeTools());
+    },
+    getActiveOptionalTools: (): string[] => Array.from(activeOptionalTools),
+    setOptionalToolsActive: (toolNames: string[], active: boolean): boolean => {
+      let changed = false;
+      for (const name of toolNames) {
+        if (!optionalExtraToolNames.has(name)) continue;
+        if (active && !activeOptionalTools.has(name)) {
+          activeOptionalTools.add(name);
+          changed = true;
+        } else if (!active && activeOptionalTools.has(name)) {
+          activeOptionalTools.delete(name);
+          changed = true;
+        }
+      }
+      if (changed) {
+        session.setActiveToolsByName(activeTools());
+      }
+      return changed;
     },
     getRuntimeMode: () => runtimeState.runtimeMode,
     setRuntimeMode: async (next: RuntimeMode): Promise<void> => {

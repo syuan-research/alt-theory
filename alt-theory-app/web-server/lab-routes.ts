@@ -12,6 +12,8 @@ import { extname, resolve } from "node:path";
 import { isPathInside } from "../core/path-verdict.js";
 import { ExperimentService, PlanRevisionConflictError } from "./lab-store.js";
 import { LabRunner } from "./lab-runner.js";
+import type { LocalAgentFacade } from "./local-agent-facade.js";
+import type { SessionService } from "./session-service.js";
 import { parseProfileLink, ProfileBridge } from "./profile-bridge.js";
 import { inspectNativeBranchHistory } from "./session-history-seed.js";
 import { readSessionSystemPromptInfo } from "./system-prompt-store.js";
@@ -21,6 +23,8 @@ export interface LabRoutesDeps {
   experiments: ExperimentService;
   profiles: ProfileBridge;
   runner?: LabRunner;
+  facade?: LocalAgentFacade;
+  sessions?: SessionService;
   getCatalog?: (profile?: LabProfileId) => Promise<{ models: unknown[]; roles: unknown[]; skills: unknown[] }> | { models: unknown[]; roles: unknown[]; skills: unknown[] };
 }
 
@@ -494,6 +498,135 @@ export function createLabRoutes(deps: LabRoutesDeps) {
       res.setHeader("Content-Type", mime[ext] || "application/octet-stream");
       res.setHeader("Content-Security-Policy", "sandbox allow-scripts");
       res.send(readFileSync(target));
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  // ─── Local Lab Right-Rail Chat Routes (same-origin local UI, no external Bearer token) ───
+  router.post("/chat/sessions", async (req: Request, res: Response) => {
+    try {
+      if (!deps.facade) {
+        res.status(501).json({ error: "Local session facade is not configured." });
+        return;
+      }
+      const body = (req.body ?? {}) as {
+        title?: string;
+        settings?: { mode?: "work" | "read-only"; rolePresetSlug?: string };
+      };
+      const title = typeof body.title === "string" && body.title.trim() ? body.title.trim().slice(0, 80) : undefined;
+      const snapshot = await deps.facade.createSession(
+        {
+          mode: body.settings?.mode === "read-only" ? "read-only" : "work",
+          ...(typeof body.settings?.rolePresetSlug === "string" && body.settings.rolePresetSlug
+            ? { rolePresetSlug: body.settings.rolePresetSlug }
+            : {}),
+        },
+        { client: "alt-theory-lab", listVisibility: "visible" },
+        title,
+      );
+      deps.sessions?.enableLabTools(snapshot.sessionId);
+      res.status(201).json({ sessionId: snapshot.sessionId });
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  router.post("/chat/sessions/:sessionId/activate", (req: Request, res: Response) => {
+    try {
+      const sessionId = String(req.params.sessionId || "");
+      const enabled = deps.sessions ? deps.sessions.enableLabTools(sessionId) : false;
+      res.json({ sessionId, labToolsEnabled: enabled });
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  router.get("/chat/sessions/:sessionId", (req: Request, res: Response) => {
+    try {
+      if (!deps.facade) {
+        res.status(501).json({ error: "Local session facade is not configured." });
+        return;
+      }
+      const sessionId = String(req.params.sessionId || "");
+      // Selecting a Daily conversation in the Lab right rail activates Lab tools on demand.
+      deps.sessions?.enableLabTools(sessionId);
+      const full = deps.facade.read(sessionId);
+      const transcript = (full.transcript?.messages ?? []).map((m) => ({
+        id: m.rowId ?? m.entryId ?? undefined,
+        role: m.role,
+        text: m.text,
+        thinking: m.thinking,
+        timestamp: m.timestamp,
+      }));
+      const pending = (full.pending ?? []).map((p) => ({
+        requestId: p.approvalId,
+        kind: p.kind,
+        toolName: p.title,
+        summary: p.message || p.title,
+        options: p.options,
+      }));
+      res.json({
+        sessionId,
+        run: full.run,
+        pending,
+        transcript,
+      });
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  router.post("/chat/sessions/:sessionId/prompts", async (req: Request, res: Response) => {
+    try {
+      if (!deps.facade) {
+        res.status(501).json({ error: "Local session facade is not configured." });
+        return;
+      }
+      const sessionId = String(req.params.sessionId || "");
+      const text = typeof req.body?.text === "string" ? req.body.text : "";
+      if (!text.trim()) {
+        res.status(400).json({ error: "Enter a message." });
+        return;
+      }
+      await deps.facade.open(sessionId);
+      deps.sessions?.enableLabTools(sessionId);
+      const result = await deps.facade.sendPrompt(sessionId, { text });
+      res.status(202).json(result);
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  router.post("/chat/sessions/:sessionId/interrupt", async (req: Request, res: Response) => {
+    try {
+      if (!deps.facade) {
+        res.status(501).json({ error: "Local session facade is not configured." });
+        return;
+      }
+      const sessionId = String(req.params.sessionId || "");
+      await deps.facade.open(sessionId);
+      const stopped = await deps.facade.interrupt(sessionId);
+      res.json({ stopped });
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  router.post("/chat/sessions/:sessionId/requests/:requestId/respond", async (req: Request, res: Response) => {
+    try {
+      if (!deps.facade) {
+        res.status(501).json({ error: "Local session facade is not configured." });
+        return;
+      }
+      const sessionId = String(req.params.sessionId || "");
+      const requestId = String(req.params.requestId || "");
+      const rawDecision = typeof req.body?.decision === "string" ? req.body.decision : "";
+      const mappedDecision =
+        rawDecision === "allow" ? "accept" : rawDecision === "deny" ? "decline" : rawDecision;
+      await deps.facade.open(sessionId);
+      deps.facade.respond(sessionId, requestId, { ...req.body, decision: mappedDecision });
+      res.status(204).end();
     } catch (error) {
       sendError(res, error);
     }

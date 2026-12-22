@@ -85,6 +85,8 @@ export interface V4SessionHeader extends RecordEnvelope {
   allowInstalls?: true;
   /** Extra writable folders opened for this session at creation. */
   extraWritableDirs?: string[];
+  /** Conversation has opted into Lab management tools (persisted once activated). */
+  labToolsEnabled?: true;
   /** Spawn-time preset snapshot; each fallback keeps its own thinking level. */
   subagentExecution?: {
     agentType: string;
@@ -126,6 +128,7 @@ export function writeFoundationRecords(args: {
   scopedAuto?: boolean;
   allowInstalls?: boolean;
   extraWritableDirs?: string[];
+  labToolsEnabled?: boolean;
   subagentExecution?: {
     agentType: string;
     modelChain: SessionModelOverride[];
@@ -150,6 +153,7 @@ export function writeFoundationRecords(args: {
     ...(args.scopedAuto ? { scopedAuto: true as const } : {}),
     ...(args.allowInstalls ? { allowInstalls: true as const } : {}),
     ...(args.extraWritableDirs?.length ? { extraWritableDirs: [...args.extraWritableDirs] } : {}),
+    ...(args.labToolsEnabled ? { labToolsEnabled: true as const } : {}),
     ...(args.subagentExecution
       ? {
           subagentExecution: {

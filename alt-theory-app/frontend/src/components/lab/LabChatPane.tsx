@@ -129,8 +129,8 @@ function renderTextWithCitations(
   return parts;
 }
 
-async function extFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`/api/external/v1${path}`, {
+async function labChatFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`/api/lab/chat${path}`, {
     ...init,
     headers: {
       "Content-Type": "application/json",
@@ -181,7 +181,7 @@ export function LabChatPane({
   const loadActiveSession = useCallback(
     async (sid: string) => {
       try {
-        const data = await extFetch<ExternalSessionDetail>(`/sessions/${encodeURIComponent(sid)}`);
+        const data = await labChatFetch<ExternalSessionDetail>(`/sessions/${encodeURIComponent(sid)}`);
         setSessionState(data);
         const curStatus = data.run?.status;
         if (
@@ -233,18 +233,17 @@ export function LabChatPane({
     setChatError(null);
     try {
       const title =
-        rolePresetSlug === "agent-designer"
+        rolePresetSlug === "role-agent-designer"
           ? contextSnapshot.experimentTitle
             ? `Agent Designer · ${contextSnapshot.experimentTitle.slice(0, 36)}`
             : "Agent Designer"
           : contextSnapshot.experimentTitle
             ? `Lab · ${contextSnapshot.experimentTitle.slice(0, 40)}`
             : "Lab Conversation";
-      const created = await extFetch<{ sessionId: string }>("/sessions", {
+      const created = await labChatFetch<{ sessionId: string }>("/sessions", {
         method: "POST",
         body: JSON.stringify({
           title,
-          externalOrigin: { client: "alt-theory-lab", listVisibility: "visible" },
           settings: {
             mode: "work",
             ...(rolePresetSlug ? { rolePresetSlug } : {}),
@@ -266,14 +265,13 @@ export function LabChatPane({
     try {
       let sid = activeSessionId;
       if (!sid) {
-        const created = await extFetch<{ sessionId: string }>("/sessions", {
+        const created = await labChatFetch<{ sessionId: string }>("/sessions", {
           method: "POST",
           body: JSON.stringify({
             title: contextSnapshot.experimentTitle
               ? `Agent Designer · ${contextSnapshot.experimentTitle.slice(0, 36)}`
               : "Agent Designer",
-            externalOrigin: { client: "alt-theory-lab", listVisibility: "visible" },
-            settings: { mode: "work", rolePresetSlug: "agent-designer" },
+            settings: { mode: "work", rolePresetSlug: "role-agent-designer" },
           }),
         });
         sid = created.sessionId;
@@ -309,7 +307,7 @@ export function LabChatPane({
       }
 
       const fullPrompt = headerLines.length > 0 ? `${headerLines.join("\n")}\n\n${trimmed}` : trimmed;
-      await extFetch(`/sessions/${encodeURIComponent(sid)}/prompts`, {
+      await labChatFetch(`/sessions/${encodeURIComponent(sid)}/prompts`, {
         method: "POST",
         body: JSON.stringify({ text: fullPrompt }),
       });
@@ -327,7 +325,7 @@ export function LabChatPane({
   const handleStop = async () => {
     if (!activeSessionId) return;
     try {
-      await extFetch(`/sessions/${encodeURIComponent(activeSessionId)}/interrupt`, {
+      await labChatFetch(`/sessions/${encodeURIComponent(activeSessionId)}/interrupt`, {
         method: "POST",
         body: JSON.stringify({}),
       });
@@ -340,7 +338,7 @@ export function LabChatPane({
   const handleRespondApproval = async (requestId: string, decision: "allow" | "deny") => {
     if (!activeSessionId) return;
     try {
-      await extFetch(
+      await labChatFetch(
         `/sessions/${encodeURIComponent(activeSessionId)}/requests/${encodeURIComponent(requestId)}/respond`,
         {
           method: "POST",
@@ -353,11 +351,22 @@ export function LabChatPane({
     }
   };
 
+  const handleDropSession = (e: React.DragEvent<HTMLElement>) => {
+    e.preventDefault();
+    const raw = (e.dataTransfer.getData("text/plain") || e.dataTransfer.getData("text/uri-list") || "").trim();
+    if (!raw) return;
+    const match = raw.match(/alttheory:\/\/session\/([a-zA-Z0-9_-]+)/);
+    const droppedId = match ? match[1] : sessions.find((s) => s.sessionId === raw)?.sessionId;
+    if (droppedId) {
+      setActiveSessionId(droppedId);
+    }
+  };
+
   const transcript = sessionState?.transcript ?? [];
   const pending = sessionState?.pending ?? [];
 
   return (
-    <aside className="lab-chat">
+    <aside className="lab-chat" onDragOver={(e) => e.preventDefault()} onDrop={handleDropSession}>
       {/* Header: Pick existing Daily conversation or start Agent Designer */}
       <div className="lab-chat-head" style={{ flexDirection: "column", alignItems: "stretch", gap: 6 }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
@@ -366,7 +375,7 @@ export function LabChatPane({
             <button
               type="button"
               className="lab-btn sm primary"
-              onClick={() => void createConversation("agent-designer")}
+              onClick={() => void createConversation("role-agent-designer")}
               title="Start a new Agent Designer conversation in Daily"
             >
               + Agent Designer
