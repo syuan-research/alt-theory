@@ -1388,12 +1388,12 @@ export function ModelConfigPage({
                               <InfoPopover ariaLabel={t("About thinking effort levels")}>
                                 <p>
                                   {t(
-                                    "If you can find the exact levels, just check them — control will be more accurate.",
+                                    "Check the exact levels when known for accurate control.",
                                   )}
                                 </p>
                                 <p>
                                   {t(
-                                    "Not sure? Try checking low / high / max first. It rarely errors, and most providers automatically map them to the closest level.",
+                                    "If unsure, start with low / high / max; most providers map these to the closest supported level.",
                                   )}
                                 </p>
                                 {presetDocs ? (
