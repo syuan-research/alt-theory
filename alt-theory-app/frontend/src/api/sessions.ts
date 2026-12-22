@@ -1,6 +1,7 @@
 import type {
   SessionDetailResponse,
   SessionSummary,
+  SystemPromptInfo,
 } from "./types";
 
 export interface SessionDisplayName {
@@ -65,6 +66,21 @@ export async function fetchSessionDetail(
     throw new Error(`Session detail failed (${res.status})`);
   }
   return res.json() as Promise<SessionDetailResponse>;
+}
+
+export async function fetchSessionSystemPrompt(
+  sessionId: string,
+  query: { entryId?: string; rowId?: string; runId?: string } = {},
+): Promise<SystemPromptInfo> {
+  const params = new URLSearchParams();
+  if (query.entryId) params.set("entryId", query.entryId);
+  if (query.rowId) params.set("rowId", query.rowId);
+  if (query.runId) params.set("runId", query.runId);
+  const queryText = params.toString();
+  const suffix = queryText ? `?${queryText}` : "";
+  const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/system-prompts${suffix}`);
+  if (!res.ok) throw new Error(`System prompt failed (${res.status})`);
+  return res.json() as Promise<SystemPromptInfo>;
 }
 
 export async function deleteSession(sessionId: string): Promise<void> {

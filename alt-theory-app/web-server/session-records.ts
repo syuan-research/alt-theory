@@ -79,6 +79,12 @@ export interface V4SessionHeader extends RecordEnvelope {
   /** Smart approval (2026-09-26): present only while on. Children inherit it
    *  at birth when the parent had it or Full (the inheritance cap). */
   smartApproval?: true | "strict";
+  /** Scoped automatic execution (Path B + Direction 2): zero-popup policy. */
+  scopedAuto?: true;
+  /** Allow package installs in scoped-auto mode. */
+  allowInstalls?: true;
+  /** Extra writable folders opened for this session at creation. */
+  extraWritableDirs?: string[];
   /** Spawn-time preset snapshot; each fallback keeps its own thinking level. */
   subagentExecution?: {
     agentType: string;
@@ -117,6 +123,9 @@ export function writeFoundationRecords(args: {
   modelOverride?: SessionModelOverride | null;
   fullAccess?: boolean;
   smartApproval?: boolean | "strict";
+  scopedAuto?: boolean;
+  allowInstalls?: boolean;
+  extraWritableDirs?: string[];
   subagentExecution?: {
     agentType: string;
     modelChain: SessionModelOverride[];
@@ -138,6 +147,9 @@ export function writeFoundationRecords(args: {
     ...(args.modelOverride ? { modelOverride: { ...args.modelOverride } } : {}),
     ...(args.fullAccess ? { fullAccess: true as const } : {}),
     ...(args.smartApproval ? { smartApproval: args.smartApproval === "strict" ? ("strict" as const) : (true as const) } : {}),
+    ...(args.scopedAuto ? { scopedAuto: true as const } : {}),
+    ...(args.allowInstalls ? { allowInstalls: true as const } : {}),
+    ...(args.extraWritableDirs?.length ? { extraWritableDirs: [...args.extraWritableDirs] } : {}),
     ...(args.subagentExecution
       ? {
           subagentExecution: {

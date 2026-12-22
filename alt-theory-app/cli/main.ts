@@ -8,6 +8,7 @@ import { conversationLink, ensureClient, openDesktop } from "./desktop.js";
 import { headless } from "./headless.js";
 import { runExpCommand, runLabOpenCommand } from "./lab.js";
 import { syncConfig } from "./profile-sync.js";
+import { systemPrompt } from "./system-prompt.js";
 import { read, readMany, sessions } from "./reading.js";
 
 function positionals(args: string[], min: number, max: number, command: string) {
@@ -81,6 +82,28 @@ export async function runCli(argv: string[]): Promise<Receipt> {
       case "sync-config":
         positionals(positional, 0, 12, command);
         return syncConfig(dataDir, positional);
+      case "reload": {
+        positionals(positional, 1, 1, command);
+        const client = await ensureClient(dataDir);
+        const result = await client.request<{
+          skills?: Array<{ name: string; source?: string }>;
+        }>(sessionPath(id!) + "/reload", "POST", {});
+        const linked = conversationLink(dataDir, { sessionId: id! });
+        const skills = result.skills ?? [];
+        return receipt("reloaded", 0, {
+          sessionId: id,
+          ...linked,
+          skills,
+          lines: [
+            "Session: " + id,
+            "Skills: " + (skills.length ? skills.map((skill) => skill.name + (skill.source ? " (" + skill.source + ")" : "")).join(", ") : "(none)"),
+            linked.url,
+          ],
+        });
+      }
+      case "system-prompt":
+        positionals(positional, 1, 1, command);
+        return await systemPrompt(dataDir, flags, id!);
       case "wait":
         positionals(positional, 1, 1, command);
         return await waitForRun(requireClient(dataDir), id, value(flags, "run-id"), flags, undefined, dataDir);

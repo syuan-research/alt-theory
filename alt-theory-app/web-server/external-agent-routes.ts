@@ -48,6 +48,14 @@ function nullableText(value: unknown, name: string): string | null {
   return value === null ? null : text(value, name);
 }
 
+function stringList(value: unknown, name: string): string[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.some((item) => typeof item !== "string" || !item.trim())) {
+    invalid(name + " must be a list of non-empty strings.");
+  }
+  return value as string[];
+}
+
 function selectors(value: Record<string, unknown>) {
   return {
     ...(value.rolePresetSlug === undefined ? {} : { rolePresetSlug: nullableText(value.rolePresetSlug, "rolePresetSlug") }),
@@ -65,13 +73,28 @@ function draft(value: unknown): NewConversationSettings {
     invalid("Invalid smartApproval value.");
   }
   if (mode !== undefined && mode !== "read-only" && mode !== "work") invalid("Invalid conversation mode.");
+  if (body.noSkills !== undefined && typeof body.noSkills !== "boolean") invalid("noSkills must be a boolean.");
+  if (body.scopedAuto !== undefined && typeof body.scopedAuto !== "boolean") invalid("scopedAuto must be a boolean.");
+  if (body.allowInstalls !== undefined && typeof body.allowInstalls !== "boolean") invalid("allowInstalls must be a boolean.");
+  const skillDirs = stringList(body.skillDirs, "skillDirs");
+  const excludeSkills = stringList(body.excludeSkills, "excludeSkills");
+  const onlySkills = stringList(body.onlySkills, "onlySkills");
+  const extraWritableDirs = stringList(body.extraWritableDirs, "extraWritableDirs");
   return {
     ...selectors(body),
     mode: mode as NewConversationSettings["mode"],
     fullAccess: fullAccess as NewConversationSettings["fullAccess"],
     smartApproval: smartApproval as NewConversationSettings["smartApproval"],
+    ...(body.scopedAuto === undefined ? {} : { scopedAuto: body.scopedAuto === true }),
+    ...(body.allowInstalls === undefined ? {} : { allowInstalls: body.allowInstalls === true }),
+    ...(extraWritableDirs ? { extraWritableDirs } : {}),
     kbDomain: optionalText(body.kbDomain, "kbDomain"),
     ...(body.roleFile === undefined ? {} : { roleFile: text(body.roleFile, "roleFile") }),
+    ...(body.appContextFile === undefined ? {} : { appContextFile: text(body.appContextFile, "appContextFile") }),
+    ...(skillDirs ? { skillDirs } : {}),
+    ...(excludeSkills ? { excludeSkills } : {}),
+    ...(onlySkills ? { onlySkills } : {}),
+    ...(body.noSkills === undefined ? {} : { noSkills: body.noSkills === true }),
     workspacePrimaryDir: body.workspacePrimaryDir === undefined ? undefined : nullableText(body.workspacePrimaryDir, "workspacePrimaryDir"),
     ...(body.modelOverride === undefined ? {} : { modelOverride: model(body.modelOverride) }),
   };
@@ -353,10 +376,21 @@ export function externalAgentRoutes(args: {
     const title = conversationTitle(body.title);
     const settings = body.settings === undefined ? {} : object(body.settings);
     const projectDir = projectDirectory(settings);
+    let seedHistory: { entries: Array<Record<string, unknown>>; promptCacheFamilyId?: string } | undefined;
+    if (body.seedHistory !== undefined) {
+      const rawSeed = object(body.seedHistory);
+      if (!Array.isArray(rawSeed.entries) || rawSeed.entries.some((item) => !item || typeof item !== "object")) {
+        invalid("seedHistory.entries must be an array of history entry objects.");
+      }
+      seedHistory = {
+        entries: rawSeed.entries as Array<Record<string, unknown>>,
+        ...(typeof rawSeed.promptCacheFamilyId === "string" ? { promptCacheFamilyId: rawSeed.promptCacheFamilyId } : {}),
+      };
+    }
     const snapshot = await facade.createSession({
       ...draft(settings),
       ...(projectDir === undefined ? {} : { workspacePrimaryDir: projectDir }),
-    }, externalOrigin, title);
+    }, externalOrigin, title, seedHistory);
     const includeSkills = optionalBoolFlag(req.query.includeSkills, "includeSkills") ?? true;
     const state = facade.current(snapshot.sessionId);
     const payload = includeSkills
@@ -405,6 +439,16 @@ export function externalAgentRoutes(args: {
   }));
   routes.post("/sessions/:sessionId/prompts", session(async (id, req, res) => {
     res.status(202).json(await facade.sendPrompt(id, prompt(req.body)));
+  }));
+  routes.post("/sessions/:sessionId/reload", session(async (id, _req, res) => {
+    res.json(await facade.reloadSkills(id));
+  }));
+  routes.get("/sessions/:sessionId/system-prompts", accessible((id, req, res) => {
+    res.json(facade.systemPrompts(id, {
+      entryId: optionalText(req.query.entryId, "entryId"),
+      rowId: optionalText(req.query.rowId, "rowId"),
+      runId: optionalText(req.query.runId, "runId"),
+    }));
   }));
   routes.get("/sessions/:sessionId/runs/:runId", accessible((id, req, res) => {
     if (req.query.include !== undefined && req.query.include !== "result") invalid("Use include=result.");

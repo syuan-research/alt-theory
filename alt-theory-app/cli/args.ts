@@ -4,14 +4,16 @@ const globalOptions = { "data-dir": "value", json: "flag", help: "flag" } as con
 const waitOptions = { out: "value", "timeout-ms": "value" } as const;
 const sendOptions = { ...waitOptions, prompt: "value", "prompt-file": "value", attach: "repeat",
   skill: "value", "on-approval": "value", async: "flag" } as const;
+const selectionOptions = { "skill-dir": "repeat", "exclude-skill": "repeat", "only-skills": "repeat",
+  "no-skills": "flag" } as const;
 const commands: Record<string, { args: string; options: Record<string, Mode> }> = {
   sessions: { args: "[query]", options: { marks: "optional", family: "value", project: "value", ref: "value", limit: "value",
     source: "value", role: "value", since: "value", until: "value", offset: "value", "wait-index": "flag" } },
   read: { args: "<sessionId|conversation:reference> [...]",
     options: { source: "value", all: "flag", before: "value", after: "value", from: "value", to: "value", row: "value",
       count: "value", full: "flag", thinking: "flag", tools: "flag", "tool-input": "flag", "tool-output": "flag", export: "value" } },
-  start: { args: "", options: { ...sendOptions, project: "value", dir: "value", model: "value", thinking: "value", permission: "value",
-    role: "value", "role-file": "value", kb: "value", soul: "value", ref: "value", visibility: "value", title: "value" } },
+  start: { args: "", options: { ...sendOptions, ...selectionOptions, project: "value", dir: "value", model: "value", thinking: "value", permission: "value",
+    role: "value", "role-file": "value", "alttheory-file": "value", kb: "value", soul: "value", ref: "value", visibility: "value", title: "value" } },
   reply: { args: "<sessionId>", options: { ...sendOptions, steer: "value" } },
   wait: { args: "<sessionId>", options: { ...waitOptions, "run-id": "value" } },
   approve: { args: "<sessionId> [requestId]", options: { ...waitOptions, "allow-once": "flag", "allow-session": "flag",
@@ -22,6 +24,8 @@ const commands: Record<string, { args: string; options: Record<string, Mode> }> 
   list: { args: "<projects|models|roles|kb|souls|skills>", options: { project: "value", filter: "value" } },
   headless: { args: "<start|stop|status>", options: { "pi-dir": "value" } },
   "sync-config": { args: "[all|models|settings|subagents|kb|roles|projects ...]", options: {} },
+  reload: { args: "<sessionId>", options: {} },
+  "system-prompt": { args: "<sessionId>", options: { row: "value", run: "value", version: "value" } },
   exp: {
     args: "<list|create|show|add|read> [...]",
     options: { title: "value", description: "value", profile: "value", row: "value", note: "value" },

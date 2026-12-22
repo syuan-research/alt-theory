@@ -140,6 +140,24 @@ export interface SecurityExtensionOptions {
   /** Strict smart approval: the reviewer also sees every command beyond the narrow fast pass. */
   isStrictSmartApproval?: () => boolean;
   /**
+   * Scoped automatic execution (Path B + Direction 2): zero-popup policy that
+   * allows non-sensitive reads anywhere and ordinary writes inside writable
+   * roots (including local .sqlite/.db), hard-denies out-of-scope writes,
+   * destructive git, uploads, installs (unless allowInstalls is true), and
+   * routes only static-parse-aborted shell commands to Smart Approval with a
+   * no-popup hard-deny fallback.
+   */
+  isScopedAuto?: () => boolean;
+  /** Allow package installs (pip/npm/etc.) in scoped-auto mode (default false). */
+  allowInstalls?: () => boolean;
+  /** Quiet boundary-event sink for scoped-auto denials and reviewer decisions. */
+  onBoundaryEvent?: (event: {
+    toolName: string;
+    action: "denied" | "reviewer-allowed" | "reviewer-denied";
+    rule: string;
+    detail: string;
+  }) => void;
+  /**
    * Run the reviewer (model chain and fallback notices live with the caller).
    * "unavailable" hands this one action to the user instead. Used when no
    * `approver` is given.
@@ -285,6 +303,9 @@ export function createSecurityExtension(
     getCommandAllowlist,
     isSmartApproval,
     isStrictSmartApproval,
+    isScopedAuto,
+    allowInstalls,
+    onBoundaryEvent,
     reviewAction,
     parsePowerShell = process.platform === "win32" ? nativePowerShellParse : undefined,
     sessionAllowances = new Set<string>(),
@@ -535,6 +556,90 @@ export function createSecurityExtension(
           return blocked("data_folder", `Blocked — ${dataWrite} belongs to Alt Theory's own records, outside this conversation's workspace.`);
         }
 
+        const scopedAuto = isScopedAuto?.() === true;
+        const scopedDeny = (rule: string, detail: string): ToolCallEventResult => {
+          onBoundaryEvent?.({ toolName: event.toolName, action: "denied", rule, detail });
+          return blocked(rule, detail);
+        };
+        const isWritable = (target: string) => verdict(target, "write", { writable }).outcome === "inside";
+        const isReadable = (target: string) => verdict(target, "read", { readable }).outcome === "inside";
+
+        if (scopedAuto) {
+          if (writes.some(isSettingsFile)) {
+            return scopedDeny("app_settings", "Blocked: modifying application settings is not allowed in this conversation.");
+          }
+          const discarding = destructiveGit(evidence);
+          if (discarding) {
+            return scopedDeny("destructive_git", `Blocked: ${summarize(discarding)} can discard repository work and is not allowed in this conversation.`);
+          }
+          const internal = writes.find(isGitInternal);
+          if (internal) {
+            return scopedDeny("git_internal", `Blocked: modifying ${summarize(internal)} inside .git is not allowed in this conversation.`);
+          }
+          for (const target of writes) {
+            const check = verdict(target, "write", { writable });
+            if (check.outcome === "sensitive") {
+              return scopedDeny("sensitive_path", `Write blocked: ${check.sensitiveRoot} is a protected credential location.`);
+            }
+            if (check.outcome === "outside") {
+              return scopedDeny("path_boundary", `Write blocked: ${summarize(target)} is outside this conversation's writable folders.`);
+            }
+          }
+          for (const target of readTargets(evidence, toolPath)) {
+            const check = verdict(target, "read", { readable });
+            if (check.outcome === "sensitive") {
+              return scopedDeny("sensitive_path", `Read blocked: ${check.sensitiveRoot} is a protected credential location.`);
+            }
+          }
+          for (const token of credentialRefs(evidence)) {
+            return scopedDeny("sensitive_path", `Blocked: accessing credential location ${token} is not allowed in this conversation.`);
+          }
+          const pushList = gitPushes(evidence, toolPath);
+          if (pushList.length > 0) {
+            return scopedDeny("git_push", "Blocked: pushing to a remote git repository is not allowed in this conversation.");
+          }
+          const uploadList = uploads(evidence);
+          if (uploadList.length > 0) {
+            return scopedDeny("network_upload", "Blocked: uploading local data over the network is not allowed in this conversation.");
+          }
+          if (!allowInstalls?.()) {
+            const installList = installs(evidence, isWritable, toolPath);
+            if (installList.length > 0) {
+              return scopedDeny("package_install", "Blocked: package installation is not allowed in this conversation.");
+            }
+          }
+          if (evidence.status === "aborted") {
+            const actionText = `Run command: ${sanitized.trim().slice(0, 4000)}`;
+            if (approver.canReview) {
+              const smart = await approver.review({
+                rule: "command_review",
+                toolCallId: event.toolCallId,
+                signal: ctx.signal,
+                toolName: event.toolName,
+                input: event.input as Record<string, unknown>,
+                cwd: sessionCwd,
+                title: actionText,
+                entries: ctx.sessionManager.getBranch(),
+                readableFile: (raw) => {
+                  const target = toolPath(sessionCwd, raw);
+                  return verdict(target, "read", { readable: getReadableRoots() }).outcome === "sensitive" ? null : target;
+                },
+              });
+              if (smart.outcome === "allow") {
+                onBoundaryEvent?.({ toolName: event.toolName, action: "reviewer-allowed", rule: "command_aborted", detail: actionText });
+                return undefined;
+              }
+              if (smart.outcome === "deny") {
+                approver.takeRecord(event.toolCallId);
+                onBoundaryEvent?.({ toolName: event.toolName, action: "reviewer-denied", rule: "command_aborted", detail: smart.text });
+                return { block: true, reason: smart.text };
+              }
+            }
+            return scopedDeny("command_aborted", "Blocked: this command could not be verified automatically in this conversation.");
+          }
+          return undefined;
+        }
+
         const needs: Need[] = [];
         if (writes.some(isSettingsFile)) needs.push(settingsNeed);
         if (evidence.status === "aborted") needs.push({ reason: "Too complex to check", key: null });
@@ -554,8 +659,6 @@ export function createSecurityExtension(
             needs.push({ reason: `Database file: ${summarize(target)}`, key: `db:${canonicalPathKey(target)}` });
           }
         }
-        const isWritable = (target: string) => verdict(target, "write", { writable }).outcome === "inside";
-        const isReadable = (target: string) => verdict(target, "read", { readable }).outcome === "inside";
         for (const target of readTargets(evidence, toolPath)) {
           const check = verdict(target, "read", { readable });
           if (check.outcome === "sensitive") {
@@ -652,6 +755,20 @@ export function createSecurityExtension(
         const verb = event.toolName === "edit" ? "Edit" : isTrash ? "Move to Trash" : "Write";
         const actionTitle = (target: string) =>
           isTrash ? `Move to Trash: ${summarize(target)}` : `${verb} file: ${summarize(target)}`;
+        if (isScopedAuto?.() === true) {
+          if (isSettingsFile(resolved)) {
+            const msg = "Blocked: modifying application settings is not allowed in this conversation.";
+            onBoundaryEvent?.({ toolName: event.toolName, action: "denied", rule: "app_settings", detail: msg });
+            return blocked("app_settings", msg);
+          }
+          if (check.outcome === "outside") {
+            const msg = `${verb} blocked: ${summarize(resolved)} is outside this conversation's writable folders.`;
+            onBoundaryEvent?.({ toolName: event.toolName, action: "denied", rule: "path_boundary", detail: msg });
+            return blocked("path_boundary", msg);
+          }
+          // Inside writable roots (including .sqlite/.db inside isolated workspace): direct allow.
+          return undefined;
+        }
         if (isSettingsFile(resolved)) {
           const outcome = await review("app_settings", [settingsNeed], `${verb} Alt Theory settings: ${summarize(resolved)}`);
           if (outcome) return outcome;
@@ -696,6 +813,18 @@ export function createSecurityExtension(
       if (full) return undefined;
 
       if (["read", "grep", "find", "ls", "convert_document"].includes(event.toolName)) {
+        if (isScopedAuto?.() === true) {
+          if (!path) return undefined;
+          const resolved = toolPath(sessionCwd, path);
+          const check = verdict(resolved, "read", { readable: getReadableRoots() });
+          if (check.outcome === "sensitive") {
+            const msg = `Read blocked: ${check.sensitiveRoot} is a protected credential location.`;
+            onBoundaryEvent?.({ toolName: event.toolName, action: "denied", rule: "sensitive_path", detail: msg });
+            return blocked("sensitive_path", msg);
+          }
+          // Path B: allow any non-sensitive local read without popup.
+          return undefined;
+        }
         return path ? reviewRead(path) : undefined;
       }
 

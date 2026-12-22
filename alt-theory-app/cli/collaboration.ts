@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { openAsBlob } from "node:fs";
+import { existsSync, openAsBlob, statSync } from "node:fs";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -133,7 +133,7 @@ export async function send(client: Client, flags: Flags, sessionId?: string, dat
     const project = value(flags, "project");
     const dir = value(flags, "dir");
     if (project !== undefined && dir !== undefined) throw new Error("Choose --project or --dir.");
-    const permission = choice(flags, "permission", ["smart", "strict", "ask", "full"]);
+    const permission = choice(flags, "permission", ["smart", "strict", "ask", "full", "scoped-auto"]);
     const visibility = choice(flags, "visibility", ["background", "visible"]) ?? "visible";
     const thinkingLevel = choice(flags, "thinking", THINKING_LEVEL_ORDER);
     const model = value(flags, "model");
@@ -146,13 +146,28 @@ export async function send(client: Client, flags: Flags, sessionId?: string, dat
     const roleFileFlag = value(flags, "role-file");
     if (roleFileFlag !== undefined && flags.role !== undefined) throw new Error("Choose --role or --role-file.");
     const roleFile = roleFileFlag !== undefined ? resolve(roleFileFlag) : undefined;
+    const repeated = (name: string) => Array.isArray(flags[name]) ? flags[name] as string[] : [];
+    const alttheoryFileFlag = value(flags, "alttheory-file");
+    const skillDirs = repeated("skill-dir").map((dir) => resolve(dir));
+    const excludeSkills = repeated("exclude-skill");
+    const onlySkills = repeated("only-skills").map((item) => {
+      const resolved = resolve(item);
+      return existsSync(resolved) && statSync(resolved).isDirectory() ? resolved : item;
+    });
+    const noSkills = flags["no-skills"] === true;
     const settings = {
       ...(named ? { projectId: named.projectId } : dir !== undefined ? { workspacePrimaryDir: resolve(dir) } : {}),
       ...(target ? { modelOverride: { ...target, thinkingLevel } } : {}),
       ...(permission ? { mode: "work", fullAccess: permission === "full",
+        scopedAuto: permission === "scoped-auto",
         smartApproval: permission === "strict" ? "strict" : permission === "smart" } : {}),
       rolePresetSlug: roleFile ? null : selector(flags, "role", true),
       ...(roleFile ? { roleFile } : {}),
+      ...(alttheoryFileFlag !== undefined ? { appContextFile: resolve(alttheoryFileFlag) } : {}),
+      ...(skillDirs.length ? { skillDirs } : {}),
+      ...(excludeSkills.length ? { excludeSkills } : {}),
+      ...(onlySkills.length ? { onlySkills } : {}),
+      ...(noSkills ? { noSkills: true } : {}),
       kbDomain: selector(flags, "kb", true) ?? (value(flags, "kb") === "default" ? undefined : "none"),
       soulSlug: selector(flags, "soul"),
     };

@@ -33,7 +33,8 @@ export type SessionEventType =
   | "run_completed"
   | "run_failed"
   | "run_aborted"
-  | "model_fallback";
+  | "model_fallback"
+  | "skills_reloaded";
 
 export interface SessionEventInput {
   sessionId: string;

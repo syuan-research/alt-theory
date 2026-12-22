@@ -57,6 +57,7 @@ import {
   createSystemHeadExtension,
 } from "./prompt-cache-continuity.js";
 import { createModelRemindersExtension } from "./model-reminders.js";
+import { captureSystemPrompt, extractSystemPromptText } from "./system-prompt-capture.js";
 import { createWebAccessToolDefinitions } from "./web-access-tools.js";
 import {
   APP_SETTINGS_FILE,
@@ -89,7 +90,12 @@ export interface AssemblyManifest {
     model: string | null;
   };
   resumeWarnings?: string[];
-  appContext: LoadedAssetFileRef;
+  appContext: LoadedAssetFileRef & {
+    /** Set when the session uses its own saved ALTTHEORY.md snapshot. */
+    source?: "file";
+    displayName?: string;
+    originPath?: string | null;
+  };
   soul: LoadedAssetFileRef & {
     slug: string | null;
   };
@@ -118,7 +124,7 @@ export interface AssemblyManifest {
      * dev-debug merges are deliberately not recorded: they are a
      * machine-dependent debug posture, not session provenance.
      */
-    source: "alt-theory" | "external" | "workspace";
+    source: "alt-theory" | "external" | "workspace" | "session";
   }>;
   piAdapter: {
     promptTemplatesDir: string | null;
@@ -175,9 +181,23 @@ export function toAltMode(value: unknown): AltMode {
 }
 export { KB_DISABLED_DOMAIN } from "./kb-metadata.js";
 
+export interface AltTheorySkillSelection {
+  mode: "default" | "only" | "none";
+  /** Absolute session snapshot directories overlaid on the default candidate set. */
+  dirs: string[];
+  /** Sources for `only` mode: snapshotted directories or installed Skill names. */
+  only: Array<{ kind: "dir"; dir: string } | { kind: "name"; name: string }>;
+  exclude: string[];
+  snapshotRoots: string[];
+}
+
 export interface AltTheoryConfig extends SessionDirectories {
   /** Application/session context loaded into the system prompt */
   appContextPath: string;
+  /** Present when appContextPath is this session's saved ALTTHEORY.md snapshot. */
+  appContextFile?: { displayName: string; originPath?: string | null } | null;
+  /** Session-level Skill candidate selection; absent = the default set. */
+  skillSelection?: AltTheorySkillSelection | null;
   /** Durable agent stance/personality seed */
   soulPath?: string | null;
   /** Durable agent stance/personality seed slug */
@@ -240,6 +260,18 @@ export interface AltTheoryConfig extends SessionDirectories {
    * without Full Access.
    */
   smartApproval?: SmartApprovalSetting;
+  /**
+   * Scoped automatic execution (Path B + Direction 2): zero-popup policy that
+   * allows non-sensitive local reads anywhere and ordinary writes inside
+   * writable roots, hard-denies out-of-scope writes/destructive git/uploads/installs,
+   * and routes only static-parse-aborted shell commands to Smart Approval with
+   * a no-popup hard-deny fallback.
+   */
+  scopedAuto?: boolean;
+  /** Allow package installs (pip/npm/etc.) in scoped-auto mode (default false). */
+  allowInstalls?: boolean;
+  /** Extra writable folders explicitly opened for this session. */
+  extraWritableDirs?: string[];
   /** The reviewer behind smart approval (session service: model chain, notices). */
   reviewAction?: SecurityExtensionOptions["reviewAction"];
   resourceDiscovery?: ResourceDiscoveryMode;
@@ -484,6 +516,8 @@ async function createAltTheorySessionWithManager(
     // service persists it in the header and hands it back on every assembly.
     fullAccess: config.fullAccess === true,
     smartApproval: (config.smartApproval === "strict" ? "strict" : config.smartApproval === true) as SmartApprovalSetting,
+    scopedAuto: config.scopedAuto === true,
+    allowInstalls: config.allowInstalls === true,
     // A switch to read-only waiting for the turn to end already mediates
     // like read-only (turning permissions down mid-run is always safe).
     readOnlyHeld: false,
@@ -545,9 +579,12 @@ async function createAltTheorySessionWithManager(
   // Full Access stays stored across permission switches but is only
   // effective outside read-only; read-only keeps it dormant, not cleared.
   const isFullAccessEffective = () => runtimeState.fullAccess && !mediatesReadOnly();
-  // Full wins when both are stored; read-only keeps both dormant.
+  // Scoped-auto is a dedicated zero-popup policy; Full Access and read-only supersede it.
+  const isScopedAutoEffective = () =>
+    runtimeState.scopedAuto && !runtimeState.fullAccess && !mediatesReadOnly();
+  // Full wins when both are stored; scoped-auto uses its own reviewer branch; read-only keeps all dormant.
   const isSmartApprovalEffective = () =>
-    runtimeState.smartApproval !== false && !runtimeState.fullAccess && !mediatesReadOnly();
+    runtimeState.smartApproval !== false && !runtimeState.scopedAuto && !runtimeState.fullAccess && !mediatesReadOnly();
   // Session-scoped audit sink, shared by the security extension and the
   // approvals of messages to other conversations (session-service).
   const recordAudit = (entry: SecurityAuditEntry) =>
@@ -582,13 +619,17 @@ async function createAltTheorySessionWithManager(
   const projectSecondaryDirs = () =>
     config.readFolderPolicy?.().projectSecondaryDirs ?? [];
   const taskTempDirs = config.tempDirs ?? systemTempDirs();
+  const configuredExtraWritableDirs = (config.extraWritableDirs ?? [])
+    .map((dir) => dir.trim())
+    .filter(Boolean)
+    .map((dir) => resolve(dir));
   const sessionRootsForMode = (): { readable: Root[]; writable: Root[] } => {
     const folderPolicy = config.readFolderPolicy?.();
     return sessionRoots({
       writeDir: resolvedWriteDir,
       assetDir: resolvedWritableAssetDir,
       cwd,
-      approvedDirs: [...approvedWritableRoots],
+      approvedDirs: [...approvedWritableRoots, ...configuredExtraWritableDirs],
       kbDir: resolvedKbDir,
       trustedReadRoots: [
         ...(config.trustedReadRoots ?? []),
@@ -645,6 +686,37 @@ async function createAltTheorySessionWithManager(
           .reduce(mergeSkills, { skills: [], diagnostics: [] })
       : { skills: [], diagnostics: [] };
 
+  const skillSelection = config.skillSelection ?? null;
+  const sessionSkillDirSets = (skillSelection?.dirs ?? []).map((dir) =>
+    loadSkillsFromDir({ dir, source: "session" }));
+  const onlyDirSkillSets = new Map<string, ReturnType<typeof loadSkillsFromDir>>();
+  for (const source of skillSelection?.only ?? []) {
+    if (source.kind === "dir" && !onlyDirSkillSets.has(source.dir)) {
+      onlyDirSkillSets.set(source.dir, loadSkillsFromDir({ dir: source.dir, source: "session" }));
+    }
+  }
+  const applySkillSelection = (catalog: ReturnType<typeof mergeSkills>) => {
+    if (!skillSelection) return catalog;
+    if (skillSelection.mode === "none") return { skills: [], diagnostics: catalog.diagnostics };
+    let selected: ReturnType<typeof mergeSkills> =
+      skillSelection.mode === "only" ? { skills: [], diagnostics: [] } : catalog;
+    if (skillSelection.mode === "only") {
+      for (const source of skillSelection.only) {
+        if (source.kind === "dir") {
+          selected = mergeSkills(selected, onlyDirSkillSets.get(source.dir) ?? { skills: [], diagnostics: [] });
+        } else {
+          const match = catalog.skills.find((skill) => skill.name === source.name);
+          if (match) selected = mergeSkills(selected, { skills: [match], diagnostics: [] });
+        }
+      }
+    }
+    for (const set of sessionSkillDirSets) selected = mergeSkills(selected, set);
+    if (skillSelection.exclude.length > 0) {
+      const excluded = new Set(skillSelection.exclude);
+      selected = { ...selected, skills: selected.skills.filter((skill) => !excluded.has(skill.name)) };
+    }
+    return selected;
+  };
   const settingsManager = SettingsManager.create(cwd);
   const commandShell = selectSessionShell(settingsManager.getShellPath());
   if (commandShell.tool === "bash" && commandShell.shellPath) {
@@ -709,6 +781,24 @@ async function createAltTheorySessionWithManager(
       // Strips orphaned toolCall blocks from errored/aborted partial
       // assistant messages so preserved break-point context never sends a
       // tool_use without its tool_result (alpha.5 M0 continuity repair).
+      (pi) => {
+        pi.on("before_provider_request", (event, context) => {
+          try {
+            const payloadText = extractSystemPromptText((event as { payload?: unknown }).payload);
+            const fallback = typeof context.getSystemPrompt === "function" ? context.getSystemPrompt() : "";
+            const text = payloadText || fallback;
+            if (!text.trim()) return;
+            const model = (context as { model?: { id?: string; provider?: string; api?: string } }).model;
+            captureSystemPrompt(resolvedRecordsDir, text, {
+              model: model?.id ?? null,
+              provider: model?.provider ?? null,
+              api: model?.api ?? null,
+            });
+          } catch {
+            // Capture is best-effort and must never break a model request.
+          }
+        });
+      },
       createTurnContinuityExtension(),
       createSystemHeadExtension(),
       createPromptCacheContinuityExtension(
@@ -740,6 +830,8 @@ async function createAltTheorySessionWithManager(
         getCommandAllowlist: config.readCommandAllowlist,
         isSmartApproval: isSmartApprovalEffective,
         isStrictSmartApproval: () => runtimeState.smartApproval === "strict",
+        isScopedAuto: isScopedAutoEffective,
+        allowInstalls: () => runtimeState.allowInstalls,
         approver,
         parsePowerShell: config.parsePowerShell,
         powerShellExecutable: commandShell.tool === "powershell" ? commandShell.executable : undefined,
@@ -759,13 +851,14 @@ async function createAltTheorySessionWithManager(
           ? current
           : mergeSkills(current, altTheorySkills);
       }
-      const selected = mergeSkills(
+      const base = mergeSkills(
         mergeSkills(bundledSkillsForMode(), externalSkills),
         loadWorkspaceSkills()
       );
-      return resourceDiscovery === "internal"
-        ? selected
-        : mergeSkills(current, selected);
+      const catalog = resourceDiscovery === "internal"
+        ? base
+        : mergeSkills(current, base);
+      return applySkillSelection(catalog);
     },
     // Workspace context: the primary directory and Pi's own discovery
     // (global + ancestor AGENTS.md/CLAUDE.md chain); each of the project's
@@ -906,6 +999,7 @@ async function createAltTheorySessionWithManager(
     });
   }
 
+  const sessionSnapshotRoots = (config.skillSelection?.snapshotRoots ?? []).map((root) => resolve(root));
   const externalPaths = new Set(
     externalSkills.skills.map((s) => resolve(s.filePath))
   );
@@ -913,7 +1007,16 @@ async function createAltTheorySessionWithManager(
     sessionId: config.sessionId,
     createdAt,
     openedFrom: openMode.openedFrom,
-    appContext: fileRef(resolvedAppContextPath),
+    appContext: {
+      ...fileRef(resolvedAppContextPath),
+      ...(config.appContextFile && resolvedAppContextPath
+        ? {
+            source: "file" as const,
+            displayName: config.appContextFile.displayName,
+            originPath: config.appContextFile.originPath ?? null,
+          }
+        : {}),
+    },
     soul: {
       ...(resolvedSoulPath ? fileRef(resolvedSoulPath) : emptyFileRef()),
       slug: config.soulSlug ?? null,
@@ -945,11 +1048,13 @@ async function createAltTheorySessionWithManager(
         const source =
           resolvedSkillsDir && isPathInside(resolvedSkillsDir, path)
             ? ("alt-theory" as const)
-            : externalPaths.has(path)
-              ? ("external" as const)
-              : workspaceSkillRoots().some((root) => isPathInside(root, path))
-                ? ("workspace" as const)
-                : null;
+            : sessionSnapshotRoots.some((root) => isPathInside(root, path))
+              ? ("session" as const)
+              : externalPaths.has(path)
+                ? ("external" as const)
+                : workspaceSkillRoots().some((root) => isPathInside(root, path))
+                  ? ("workspace" as const)
+                  : null;
         if (!source) return [];
         return [
           {
@@ -1063,6 +1168,9 @@ async function createAltTheorySessionWithManager(
     },
     getSmartApproval: () => runtimeState.smartApproval,
     isSmartApprovalEffective,
+    getScopedAuto: () => runtimeState.scopedAuto,
+    isScopedAutoEffective,
+    getAllowInstalls: () => runtimeState.allowInstalls,
     /** Read-only in force, including a switch waiting for the turn to end. */
     mediatesReadOnly,
     recordAudit,

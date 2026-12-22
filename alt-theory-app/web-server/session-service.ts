@@ -9,6 +9,40 @@ import {
   ROLE_FILE_SNAPSHOT_NAME,
   type RolePresetFileInfo,
 } from "../shared/role-file.js";
+import {
+  copyAppContextSnapshot,
+  copyExperimentEnvironment,
+  missingSkillSnapshotInputs,
+  prepareCreatedSkillSelection,
+  prepareSkillSelectionPlan,
+  readAppContextSnapshot,
+  readSkillSelectionForAssembly,
+  readSkillSelectionPlan,
+  refreshSkillSelectionSnapshots,
+  validateSkillSelectionAgainstManifest,
+  writeAppContextSnapshot,
+} from "./session-experiment.js";
+import {
+  APP_CONTEXT_SNAPSHOT_NAME,
+  SKILL_SELECTION_FILE,
+  hasSkillSelectionInput,
+  type SessionSkillSelectionInput,
+} from "../shared/experiment-assets.js";
+import {
+  readSystemPromptCapturesSince,
+  systemPromptCaptureCount,
+  type SystemPromptCaptureRef,
+} from "../core/system-prompt-capture.js";
+import { collectRunSkillUsage } from "../shared/skill-usage.js";
+import {
+  readSessionSystemPromptInfo,
+  type SystemPromptInfo,
+  type SystemPromptQuery,
+} from "./system-prompt-store.js";
+import {
+  writeSeededPiSessionFile,
+  type SessionSeedHistory,
+} from "./session-history-seed.js";
 import type {
   AgentSession,
   AgentSessionEvent,
@@ -264,6 +298,8 @@ export interface SessionSelectors {
   rolePresetSlug: string | null;
   /** True when the active role is this conversation's saved role-file snapshot. */
   rolePresetFromFile?: boolean;
+  /** True when the active app context is this conversation's saved ALTTHEORY.md snapshot. */
+  appContextFromFile?: boolean;
   kbDomain: string;
   soulSlug: string | null;
   customInstructionRef?: string | null;
@@ -288,6 +324,12 @@ export interface SessionCreationMetadata {
   /** Records folder whose saved role-file snapshot a child inherits when the
    *  parent conversation uses a temporary role file. */
   roleFileFromRecordsDir?: string;
+  /** Path to a session-level ALTTHEORY.md file, snapshotted at birth. */
+  appContextFile?: string;
+  /** Session-level Skill candidate selection (temporary dev directories, exclusions, only/none). */
+  skillSelection?: SessionSkillSelectionInput;
+  /** Parent records folder whose saved app context and Skill selection the child inherits. */
+  experimentFromRecordsDir?: string;
   modelOverride?: SessionModelOverride | null;
   subagentExecution?: {
     agentType: string;
@@ -304,6 +346,14 @@ export interface SessionCreationMetadata {
   fullAccess?: boolean;
   /** Smart approval at birth (inherited or chosen); dormant under read-only. */
   smartApproval?: SmartApprovalSetting;
+  /** Scoped automatic execution (Path B + Direction 2): zero-popup policy. */
+  scopedAuto?: boolean;
+  /** Allow package installs (pip/npm/etc.) in scoped-auto mode. */
+  allowInstalls?: boolean;
+  /** Extra writable folders explicitly opened for this session. */
+  extraWritableDirs?: string[];
+  /** Pre-populated native Pi conversation history (real fork or edited context). */
+  seedHistory?: SessionSeedHistory;
 }
 
 export type { ForkPurpose, SessionModelOverride };
@@ -471,6 +521,9 @@ interface ManagedSession {
   setFullAccess: (enabled: boolean) => void;
   getSmartApproval: () => SmartApprovalSetting;
   setSmartApproval: (value: SmartApprovalSetting) => void;
+  getScopedAuto: () => boolean;
+  isScopedAutoEffective: () => boolean;
+  getAllowInstalls: () => boolean;
   /** Reviewer and dialog for this conversation's approvals (core/approval-ask.ts). */
   approver: Approver;
   /** Full Access in force (dormant under read-only). */
@@ -1194,6 +1247,9 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         forkPurpose: header?.forkedFrom?.purpose ?? null,
         fullAccess: header?.fullAccess,
         smartApproval: header?.smartApproval,
+        scopedAuto: header?.scopedAuto,
+        allowInstalls: header?.allowInstalls,
+        extraWritableDirs: header?.extraWritableDirs,
       }),
     });
     alignSessionManagerToLatestRun(
@@ -1312,6 +1368,9 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
           subagentExecution: header?.subagentExecution ?? null,
           fullAccess: header?.fullAccess,
           smartApproval: header?.smartApproval,
+          scopedAuto: header?.scopedAuto,
+          allowInstalls: header?.allowInstalls,
+          extraWritableDirs: header?.extraWritableDirs,
         }));
     this.sessions.set(replacement.manifest.sessionId, replacement);
     await this.disposeManaged(previous);
@@ -1361,6 +1420,69 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       return { deferred: false, snapshot: this.publishReplacement(this.requireSession(sessionId)) };
     }
     return { deferred: true, snapshot: this.publish(managed) };
+  }
+
+  /** Re-snapshot this session's development Skill directories and rebuild its runtime. */
+  async reloadSessionSkills(sessionId: string): Promise<SessionSnapshot> {
+    const managed = this.requireSession(sessionId);
+    this.assertIdle(managed);
+    const dirs = getSessionDirs(this.config.dataDir, sessionId);
+    if (!dirs) throw new Error(`Invalid session id: ${sessionId}`);
+    const recordsDir = dirs.recordsDir;
+    const planPath = join(recordsDir, SKILL_SELECTION_FILE);
+    const previousPlan = existsSync(planPath) ? readFileSync(planPath) : null;
+    const plan = readSkillSelectionPlan(recordsDir);
+    if (plan) writeJsonAtomic(planPath, refreshSkillSelectionSnapshots(recordsDir, plan));
+    const header = readV4SessionHeader(recordsDir);
+    let replacement: ManagedSession | null = null;
+    try {
+      replacement = await this.withHold(managed, () => this.hasSessionHistory(managed)
+        ? this.createManagedFromExistingWithSelectors(sessionId, managed.selectors, managed)
+        : this.createManagedFromDirs(dirs, managed.selectors, {
+            mode: managed.getAltMode(),
+            workspace: header?.workspace ?? null,
+            forkedFrom: header?.forkedFrom ?? null,
+            externalOrigin: header?.externalOrigin,
+            modelOverride: header?.modelOverride ?? null,
+            subagentExecution: header?.subagentExecution ?? null,
+            fullAccess: header?.fullAccess,
+            smartApproval: header?.smartApproval,
+            scopedAuto: header?.scopedAuto,
+            allowInstalls: header?.allowInstalls,
+            extraWritableDirs: header?.extraWritableDirs,
+          }));
+      const nextPlan = readSkillSelectionPlan(recordsDir);
+      const selectionError = validateSkillSelectionAgainstManifest(recordsDir, nextPlan, replacement.manifest);
+      if (selectionError) throw new Error(selectionError);
+    } catch (error) {
+      if (replacement) await this.disposeManaged(replacement);
+      if (previousPlan) writeFileSync(planPath, previousPlan);
+      else if (existsSync(planPath)) rmSync(planPath, { force: true });
+      throw error;
+    }
+    this.sessions.set(sessionId, replacement);
+    await this.disposeManaged(managed);
+    const skills = replacement.manifest.skills ?? [];
+    appendSessionEvent(recordsDir, {
+      sessionId,
+      type: "skills_reloaded",
+      details: { skillCount: skills.length, skills: skills.map((skill) => skill.name).join(", ") },
+    });
+    appendConfigEvent(recordsDir, {
+      sessionId,
+      branchId: replacement.branchId,
+      reason: "user_change",
+      effective: buildEffectiveConfig(replacement.manifest),
+      changedFields: ["skills"],
+      warnings: [],
+    });
+    this.listChanged(sessionId);
+    return this.publishReplacement(replacement);
+  }
+
+  /** The system prompt actually sent for one answer, plus provided/invoked/read Skill evidence. */
+  systemPromptInfo(sessionId: string, query: SystemPromptQuery = {}): SystemPromptInfo | null {
+    return readSessionSystemPromptInfo(this.config.dataDir, sessionId, query);
   }
 
   /**
@@ -2304,6 +2426,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       if (previous.selectors.rolePresetFromFile) {
         this.copyRoleFileSnapshot(previous.manifest.recordsDir, forkDirs.recordsDir);
       }
+      copyExperimentEnvironment(previous.manifest.recordsDir, forkDirs.recordsDir);
       const result = await this.openManagedRuntime({
         sessionId: forkSessionId,
         sessionFile: copiedForkFile,
@@ -2436,6 +2559,9 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       );
     }
     managed.pendingInterruptionCause = null;
+    const recordsDir = managed.manifest.recordsDir;
+    const captureOffset = systemPromptCaptureCount(recordsDir);
+    const offeredSkills = (managed.manifest.skills ?? []).map((skill) => ({ ...skill }));
     const beforeEntryIds = new Set(
       managed.session.sessionManager.getEntries().map((entry) => entry.id),
     );
@@ -2523,6 +2649,21 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
             entry.type === "message" &&
             (entry.message as { role?: string }).role === "user",
         )?.id ?? null;
+      const skillUsage = collectRunSkillUsage(entries, offeredSkills, text, managed.manifest.sessionCwd);
+      const seenPromptHashes = new Set<string>();
+      const systemPrompts: SystemPromptCaptureRef[] = [];
+      for (const ref of readSystemPromptCapturesSince(recordsDir, captureOffset)) {
+        if (seenPromptHashes.has(ref.sha256)) continue;
+        seenPromptHashes.add(ref.sha256);
+        systemPrompts.push(ref);
+      }
+      const runEvidence = {
+        evidenceVersion: 1 as const,
+        offeredSkills: skillUsage.offered,
+        invokedSkills: skillUsage.invoked,
+        readSkills: skillUsage.read,
+        systemPrompts,
+      };
       const { assistantEntryIds, turnOutcome, text: answer } = projectTurnResult(entries);
       const { finalError, status, cause } = classifyRunEnd(
         managed.session.state.errorMessage, promptError, pendingError, managed.pendingInterruptionCause,
@@ -2545,6 +2686,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
           supersedesRunId: options.supersedesRunId ?? null,
           acceptedAt,
           completedAt: new Date().toISOString(),
+          ...runEvidence,
         });
         outcome = {
           failure: describeFailure(
@@ -2579,6 +2721,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         supersedesRunId: options.supersedesRunId ?? null,
         acceptedAt,
         completedAt: new Date().toISOString(),
+        ...runEvidence,
       });
       dispatchOutcome = "completed";
 
@@ -3420,6 +3563,12 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     fullAccess?: boolean;
     /** The header's smart approval; absent = off. */
     smartApproval?: SmartApprovalSetting;
+    /** The header's scoped-auto policy; absent = off. */
+    scopedAuto?: boolean;
+    /** Allow package installs in scoped-auto mode. */
+    allowInstalls?: boolean;
+    /** Extra writable folders opened for this session. */
+    extraWritableDirs?: string[];
   }) {
     const appSettings = readAppSettings(this.config.dataDir);
     const subagentConfig = readSubagentConfig(this.config.dataDir).config;
@@ -3430,12 +3579,21 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       ? this.resolveRoleFileForAssembly(input.sessionId)
       : null;
     const primaryDir = input.workspace?.primaryDir ?? null;
+    const sessionDirs = getSessionDirs(this.config.dataDir, input.sessionId);
+    const recordsDir = sessionDirs?.recordsDir;
+    const appContextSnapshot = input.selectors.appContextFromFile && recordsDir
+      ? readAppContextSnapshot(recordsDir)
+      : null;
+    const skillSelection = recordsDir ? readSkillSelectionForAssembly(recordsDir) : null;
     return {
       // Read live: a tick on the Working folders page applies to open
       // conversations at their next root check.
       readFolderPolicy: () =>
         folderPolicyFor(readAppSettings(this.config.dataDir), primaryDir),
-      appContextPath: this.config.assetPaths.appContextPath,
+      appContextPath: appContextSnapshot?.path ?? this.config.assetPaths.appContextPath,
+      appContextFile: appContextSnapshot
+        ? { displayName: appContextSnapshot.displayName, originPath: appContextSnapshot.originPath }
+        : null,
       soulPath: this.resolveOptionalSoulPath(input.selectors.soulSlug),
       soulSlug: input.selectors.soulSlug,
       rolePresetPath: roleFile
@@ -3460,6 +3618,9 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       altMode: input.altMode,
       fullAccess: input.fullAccess === true,
       smartApproval: input.smartApproval ?? false,
+      scopedAuto: input.scopedAuto === true,
+      allowInstalls: input.allowInstalls === true,
+      ...(input.extraWritableDirs?.length ? { extraWritableDirs: input.extraWritableDirs } : {}),
       reviewAction: (
         request: ReviewRequest,
         context: { toolCallId: string; priorDenials: number; signal?: AbortSignal },
@@ -3471,6 +3632,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       nativePiScanAltSkills: appSettings.nativePiScanAltSkills !== false,
       resourceDiscovery: this.config.resourceDiscovery,
       skillsDir: this.config.skillsDir,
+      skillSelection,
       trustedReadRoots: this.config.trustedReadRoots,
       dataDir: this.config.dataDir,
       commandOutputLifecycle: this.commandOutputLifecycle,
@@ -3569,6 +3731,20 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       }
       this.resolveOptionalRolePresetPath(null);
     }
+    if (metadata.appContextFile !== undefined) {
+      writeAppContextSnapshot(sessionDirs.recordsDir, metadata.appContextFile);
+      activeSelectors = { ...activeSelectors, appContextFromFile: true };
+    } else if (activeSelectors.appContextFromFile && metadata.experimentFromRecordsDir) {
+      copyAppContextSnapshot(metadata.experimentFromRecordsDir, sessionDirs.recordsDir);
+      if (!readAppContextSnapshot(sessionDirs.recordsDir)) {
+        activeSelectors = { ...activeSelectors, appContextFromFile: false };
+      }
+    }
+    prepareCreatedSkillSelection(
+      sessionDirs.recordsDir,
+      metadata.skillSelection,
+      metadata.experimentFromRecordsDir,
+    );
     const soulPath = this.resolveOptionalSoulPath(selectors.soulSlug);
     const instruction = this.resolveOptionalInstruction(
       selectors.customInstructionRef,
@@ -3584,31 +3760,73 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     }
     const appSettings = readAppSettings(this.config.dataDir);
     const subagentConfig = readSubagentConfig(this.config.dataDir).config;
-    const result = await createAltTheorySession({
-      ...sessionDirs,
-      ...(primaryDir ? { sessionCwd: primaryDir } : {}),
-      ...this.assemblyArgs({
-        sessionId: sessionDirs.sessionId,
-        selectors: activeSelectors,
-        workspace: metadata.workspace,
-        modelArgs: {
-          ...runtimeModelConfig,
-          ...(metadata.modelOverride
-            ? {
-                modelProvider: metadata.modelOverride.provider,
-                modelId: metadata.modelOverride.modelId,
-              }
-            : {}),
-          thinkingLevel: runtimeModelConfig.thinkingLevel ?? this.config.thinkingLevel,
-        },
-        altMode:
-          metadata.mode ??
-          defaultSessionPermission(appSettings).mode,
-        forkPurpose: metadata.forkedFrom?.purpose ?? null,
-        fullAccess: metadata.fullAccess,
-        smartApproval: metadata.smartApproval,
-      }),
+    const assembly = this.assemblyArgs({
+      sessionId: sessionDirs.sessionId,
+      selectors: activeSelectors,
+      workspace: metadata.workspace,
+      modelArgs: {
+        ...runtimeModelConfig,
+        ...(metadata.modelOverride
+          ? {
+              modelProvider: metadata.modelOverride.provider,
+              modelId: metadata.modelOverride.modelId,
+            }
+          : {}),
+        thinkingLevel: runtimeModelConfig.thinkingLevel ?? this.config.thinkingLevel,
+      },
+      altMode:
+        metadata.mode ??
+        defaultSessionPermission(appSettings).mode,
+      forkPurpose: metadata.forkedFrom?.purpose ?? null,
+      fullAccess: metadata.fullAccess,
+      smartApproval: metadata.smartApproval,
+      scopedAuto: metadata.scopedAuto,
+      allowInstalls: metadata.allowInstalls,
+      extraWritableDirs: metadata.extraWritableDirs,
     });
+    const hasSeedHistory = Boolean(metadata.seedHistory && metadata.seedHistory.entries.length > 0);
+    let result: Awaited<ReturnType<typeof createAltTheorySession>>;
+    if (hasSeedHistory) {
+      const seeded = writeSeededPiSessionFile({
+        piSessionDir: sessionDirs.piSessionDir,
+        cwd: primaryDir ?? sessionDirs.sessionCwd,
+        seedHistory: metadata.seedHistory!,
+      });
+      result = await openAltTheorySession({
+        ...sessionDirs,
+        ...(primaryDir ? { sessionCwd: primaryDir } : {}),
+        sessionFile: seeded.sessionFile,
+        overrideSessionCwd: !primaryDir,
+        ...assembly,
+      });
+      if (seeded.leafId) {
+        alignSessionManagerLeaf(
+          result.session.sessionManager,
+          seeded.leafId,
+          "seeded history leaf",
+        );
+        resyncAgentContext(result.session);
+      }
+      writeJsonAtomic(join(result.manifest.recordsDir, "assembly-manifest.json"), result.manifest);
+    } else {
+      result = await createAltTheorySession({
+        ...sessionDirs,
+        ...(primaryDir ? { sessionCwd: primaryDir } : {}),
+        ...assembly,
+      });
+    }
+    const skillSelectionPlan = readSkillSelectionPlan(sessionDirs.recordsDir);
+    if (skillSelectionPlan) {
+      const selectionError = validateSkillSelectionAgainstManifest(
+        sessionDirs.recordsDir,
+        skillSelectionPlan,
+        result.manifest,
+      );
+      if (selectionError) {
+        result.session.dispose();
+        throw new Error(selectionError);
+      }
+    }
     writeFoundationRecords({
       sessionRoot: sessionDirs.sessionRoot,
       recordsDir: sessionDirs.recordsDir,
@@ -3621,6 +3839,9 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       modelOverride: metadata.modelOverride ?? null,
       fullAccess: metadata.fullAccess,
       smartApproval: metadata.smartApproval,
+      scopedAuto: metadata.scopedAuto,
+      allowInstalls: metadata.allowInstalls,
+      extraWritableDirs: metadata.extraWritableDirs,
       subagentExecution: metadata.subagentExecution ?? null,
     });
     if (metadata.title) {
@@ -3631,14 +3852,17 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       });
     }
 
+    const seededTranscript = hasSeedHistory
+      ? readVisibleTranscript(this.config.dataDir, sessionDirs.sessionId)
+      : [];
     const managed = await this.createManaged({
       ...result,
       selectors: activeSelectors,
       subagentConfig,
       openedFrom: "new",
       resumeWarnings: [],
-      counters: { messageCount: 0, toolCallCount: 0, turnCount: 0 },
-      transcript: [],
+      counters: { messageCount: seededTranscript.length, toolCallCount: 0, turnCount: 0 },
+      transcript: seededTranscript,
     });
     appendSessionEvent(managed.manifest.recordsDir, {
       sessionId: managed.manifest.sessionId,
@@ -3944,6 +4168,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       forkedFrom: { sessionId: sourceId, purpose: "advisor" },
       mode,
       smartApproval: inheritsSmartApproval(source, mode),
+      experimentFromRecordsDir: source.manifest.recordsDir,
     });
     writeJsonAtomic(join(this.requireSession(advisor.sessionId).manifest.recordsDir, "ui-alias.json"), {
       schemaVersion: 1,
@@ -4044,6 +4269,10 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       forkedFrom: { sessionId: parentSessionId, purpose: "subagent" },
       mode,
       smartApproval: inheritsSmartApproval(parent, mode),
+      scopedAuto: parent.getScopedAuto(),
+      allowInstalls: parent.getAllowInstalls(),
+      ...(header?.extraWritableDirs?.length ? { extraWritableDirs: header.extraWritableDirs } : {}),
+      experimentFromRecordsDir: parent.manifest.recordsDir,
       ...(inheritRoleFileFrom ? { roleFileFromRecordsDir: inheritRoleFileFrom } : {}),
     }, spawnSignal).finally(() => this.pendingSubagentSpawns.delete(spawn));
     const child = await waitUnlessAborted(creating, spawnSignal);
@@ -5040,6 +5269,10 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
           fallbackSelectors.rolePresetSlug,
           (slug) => this.resolveOptionalRolePresetPath(slug),
         );
+    const persistedAppContextFile = detail.manifest?.appContext?.source === "file";
+    const savedAppContextReady = persistedAppContextFile &&
+      existsSync(join(sessionDirs.recordsDir, APP_CONTEXT_SNAPSHOT_NAME));
+    const activeAppContextFromFile = persistedAppContextFile && savedAppContextReady;
     const importedWithoutSoul =
       existsSync(join(sessionDirs.recordsDir, "session-import-source.json")) &&
       (effectiveConfig?.soulSlug ?? detail.manifest?.soul?.slug) == null;
@@ -5055,6 +5288,19 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     // between alpha builds. Falling back is fine; doing it silently is not —
     // surface every substitution as a resume warning in the conversation.
     const assetWarnings: string[] = [];
+    if (persistedAppContextFile && !savedAppContextReady) {
+      assetWarnings.push(
+        `This conversation's saved ALTTHEORY.md "${detail.manifest?.appContext?.displayName ?? APP_CONTEXT_SNAPSHOT_NAME}" is missing — continuing with the app's default ALTTHEORY.md.`,
+      );
+    }
+    const selectionPlan = readSkillSelectionPlan(sessionDirs.recordsDir);
+    if (selectionPlan) {
+      for (const input of missingSkillSnapshotInputs(sessionDirs.recordsDir, selectionPlan)) {
+        assetWarnings.push(
+          `This conversation's saved Skill snapshot for "${input}" is missing — that Skill is unavailable.`,
+        );
+      }
+    }
     if (persistedRoleFile && !savedRoleFileReady) {
       assetWarnings.push(
         `This conversation's saved role file "${manifestRole?.displayName ?? ROLE_FILE_SNAPSHOT_NAME}" is missing — continuing with ${
@@ -5136,6 +5382,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
           soulSlug: activeSoulSlug,
           rolePresetSlug: activeRolePresetSlug,
           rolePresetFromFile: activeRolePresetFromFile,
+          appContextFromFile: activeAppContextFromFile,
           customInstructionRef: activeInstructionRef,
           kbDomain: activeDomain,
         },
@@ -5194,6 +5441,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       selectors: {
         rolePresetSlug: activeRolePresetSlug,
         rolePresetFromFile: activeRolePresetFromFile,
+        appContextFromFile: activeAppContextFromFile,
         kbDomain: activeDomain,
         soulSlug: activeSoulSlug,
         customInstructionRef: activeInstructionRef,
@@ -5363,6 +5611,9 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     forkPurpose?: ForkPurpose;
     fullAccess?: boolean;
     smartApproval?: SmartApprovalSetting;
+    scopedAuto?: boolean;
+    allowInstalls?: boolean;
+    extraWritableDirs?: string[];
   }): Promise<ManagedSession> {
     const persistedHeader = readV4SessionHeader(args.sessionDirs.recordsDir);
     const persistedMode = args.mode ?? toAltMode(persistedHeader?.mode);
@@ -5389,6 +5640,9 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         forkPurpose: args.forkPurpose ?? persistedHeader?.forkedFrom?.purpose ?? null,
         fullAccess: args.fullAccess ?? persistedHeader?.fullAccess,
         smartApproval: args.smartApproval ?? persistedHeader?.smartApproval,
+        scopedAuto: args.scopedAuto ?? persistedHeader?.scopedAuto,
+        allowInstalls: args.allowInstalls ?? persistedHeader?.allowInstalls,
+        extraWritableDirs: args.extraWritableDirs ?? persistedHeader?.extraWritableDirs,
       }),
     });
     if ("activeLeafEntryId" in args) {
@@ -5426,6 +5680,9 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     setFullAccess: (enabled: boolean) => void;
     getSmartApproval: () => SmartApprovalSetting;
     setSmartApproval: (value: SmartApprovalSetting) => void;
+    getScopedAuto: () => boolean;
+    isScopedAutoEffective: () => boolean;
+    getAllowInstalls: () => boolean;
     approver: Approver;
     isFullAccessEffective: () => boolean;
     getReadableRoots: () => Root[];
