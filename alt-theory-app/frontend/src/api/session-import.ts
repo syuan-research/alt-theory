@@ -90,6 +90,13 @@ export async function fetchImportSessions(
   return body.sessions ?? [];
 }
 
+export async function searchImportSessions(harness: ImportableHarness, query: string, signal: AbortSignal) {
+  const params = new URLSearchParams({ query });
+  const response = await fetch(`/api/session-import/${harness}/search?${params}`, { signal, cache: "no-store" });
+  if (!response.ok) throw new Error("Conversation search failed");
+  return await response.json() as { pending: boolean; matches: { sourceId: string; excerpt: string }[] };
+}
+
 export async function submitSessionImport(args: {
   harness: ImportableHarness;
   sourceId: string;

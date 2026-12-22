@@ -1,6 +1,5 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { setImmediate as yieldTurn } from "node:timers/promises";
 import type { TranscriptMessage } from "./websocket-protocol.js";
 import {
   buildTranscriptFromEntries, readHistoryEntry, readToolInputText, readToolResultText,
@@ -8,18 +7,13 @@ import {
 } from "./session-store.js";
 import { readBookmarks, readMarks, type NodeBookmark, type TextMark } from "./session-marks.js";
 import { getSessionDirs } from "../core/data-dir.js";
+import type { SourceReadParts } from "./source-history-rows.js";
 import {
   clipText, rowKind, selectRows, viewToLines,
   type ViewKind, type ViewSelection,
 } from "../frontend/src/lib/sessionView.js";
 
-/** The light read: the words people wrote, one line per tool call, a glimpse of its result, no thinking. */
-export const HISTORY_READ: ViewSelection = {
-  kinds: ["user", "assistant", "tool", "toolResult", "mail", "system"],
-  maxChars: { user: 4000, assistant: 2000, toolResult: 200, mail: 1000, system: 1000 },
-};
-/** The export: the whole conversation's words and tool calls, uncut, without thinking or tool output. */
-export const HISTORY_EXPORT: ViewSelection = { kinds: ["user", "assistant", "tool", "mail", "system"] };
+const HISTORY_PREVIEW: ViewSelection["maxChars"] = { user: 4000, assistant: 2000, mail: 1000, system: 1000 };
 
 function marksOf(dataDir: string, sessionId: string): { bookmarks: NodeBookmark[]; marks: TextMark[] } {
   const dirs = getSessionDirs(dataDir, sessionId);
@@ -176,28 +170,49 @@ export function titleOf(summary: SessionSummary | undefined) {
 export interface ReadOptions {
   row?: string;
   before?: string;
+  after?: string;
+  from?: string;
+  to?: string;
   part?: "start" | "end";
   count?: number;
   full?: boolean;
   all?: boolean;
   thinking?: boolean;
+  tools?: boolean;
+  toolInput?: boolean;
+  toolOutput?: boolean;
   export?: boolean;
+}
+
+export function sourceReadParts(options: ReadOptions): SourceReadParts {
+  return {
+    thinking: options.thinking || options.full,
+    toolInput: options.toolInput || options.full,
+    toolOutput: options.toolOutput || options.full,
+  };
 }
 
 export function readConversationRows(
   dataDir: string, sessionId: string, options: ReadOptions, transcript = readVisibleTranscript(dataDir, sessionId),
+  sourceNotes?: MarkedItem[],
 ) {
-  const notes = markedItems(dataDir, [sessionId], new Map([[sessionId, transcript]]));
+  const notes = sourceNotes ?? markedItems(dataDir, [sessionId], new Map([[sessionId, transcript]]));
   const anchor = options.row?.replace(/#thinking$/, "");
   const count = options.count ?? 20;
   const keepEmptyAssistant = new Set(notes.map((note) => note.row));
   for (const row of transcript) {
     if (row.rowId && (row.stopReason === "length" || row.rowId === anchor)) keepEmptyAssistant.add(row.rowId);
   }
-  const selection = options.export ? HISTORY_EXPORT : HISTORY_READ;
-  const view = selectRows(transcript, {
-    ...selection, keepEmptyAssistant,
-    ...(options.thinking ? { kinds: [...selection.kinds!, "thinking"] as const } : {}),
+  const toolRows = options.tools || options.toolInput || options.toolOutput;
+  const anchors = new Set([anchor, options.before, options.after, options.from, options.to].filter(Boolean));
+  const candidates = toolRows ? transcript : transcript.filter((row) =>
+    row.role !== "tool" || row.subagentAction || anchors.has(row.rowId));
+  const kinds: ViewKind[] = ["user", "assistant", "tool", "mail", "system"];
+  if (options.thinking) kinds.push("thinking");
+  if (options.toolOutput) kinds.push("toolResult");
+  const view = selectRows(candidates, {
+    kinds, keepEmptyAssistant,
+    maxChars: options.export || options.all || options.from || options.to ? undefined : HISTORY_PREVIEW,
   });
   const index = (id: string) => view.rows.findIndex((row) => row.rowId === id);
   let start = 0;
@@ -210,20 +225,42 @@ export function readConversationRows(
       start = Math.max(0, at - count);
       end = Math.min(end, at + count + 1);
     }
-  } else if (options.before) {
-    end = index(options.before);
-    if (end < 0) missing = options.before;
-    start = Math.max(0, end - count);
+  } else if (options.before || options.after) {
+    const at = index((options.before || options.after)!);
+    if (at < 0) missing = options.before ?? options.after;
+    else if (options.before) {
+      end = at;
+      start = Math.max(0, end - count);
+    } else {
+      start = at + 1;
+      end = Math.min(end, start + count);
+    }
+  } else if (options.from || options.to) {
+    start = options.from ? index(options.from) : 0;
+    end = options.to ? index(options.to) + 1 : end;
+    if (start < 0 || end === 0) missing = start < 0 ? options.from : options.to;
+    else if (start >= end) throw new Error("The start row comes after the end row.");
   } else if (!options.all && !options.export) {
     if (options.part === "start") end = Math.min(end, count);
     else start = Math.max(0, end - count);
   }
-  const rows = missing ? [] : view.rows.slice(start, end).map((row) =>
-    row.role === "tool" ? { ...row, text: row.text.replace(/\s+/g, " ") } : row);
+  const expandedTools = !sourceNotes && (options.toolInput || options.toolOutput)
+    ? new Map(readVisibleTranscript(dataDir, sessionId, sourceReadParts(options)).filter((row) => row.role === "tool")
+      .map((row) => [row.rowId, row]))
+    : undefined;
+  const rows = missing ? [] : view.rows.slice(start, end).map((row) => {
+    if (row.role !== "tool") return row;
+    const out = { ...row };
+    const stored = expandedTools?.get(row.rowId);
+    if (!options.toolInput) delete out.toolInput;
+    else if (stored?.toolInput) out.toolInput = stored.toolInput;
+    if (options.toolOutput && stored?.success !== undefined) out.text = stored.text;
+    return out;
+  });
   if (anchor && options.full && !missing) {
     const original = transcript.find((row) => row.rowId === anchor)!;
     const expanded = { ...original };
-    if (original.role === "tool" && original.toolCallId) {
+    if (!sourceNotes && original.role === "tool" && original.toolCallId) {
       if (original.success !== undefined) {
         expanded.text = readToolResultText(dataDir, sessionId, original.toolCallId, original.entryId ?? undefined) ?? expanded.text;
       }
@@ -238,12 +275,17 @@ export function readConversationRows(
     }
     rows[index(anchor) - start] = expanded;
   }
-  return { ...view, rows, start, missing, marks: notes, previous: start > 0 ? rows[0]?.rowId : undefined };
+  return {
+    ...view, rows, start, missing, marks: notes,
+    previous: start > 0 ? rows[0]?.rowId : undefined,
+    next: end < view.total ? rows.at(-1)?.rowId : undefined,
+  };
 }
 
 export function conversationLines(rows: readonly TranscriptMessage[]): string[] {
   return rows.flatMap((row) => {
     const lines = viewToLines([row], { rowIds: true });
+    if (row.role === "tool" && row.toolInput) lines.push(`[${row.rowId}] tool input: ${row.toolInput}`);
     if (row.role === "tool" && row.thinking) lines.push(`[${row.rowId}] thinking: ${row.thinking}`);
     if (row.role === "assistant" && !row.text.trim() && !row.thinking) {
       lines.push(`[${row.rowId}] ${row.stopReason === "length" ? "Output limit reached during thinking" : "Thinking"} (read the row in full to expand)`);
@@ -259,39 +301,4 @@ export function queryTerms(query: string): string[] {
 export function matchesTerms(value: string, terms: string[]) {
   const lower = value.toLocaleLowerCase();
   return terms.every((term) => lower.includes(term));
-}
-
-function excerpt(value: string, term: string) {
-  const flat = value.replace(/\s+/g, " ");
-  const at = Math.max(0, flat.toLocaleLowerCase().indexOf(term));
-  const start = Math.max(0, at - 80);
-  return (start ? "…" : "") + flat.slice(start, at + 120) + (at + 120 < flat.length ? "…" : "");
-}
-
-export async function searchConversationRows(dataDir: string, summaries: SessionSummary[], query: string, limit: number) {
-  const terms = queryTerms(query);
-  const hits: Array<{ sessionId: string; row?: string; kind: string; excerpt: string }> = [];
-  let unreadable = 0;
-  for (const summary of summaries) {
-    const sessionId = summary.sessionId;
-    const add = (kind: string, value: string, row?: string) => {
-      if (hits.length <= limit && matchesTerms(value, terms)) hits.push({ sessionId, row, kind, excerpt: excerpt(value, terms[0] ?? "") });
-    };
-    add("title", titleOf(summary));
-    try {
-      const rows = readVisibleTranscript(dataDir, sessionId);
-      for (const row of rows) {
-        const kind = rowKind(row);
-        if (kind === "user" || kind === "assistant" || kind === "mail") add(kind, row.text, row.rowId);
-      }
-      for (const note of markedItems(dataDir, [sessionId], new Map([[sessionId, rows]]))) {
-        add(note.kind, [note.note, note.kind === "bookmark" ? undefined : note.text, ...(note.tags ?? [])].filter(Boolean).join(" "), note.row);
-      }
-    } catch {
-      unreadable++;
-    }
-    if (hits.length > limit) break;
-    await yieldTurn();
-  }
-  return { hits: hits.slice(0, limit), more: hits.length > limit, unreadable };
 }

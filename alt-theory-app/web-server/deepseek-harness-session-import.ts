@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { SourceHistoryRows, type SourceReadParts } from "./source-history-rows.js";
 import { readFileSync } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -124,7 +125,8 @@ async function directories(path: string): Promise<string[]> {
 }
 
 export async function discoverDeepSeekHarnessSessions(
-  root = join(dshHome(), "sessions"),
+  root = defaultDeepSeekSessionsDir(),
+  onSession?: (session: ImportDiscoveredSession) => void,
 ): Promise<ImportDiscoveredSession[]> {
   const nextListings = new Map<string, { revision: string; session: ImportDiscoveredSession | null }>();
   const sessions = new Map<string, ImportDiscoveredSession>();
@@ -162,6 +164,7 @@ export async function discoverDeepSeekHarnessSessions(
           nextListings.set(path, { revision, session });
           if (session && (sessions.get(session.sourceId)?.updatedAt ?? "") <= session.updatedAt) {
             sessions.set(session.sourceId, session);
+            onSession?.(session);
           }
           break;
         } catch {
@@ -172,6 +175,10 @@ export async function discoverDeepSeekHarnessSessions(
   }
   previousListings = nextListings;
   return [...sessions.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+export function defaultDeepSeekSessionsDir() {
+  return join(dshHome(), "sessions");
 }
 
 function replaySurface(events: DshEvent[]): SurfaceNode[] {
@@ -293,6 +300,33 @@ function projectLog(header: Header, events: DshEvent[]) {
     if (node !== checkpoint) append(node.event);
   }
   return { piSessionJsonl: entries.jsonl(), compacted: Boolean(checkpoint) };
+}
+
+export function readDeepSeekHarnessHistory(source: ImportDiscoveredSession, parts: SourceReadParts) {
+  const path = source.sourceStore!;
+  const { header, events } = parseLog(readLog(readFileSync(path), path.endsWith(".zstd")));
+  if (header.id !== source.sourceSessionId) throw new Error("DeepSeek Harness session changed");
+  const rows = new SourceHistoryRows(parts);
+  const surface = replaySurface(events);
+  const checkpoint = [...surface].reverse().find((node) => node.event.data?.source?.kind === "compact-checkpoint");
+  const retained = new Set(surface.map((node) => node.originalSeq));
+  const earlier = checkpoint ? events.flatMap((event, seq) =>
+    seq < checkpoint.seq && event.surfaceOp === "append" && !retained.has(seq) ? [{ event, seq }] : []) : [];
+  for (const { event, seq } of [...earlier, ...surface]) {
+    const at = event.time ?? header.createdAt;
+    if (humanMessage(event)) rows.message(seq, at, "user", blocksText(event.data?.content));
+    else if (event.type === "assistant/message") {
+      for (const block of event.data?.message?.content ?? []) {
+        if (block.type === "text") rows.message(seq, at, "assistant", block.text ?? "");
+        else if (block.type === "reasoning") rows.message(seq, at, "assistant", "", block.text);
+        else if (block.type === "tool-call" && block.id && block.name) rows.call(seq, at, block.id, block.name, block.arguments);
+      }
+    } else if (event.type === "tool/result" && event.data?.message?.toolCallId) {
+      const message = event.data.message;
+      rows.result(seq, at, message.toolCallId!, parts.toolOutput ? blocksText(message.content) : "", message.isError);
+    }
+  }
+  return rows.rows;
 }
 
 export function preflightDeepSeekHarnessSession(source: ImportDiscoveredSession): ImportPreflight {

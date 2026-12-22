@@ -5,8 +5,11 @@ const waitOptions = { out: "value", "timeout-ms": "value" } as const;
 const sendOptions = { ...waitOptions, prompt: "value", "prompt-file": "value", attach: "repeat",
   skill: "value", "on-approval": "value", async: "flag" } as const;
 const commands: Record<string, { args: string; options: Record<string, Mode> }> = {
-  sessions: { args: "[query]", options: { marks: "optional", family: "value", project: "value", ref: "value", limit: "value" } },
-  read: { args: "<sessionId>", options: { all: "flag", before: "value", row: "value", count: "value", full: "flag", thinking: "flag", export: "value" } },
+  sessions: { args: "[query]", options: { marks: "optional", family: "value", project: "value", ref: "value", limit: "value",
+    source: "value", role: "value", since: "value", until: "value", offset: "value", "wait-index": "flag" } },
+  read: { args: "<sessionId|conversation:reference> [...]",
+    options: { source: "value", all: "flag", before: "value", after: "value", from: "value", to: "value", row: "value",
+      count: "value", full: "flag", thinking: "flag", tools: "flag", "tool-input": "flag", "tool-output": "flag", export: "value" } },
   start: { args: "", options: { ...sendOptions, project: "value", dir: "value", model: "value", thinking: "value", permission: "value",
     role: "value", "role-file": "value", kb: "value", soul: "value", ref: "value", visibility: "value", title: "value" } },
   reply: { args: "<sessionId>", options: { ...sendOptions, steer: "value" } },
@@ -33,7 +36,17 @@ export function help(command?: string) {
     ...Object.entries(options).map(([name, mode]) =>
       "  --" + name + (mode === "flag" ? "" : mode === "optional" ? " [value]" : mode === "repeat" ? " <file> (repeatable)" : " <value>")),
     ...((command === "start" || command === "reply") ? ["Supply the prompt with --prompt, --prompt-file, or stdin."] : []),
-    ...(command === "sessions" ? ["For a search across all marks, put the query before --marks."] : []),
+    ...(command === "sessions" ? [
+      "Search Alt Theory by default. Use --source all or name an app (codex, claude-code, antigravity, opencode, pi, grok-build, minimax-code, deepseek-harness).",
+      "--role user finds your own messages; --role assistant finds replies. --since and --until filter the conversation activity date.",
+      "For a search across all marks, put the query before --marks. Use --wait-index to wait for indexing to finish.",
+    ] : []),
+    ...(command === "read" ? [
+      "Paste a conversation reference from sessions, or use --source APP with a bare session ID.",
+      "--row shows nearby messages. Use --before or --after to page, --from/--to for an inclusive range, or --all for uncut text.",
+      "--tools adds call summaries; --tool-input, --tool-output, and --thinking add those parts. --row ID --full expands one row.",
+      "--export writes the whole conversation by default, or the selected range. Supply several references with --export to combine them.",
+    ] : []),
   ].join("\n");
 }
 

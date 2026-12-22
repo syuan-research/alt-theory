@@ -3,8 +3,11 @@ import {
   existsSync,
   copyFileSync,
   cpSync,
+  closeSync,
   mkdirSync,
+  openSync,
   readFileSync,
+  readSync,
   readdirSync,
   rmSync,
   statSync,
@@ -12,6 +15,7 @@ import {
 } from "fs";
 import { homedir } from "os";
 import { basename, dirname, join, resolve } from "path";
+import { setImmediate as yieldDiscovery } from "node:timers/promises";
 import { samePath } from "../core/path-verdict.js";
 import { stripWindowsPathNamespace } from "../shared/windows-path.js";
 import { sessionActivityTime } from "../shared/session-recency.js";
@@ -38,28 +42,44 @@ import {
   writeFoundationRecords,
 } from "./session-records.js";
 import {
+  defaultOpenCodeDbPath,
   discoverOpenCodeSessions,
   preflightOpenCodeSession,
+  readOpenCodeHistory,
 } from "./opencode-session-import.js";
 import {
+  codexStateDbPath,
+  defaultCodexSessionsDir,
   discoverCodexSessions,
   preflightCodexSession,
+  readCodexHistory,
 } from "./codex-session-import.js";
 import {
+  defaultGrokSessionsDir,
   discoverGrokSessions,
   fingerprintGrokSessionDir,
   preflightGrokSession,
+  readGrokHistory,
 } from "./grok-session-import.js";
 import {
+  defaultClaudeCodeProjectsDir,
   discoverClaudeCodeSessions,
+  iterateClaudeCodeSessions,
   preflightClaudeCodeSession,
+  readClaudeCodeHistory,
 } from "./claude-code-session-import.js";
 import {
+  defaultAntigravityDataDirs,
   discoverAntigravitySessions,
+  iterateAntigravitySessions,
   preflightAntigravitySession,
+  readAntigravityHistory,
 } from "./antigravity-session-import.js";
-import { discoverMiniMaxSessions, preflightMiniMaxSession } from "./minimax-session-import.js";
-import { discoverDeepSeekHarnessSessions, preflightDeepSeekHarnessSession } from "./deepseek-harness-session-import.js";
+import { defaultMiniMaxDataDirs, discoverMiniMaxSessions, preflightMiniMaxSession, readMiniMaxHistory } from "./minimax-session-import.js";
+import { defaultDeepSeekSessionsDir, discoverDeepSeekHarnessSessions, preflightDeepSeekHarnessSession, readDeepSeekHarnessHistory } from "./deepseek-harness-session-import.js";
+import { type SourceReadParts } from "./source-history-rows.js";
+import { buildTranscriptFromEntries } from "./session-store.js";
+import type { TranscriptMessage } from "./websocket-protocol.js";
 import { importCompaction } from "./session-import-compaction.js";
 import {
   IMPORT_HARNESSES,
@@ -181,7 +201,30 @@ export type ImportDiscoveryArgs = {
   antigravityDataDirs?: string[];
   minimaxDataDirs?: string[];
   deepSeekHarnessSessionsDir?: string;
+  previousHistory?: readonly ImportDiscoveredSession[];
+  onHistorySession?: (session: ImportDiscoveredSession) => void;
 };
+
+export function historyWatchTargets(harness: ImportHarness, args: Partial<ImportDiscoveryArgs> = {}) {
+  switch (harness) {
+    case "pi": return { dirs: [args.piSessionDir ?? defaultPiSessionsDir()] };
+    case "codex": {
+      const dir = args.codexSessionsDir ?? defaultCodexSessionsDir();
+      const home = dirname(resolve(dir));
+      return { dirs: [dir, join(home, "archived_sessions")], files: [
+        codexStateDbPath(home), join(home, "session_index.jsonl"), join(home, ".codex-global-state.json"), join(home, "config.toml"),
+      ] };
+    }
+    case "opencode": return { files: [args.openCodeDbPath ?? defaultOpenCodeDbPath()] };
+    case "grok-build": return { dirs: [args.grokSessionsDir ?? defaultGrokSessionsDir()] };
+    case "claude-code": return { dirs: [args.claudeCodeProjectsDir ?? defaultClaudeCodeProjectsDir()] };
+    case "antigravity": return { dirs: (args.antigravityDataDirs ?? defaultAntigravityDataDirs()).flatMap((root) =>
+      ["conversations", "brain", "cache"].map((name) => join(root, name))) };
+    case "minimax-code": return { dirs: (args.minimaxDataDirs ?? defaultMiniMaxDataDirs()).flatMap((root) =>
+      [join(root, "v2", "sessions"), join(root, "v2", "sqlite"), join(root, "local-runtime")]) };
+    case "deepseek-harness": return { dirs: [args.deepSeekHarnessSessionsDir ?? defaultDeepSeekSessionsDir()] };
+  }
+}
 
 /**
  * One harness, one adapter. Discovery dispatch, repeat classification,
@@ -195,6 +238,8 @@ export interface ImportAdapter {
   readonly label: string;
   /** List raw source sessions for this harness. */
   discover(args: ImportDiscoveryArgs): Promise<ImportDiscoveredSession[]>;
+  discoverHistory?(args: ImportDiscoveryArgs): Promise<ImportDiscoveredSession[]>;
+  read(source: ImportDiscoveredSession, detail: SourceReadParts): TranscriptMessage[];
   /** Whether a prior import record belongs to this discovered source. */
   matchesPrior(
     record: ImportSourceRecord,
@@ -234,14 +279,71 @@ async function listPiSessions(sessionDir = defaultPiSessionsDir()) {
   return infos;
 }
 
+async function discoverPiHistory(args: ImportDiscoveryArgs): Promise<ImportDiscoveredSession[]> {
+  const root = resolve(args.piSessionDir ?? defaultPiSessionsDir());
+  if (!existsSync(root)) return [];
+  const files: string[] = [];
+  const scan = (path: string, nested: boolean) => {
+    for (const entry of readdirSync(path, { withFileTypes: true })) {
+      const child = join(path, entry.name);
+      if (nested && (entry.isDirectory() || entry.isSymbolicLink()) &&
+          statSync(child, { throwIfNoEntry: false })?.isDirectory()) scan(child, false);
+      else if (entry.isFile() && entry.name.endsWith(".jsonl")) files.push(child);
+    }
+  };
+  scan(root, true);
+  const results: ImportDiscoveredSession[] = [];
+  const previous = new Map(args.previousHistory?.map((item) => [item.sourceId, item]));
+  const headerBuffer = Buffer.alloc(8192);
+  for (const [i, file] of files.entries()) {
+    if (i % 32 === 0) await yieldDiscovery();
+    try {
+      const stat = statSync(file);
+      const sourceVersion = stat.size + ":" + stat.mtimeMs;
+      const cached = previous.get(file);
+      if (cached?.sourceVersion === sourceVersion) { results.push(cached); continue; }
+      const fd = openSync(file, "r");
+      let size: number;
+      try { size = readSync(fd, headerBuffer); } finally { closeSync(fd); }
+      const newline = headerBuffer.subarray(0, size).indexOf(10);
+      if (newline < 0) continue;
+      const header = JSON.parse(headerBuffer.subarray(0, newline).toString("utf8"));
+      if (header.type !== "session" || typeof header.id !== "string") continue;
+      const session = { sourceId: file, sourceSessionId: header.id, sourceVersion,
+        cwd: typeof header.cwd === "string" ? header.cwd : "", name: null,
+        createdAt: typeof header.timestamp === "string" ? header.timestamp : stat.birthtime.toISOString(),
+        updatedAt: stat.mtime.toISOString(), messageCount: null, preview: "" };
+      results.push(session);
+      args.onHistorySession?.(session);
+    } catch { /* a file may move or be incomplete while Pi writes it */ }
+  }
+  return results.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+async function collectHistoryListings(items: Iterable<ImportDiscoveredSession>, args: ImportDiscoveryArgs) {
+  const sessions = new Map<string, ImportDiscoveredSession>();
+  let nextYield = Date.now() + 12;
+  for (const item of items) {
+    sessions.set(item.sourceSessionId, item);
+    args.onHistorySession?.(item);
+    if (Date.now() >= nextYield) {
+      await yieldDiscovery();
+      nextYield = Date.now() + 12;
+    }
+  }
+  return [...sessions.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
 const piImportAdapter: ImportAdapter = {
   harness: "pi",
   label: "Pi",
+  discoverHistory: discoverPiHistory,
   async discover(args) {
     const infos = await listPiSessions(args.piSessionDir);
     return infos.map((info) => ({
       sourceId: resolve(info.path),
       sourceSessionId: info.id,
+        sourceVersion: info.modified.getTime().toString(),
       name: info.name ?? null,
       cwd: info.cwd,
       createdAt: info.created.toISOString(),
@@ -259,6 +361,20 @@ const piImportAdapter: ImportAdapter = {
   },
   fingerprint(source) {
     return fingerprintFile(source.sourceId);
+  },
+  read(source, detail) {
+    const entries = parseSessionEntries(readFileSync(source.sourceId, "utf8"));
+    const header = entries.find((entry) => entry.type === "session");
+    if (header?.id !== source.sourceSessionId) throw new Error("Pi session changed");
+    const nodes = entries.filter((entry) => entry.type !== "session");
+    const byId = new Map(nodes.map((entry) => [entry.id, entry]));
+    const branch = [];
+    const seen = new Set<string>();
+    for (let node = nodes.at(-1); node && !seen.has(node.id); node = node.parentId ? byId.get(node.parentId) : undefined) {
+      seen.add(node.id);
+      branch.push(node);
+    }
+    return buildTranscriptFromEntries(branch.reverse(), undefined, detail);
   },
   preflight(source) {
     const sourcePath = resolve(source.sourceId);
@@ -313,7 +429,7 @@ const piImportAdapter: ImportAdapter = {
 
 function externalImportAdapter(
   harness: Exclude<ImportHarness, "pi">,
-  adapter: Pick<ImportAdapter, "label" | "discover" | "preflight">,
+  adapter: Pick<ImportAdapter, "label" | "discover" | "discoverHistory" | "preflight" | "read">,
   rawSource?: "rawSourceFile" | "rawSourceDir",
 ): ImportAdapter {
   return {
@@ -338,43 +454,58 @@ function externalImportAdapter(
 const codexImportAdapter = externalImportAdapter("codex", {
   label: "Codex (ChatGPT)",
   discover: async (args) => discoverCodexSessions(args.codexSessionsDir),
+  discoverHistory: (args) => discoverCodexSessions(args.codexSessionsDir, args.onHistorySession, args.previousHistory),
   preflight: preflightCodexSession,
+  read: readCodexHistory,
 }, "rawSourceFile");
 
 const openCodeImportAdapter = externalImportAdapter("opencode", {
   label: "OpenCode",
   discover: async (args) => discoverOpenCodeSessions(args.openCodeDbPath),
+  discoverHistory: async (args) => discoverOpenCodeSessions(args.openCodeDbPath, true),
   preflight: preflightOpenCodeSession,
+  read: readOpenCodeHistory,
 });
 
 const grokImportAdapter = externalImportAdapter("grok-build", {
   label: "Grok Build",
   discover: async (args) => discoverGrokSessions(args.grokSessionsDir),
+  discoverHistory: async (args) => discoverGrokSessions(args.grokSessionsDir, true),
   preflight: preflightGrokSession,
+  read: readGrokHistory,
 }, "rawSourceDir");
 
 const claudeCodeImportAdapter = externalImportAdapter("claude-code", {
   label: "Claude Code",
   discover: async (args) => discoverClaudeCodeSessions(args.claudeCodeProjectsDir),
+  discoverHistory: (args) => collectHistoryListings(iterateClaudeCodeSessions(args.claudeCodeProjectsDir, undefined,
+    args.previousHistory ?? []), args),
   preflight: preflightClaudeCodeSession,
+  read: readClaudeCodeHistory,
 });
 
 const antigravityImportAdapter = externalImportAdapter("antigravity", {
   label: "Antigravity",
   discover: async (args) => discoverAntigravitySessions(args.antigravityDataDirs),
+  discoverHistory: (args) => collectHistoryListings(iterateAntigravitySessions(args.antigravityDataDirs), args),
   preflight: preflightAntigravitySession,
+  read: readAntigravityHistory,
 });
 
 const minimaxImportAdapter = externalImportAdapter("minimax-code", {
   label: "MiniMax Code",
   discover: async (args) => discoverMiniMaxSessions(args.minimaxDataDirs),
+  discoverHistory: async (args) => discoverMiniMaxSessions(args.minimaxDataDirs, true),
   preflight: preflightMiniMaxSession,
+  read: readMiniMaxHistory,
 });
 
 const deepSeekHarnessImportAdapter = externalImportAdapter("deepseek-harness", {
   label: "DeepSeek Harness",
   discover: (args) => discoverDeepSeekHarnessSessions(args.deepSeekHarnessSessionsDir),
+  discoverHistory: (args) => discoverDeepSeekHarnessSessions(args.deepSeekHarnessSessionsDir, args.onHistorySession),
   preflight: preflightDeepSeekHarnessSession,
+  read: readDeepSeekHarnessHistory,
 });
 
 const importAdapters: Record<ImportHarness, ImportAdapter> = {

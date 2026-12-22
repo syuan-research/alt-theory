@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { getLocalHistorySettings, setLocalHistorySettings } from "@/api/config";
 import { fetchPermanentDeletionFiles } from "@/api/conversation-files";
 import {
   getHelperModelSettings,
@@ -1090,6 +1091,29 @@ function HardwareAccelerationCard() {
   );
 }
 
+function LocalHistoryCard() {
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    void getLocalHistorySettings().then((settings) => setEnabled(settings.searchExternalHistory))
+      .catch(() => setError(t("Could not load settings.")));
+  }, []);
+  async function toggle() {
+    setSaving(true);
+    setError("");
+    try { setEnabled((await setLocalHistorySettings(!enabled)).searchExternalHistory); }
+    catch { setError(t("Could not save.")); }
+    finally { setSaving(false); }
+  }
+  const label = t("Search other apps’ local conversations");
+  return <div className="set-card"><div className="row2">
+    <div><h4>{label}</h4>{error && <p role="alert">{error}</p>}</div>
+    <button className={`toggle${enabled ? " on" : ""}`} aria-label={label} aria-pressed={enabled ?? false}
+      disabled={enabled === null || saving} onClick={() => void toggle()} />
+  </div></div>;
+}
+
 function GeneralPanel() {
   const shell = useShell();
   return (
@@ -1111,6 +1135,7 @@ function GeneralPanel() {
       </div>
       <ViewSizeCard />
       <HardwareAccelerationCard />
+      <LocalHistoryCard />
       <div className="set-card">
         <h4 className="card-title">{t("Conversation steps")}</h4>
         <div className="row2 setting-row">

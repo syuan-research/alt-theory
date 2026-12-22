@@ -324,6 +324,9 @@ test("Grok preflight preserves current history and raw source, and refuses unmat
   assert.match(source.preview, /I will use the recorded read/);
   assert.doesNotMatch(source.preview, /GROK_REMINDER_MARKER|GROK_TOOL_RESULT_MARKER/);
   assert.equal(source.repeat, "new");
+  const original = grokAdapter.read(source, { toolOutput: true });
+  assert.ok(original.some((row) => row.role === "assistant" && row.text === "The imported fact is available."));
+  assert.ok(original.some((row) => row.role === "tool" && row.text === "GROK_TOOL_RESULT_MARKER"));
   const preflight = grokAdapter.preflight(source);
   assert.equal(grokAdapter.preflight(source).piSessionJsonl, preflight.piSessionJsonl);
   assert.match(preflight.piSessionJsonl, /GROK_SYSTEM_MARKER/);

@@ -99,6 +99,14 @@ test("Antigravity imports the current saved conversation and prior-format transc
     assert.equal(legacy.sourceStore, legacyPath);
 
     const adapter = getImportAdapter("antigravity");
+    const original = adapter.read(native, {});
+    assert.ok(original.some((row) => row.role === "user" && row.text === "Find the project decision"));
+    assert.ok(original.some((row) => row.role === "assistant" && row.text === "Option B was selected."));
+    assert.ok(!original.some((row) => row.text.includes("The project chose option B.")));
+    const tool = adapter.read(native, { toolInput: true, toolOutput: true }).find((row) => row.toolCallId === "call-1");
+    assert.equal(tool?.text, "The project chose option B.");
+    assert.match(tool?.toolInput ?? "", /notes.md/);
+    assert.equal(tool?.rowId, original.find((row) => row.toolCallId === "call-1")?.rowId);
     const prepared = adapter.preflight(native);
     assert.match(prepared.piSessionJsonl, /"type":"toolCall","id":"call-1"/);
     assert.match(prepared.piSessionJsonl, /"toolCallId":"call-1".*The project chose option B/);

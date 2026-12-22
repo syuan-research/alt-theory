@@ -153,11 +153,11 @@ const catalogRecords = new Set([
   "ui-alias.json",
   "deleted.json",
 ]);
-const catalogListeners = new Map<string, Set<(sessionId: string) => void>>();
+const catalogListeners = new Map<string, Set<(sessionId: string, marksOnly: boolean) => void>>();
 
 export function observeSessionCatalogChanges(
   dataDir: string,
-  listener: (sessionId: string) => void,
+  listener: (sessionId: string, marksOnly: boolean) => void,
 ): () => void {
   const root = resolveSessionsRoot(dataDir);
   const listeners = catalogListeners.get(root) ?? new Set();
@@ -169,17 +169,18 @@ export function observeSessionCatalogChanges(
   };
 }
 
-export function noteSessionCatalogChange(recordsDir: string): void {
+export function noteSessionCatalogChange(recordsDir: string, marksOnly = false): void {
   if (basename(recordsDir) !== "records") return;
   const sessionRoot = dirname(resolve(recordsDir));
   const sessionId = basename(sessionRoot);
   for (const listener of catalogListeners.get(dirname(sessionRoot)) ?? []) {
-    listener(sessionId);
+    listener(sessionId, marksOnly);
   }
 }
 
 export function noteSessionCatalogRecordChange(path: string): void {
-  if (catalogRecords.has(basename(path))) noteSessionCatalogChange(dirname(path));
+  const name = basename(path);
+  if (catalogRecords.has(name) || name === "marks.json") noteSessionCatalogChange(dirname(path), name === "marks.json");
 }
 
 export function resolveSessionRoot(

@@ -1,4 +1,5 @@
 import { createHash } from "crypto";
+import { SourceHistoryRows, type SourceReadParts } from "./source-history-rows.js";
 import {
   existsSync,
   lstatSync,
@@ -57,13 +58,17 @@ export function defaultGrokSessionsDir(): string {
 }
 
 export function discoverGrokSessions(
-  sessionsDir = defaultGrokSessionsDir()
+  sessionsDir = defaultGrokSessionsDir(),
+  metadataOnly = false,
 ): GrokDiscoveredSession[] {
   const root = resolve(sessionsDir);
   if (!existsSync(root)) return [];
   return sessionSummaryFiles(root).flatMap((summaryPath) => {
     try {
       const sourceStore = resolve(dirname(summaryPath));
+      const historyPath = join(sourceStore, "chat_history.jsonl");
+      const historyInfo = statSync(historyPath, { throwIfNoEntry: false });
+      if (!historyInfo?.isFile()) return [];
       const summary = JSON.parse(readFileSync(summaryPath, "utf-8"));
       const id = String(summary.info?.id ?? basename(sourceStore));
       const cwd = String(summary.info?.cwd ?? "");
@@ -72,13 +77,9 @@ export function discoverGrokSessions(
         summary.last_active_at ?? summary.updated_at,
         "updated_at"
       );
-      if (!id || !cwd || !existsSync(join(sourceStore, "chat_history.jsonl"))) {
-        return [];
-      }
-      const history = parseJsonl(
-        readFileSync(join(sourceStore, "chat_history.jsonl"), "utf-8"),
-        false
-      );
+      if (!id || !cwd) return [];
+      const history = metadataOnly ? [] : parseJsonl(readFileSync(historyPath, "utf-8"), false);
+      const summaryInfo = metadataOnly ? statSync(summaryPath) : undefined;
       const preview = openingPreview(history
         .filter((item) => item.synthetic_reason == null)
         .map((item) => ({
@@ -89,14 +90,15 @@ export function discoverGrokSessions(
         sourceId: `grok-build:${id}`,
         sourceSessionId: id,
         sourceStore,
-        sourceVersion: directoryVersion(sourceStore),
+        sourceVersion: summaryInfo ? `${historyInfo.size}:${historyInfo.mtimeMs}:${summaryInfo.size}:${summaryInfo.mtimeMs}`
+          : directoryVersion(sourceStore),
         name:
           typeof summary.generated_title === "string" && summary.generated_title.trim()
             ? summary.generated_title
             : null,
         cwd,
         createdAt,
-        updatedAt,
+        updatedAt: metadataOnly ? new Date(Math.max(Date.parse(updatedAt), historyInfo.mtimeMs)).toISOString() : updatedAt,
         messageCount: Number(summary.num_chat_messages ?? history.length),
         preview,
       }];
@@ -104,6 +106,27 @@ export function discoverGrokSessions(
       return [];
     }
   }).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+export function readGrokHistory(source: { sourceStore?: string; sourceSessionId: string }, parts: SourceReadParts) {
+  const root = source.sourceStore!;
+  const summary = readJson(join(root, "summary.json"), "summary");
+  if (String(summary.info?.id ?? "") !== source.sourceSessionId || Number(summary.chat_format_version) !== 1) {
+    throw new Error("Unsupported Grok history");
+  }
+  const history = parseJsonl(readFileSync(join(root, "chat_history.jsonl"), "utf8"), false);
+  const rows = new SourceHistoryRows(parts);
+  for (const [index, item] of history.entries()) {
+    const at = item.timestamp ?? null;
+    if (item.type === "user" && !item.synthetic_reason) rows.message(index, at, "user", contentText(item.content));
+    else if (item.type === "assistant") {
+      rows.message(index, at, "assistant", contentText(item.content));
+      for (const call of item.tool_calls ?? []) rows.call(index, at, String(call.id), String(call.name), call.arguments);
+    } else if (item.type === "reasoning") rows.message(index, at, "assistant", "", reasoningText(item));
+    else if (item.type === "tool_result") rows.result(index, at, String(item.tool_call_id ?? ""), contentText(item.content), item.is_error === true);
+    else if (item.type === "backend_tool_call") rows.call(index, at, String(item.id ?? ""), String(item.name ?? item.type), item);
+  }
+  return rows.rows;
 }
 
 export function preflightGrokSession(args: {
@@ -601,6 +624,7 @@ function describeTransformations(history: Row[]): string[] {
 }
 
 function contentText(content: unknown): string {
+  if (typeof content === "string") return content;
   return Array.isArray(content)
     ? content.map((part) => typeof part?.text === "string" ? part.text : "").filter(Boolean).join("\n")
     : "";

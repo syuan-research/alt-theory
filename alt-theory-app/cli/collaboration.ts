@@ -51,13 +51,18 @@ function outputState(flags: Flags) {
 }
 
 export function commandPrefix(flags: Flags, env: NodeJS.ProcessEnv = process.env) {
-  const launcher = env.ALT_THEORY_CLI_PREFIX?.trim();
-  if (launcher) return launcher;
+  const configured = env.ALT_THEORY_CLI_PREFIX?.trim();
+  if (configured) return configured;
+  const launcher = env.ALT_THEORY_APP_VERSION
+    ? process.platform === "win32"
+      ? '"' + join(dirname(process.execPath), "alt-theory.cmd") + '"'
+      : quote(process.execPath) + " --cli"
+    : "alt-theory";
   const dataDir = value(flags, "data-dir");
-  if (dataDir === undefined) return "alt-theory";
+  if (dataDir === undefined) return launcher;
   const path = resolve(dataDir);
   // Double quotes paste into cmd.exe and PowerShell alike; single quotes break cmd.exe.
-  return "alt-theory --data-dir " + (process.platform === "win32" ? '"' + path + '"' : quote(path));
+  return launcher + " --data-dir " + (process.platform === "win32" ? '"' + path + '"' : quote(path));
 }
 
 /** The stable conversation link for a profile, when the profile is known. */

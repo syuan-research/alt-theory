@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { SourceHistoryRows, type SourceReadParts } from "./source-history-rows.js";
 import type { DatabaseSync } from "node:sqlite";
 import { parseSessionEntries } from "@earendil-works/pi-coding-agent";
 import type { OpenCodeDiscoveredSession, OpenCodePreflight } from "./opencode-session-import.js";
@@ -33,15 +34,17 @@ export function discoverOpenCodeV2Sessions(
   db: DatabaseSync,
   sourceStore: string,
   hasLegacy: boolean,
+  metadataOnly = false,
 ): OpenCodeDiscoveredSession[] {
   const sessions = db.prepare(`
     SELECT s.*,
+      ${metadataOnly ? "0 AS message_count, '' AS preview" : `
       (SELECT COUNT(*) FROM session_message m WHERE m.session_id = s.id AND m.type IN ('user', 'assistant')) AS message_count,
       COALESCE((SELECT group_concat(text, ' ') FROM (
         SELECT substr(json_extract(m.data, '$.text'), 1, 240) AS text
         FROM session_message m WHERE m.session_id = s.id AND m.type = 'user'
         ORDER BY m.seq LIMIT 4
-      )), '') AS preview
+      )), '') AS preview`}
     FROM session_v2 s
     WHERE s.parent_id IS NULL AND s.time_archived IS NULL AND ${preferV2(hasLegacy)}
     ORDER BY s.time_updated DESC, s.id DESC
@@ -145,6 +148,33 @@ function toolOutput(db: DatabaseSync, tool: Row): Row[] {
     result.push({ type: "text", text: "[Tool execution did not complete]" });
   }
   return result;
+}
+
+export function readOpenCodeV2History(db: DatabaseSync, session: Session, detail: SourceReadParts) {
+  const { messages, parts } = readSession(db, session);
+  const byMessage = new Map<string, Part[]>();
+  for (const part of parts) {
+    const own = byMessage.get(part.message_id) ?? [];
+    own.push(part);
+    byMessage.set(part.message_id, own);
+  }
+  const rows = new SourceHistoryRows(detail);
+  for (const { id, type, data, time_created: at } of messages) {
+    if (type === "user") rows.message(id, at, "user", typeof data.text === "string" ? data.text : "");
+    if (type !== "assistant") continue;
+    const blocks = byMessage.get(id)?.map((part) => part.data) ?? data.content ?? [];
+    for (const block of blocks) {
+      if (block.type === "text" && typeof block.text === "string") rows.message(id, at, "assistant", block.text);
+      else if (block.type === "reasoning") rows.message(id, at, "assistant", "", block.text);
+      else if (block.type === "tool" && block.id && block.name) {
+        rows.call(id, at, block.id, block.name, block.state?.input);
+        if (["completed", "error"].includes(block.state?.status)) rows.result(id, at, block.id,
+          detail.toolOutput ? toolOutput(db, block).filter((item) => item.type === "text").map((item) => item.text).join("\n") : "",
+          block.state?.status === "error");
+      }
+    }
+  }
+  return rows.rows;
 }
 
 export function preflightOpenCodeV2Session(db: DatabaseSync, session: Session): OpenCodePreflight {

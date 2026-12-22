@@ -20,6 +20,7 @@ const { outputFiles } = buildSync({
     path.join(serverDir, "server.ts"),
     path.join(serverDir, "headless.ts"),
     path.join(serverDir, "workspace-extract-worker.ts"),
+    path.join(serverDir, "local-history-worker.ts"),
     "alt-theory-app/cli/main.ts",
   ],
   outbase: "alt-theory-app",

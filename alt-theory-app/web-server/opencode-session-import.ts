@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "crypto";
+import { SourceHistoryRows, type SourceReadParts } from "./source-history-rows.js";
 import { existsSync } from "fs";
 import { homedir } from "os";
 import { join, resolve } from "path";
@@ -9,6 +10,7 @@ import { ImportRefusalError, emptyUsage } from "./session-import-shared.js";
 import {
   discoverOpenCodeV2Sessions,
   preflightOpenCodeV2Session,
+  readOpenCodeV2History,
   selectOpenCodeV2Session,
 } from "./opencode-v2-session-import.js";
 
@@ -52,7 +54,8 @@ export function defaultOpenCodeDbPath(): string {
 }
 
 export function discoverOpenCodeSessions(
-  dbPath = defaultOpenCodeDbPath()
+  dbPath = defaultOpenCodeDbPath(),
+  metadataOnly = false,
 ): OpenCodeDiscoveredSession[] {
   const path = resolve(dbPath);
   if (!existsSync(path)) return [];
@@ -60,7 +63,7 @@ export function discoverOpenCodeSessions(
   try {
     const sessionColumns = tableColumns(db, "session");
     const hasV2 = tableColumns(db, "session_v2").size > 0;
-    const v2 = hasV2 ? discoverOpenCodeV2Sessions(db, path, sessionColumns.size > 0) : [];
+    const v2 = hasV2 ? discoverOpenCodeV2Sessions(db, path, sessionColumns.size > 0, metadataOnly) : [];
     if (!sessionColumns.size && hasV2) return v2;
     const filters = [
       sessionColumns.has("parent_id") ? "s.parent_id IS NULL" : "",
@@ -76,6 +79,7 @@ export function discoverOpenCodeSessions(
         s.directory,
         s.time_created,
         s.time_updated,
+        ${metadataOnly ? "0 AS message_count, '' AS preview" : `
         (SELECT COUNT(*) FROM message m WHERE m.session_id = s.id) AS message_count,
         -- ponytail: six text parts approximate three exchanges in one discovery query.
         COALESCE((
@@ -96,7 +100,7 @@ export function discoverOpenCodeSessions(
             ORDER BY m.time_created, m.id, p.id
             LIMIT 6
           )
-        ), '') AS preview
+        ), '') AS preview`}
       FROM session s
       ${filters.length ? `WHERE ${filters.join(" AND ")}` : ""}
       ORDER BY s.time_updated DESC, s.id DESC
@@ -121,6 +125,50 @@ export function discoverOpenCodeSessions(
   } finally {
     db.close();
   }
+}
+
+export function readOpenCodeHistory(source: { sourceStore?: string; sourceSessionId: string }, detail: SourceReadParts) {
+  const db = new DatabaseSync(source.sourceStore!, { readOnly: true });
+  try {
+    db.exec("BEGIN");
+    if (tableColumns(db, "session_v2").size) {
+      const v2 = selectOpenCodeV2Session(db, source.sourceSessionId, tableColumns(db, "session").size > 0);
+      if (v2) return readOpenCodeV2History(db, v2, detail);
+    }
+    const session = db.prepare("SELECT * FROM session WHERE id = ?").get(source.sourceSessionId);
+    if (!session) throw new Error("OpenCode session disappeared");
+    const messages = readStoredRows(db, "SELECT * FROM message WHERE session_id = ? ORDER BY time_created, id", source.sourceSessionId, "message");
+    const parts = readStoredRows(db, "SELECT * FROM part WHERE session_id = ? ORDER BY time_created, id", source.sourceSessionId, "part");
+    const byMessage = new Map<unknown, StoredRow[]>();
+    for (const part of parts) {
+      const own = byMessage.get(part.message_id) ?? [];
+      own.push(part);
+      byMessage.set(part.message_id, own);
+    }
+    const rows = new SourceHistoryRows(detail);
+    const revert = typeof session.revert === "string" ? JSON.parse(session.revert) : session.revert;
+    for (const message of messages) {
+      const { id, data, time_created: at } = message;
+      const role = data.role;
+      if (revert?.messageID === id && !revert.partID) break;
+      const own = byMessage.get(id) ?? [];
+      if ((role === "user" || role === "assistant") && !data.summary && !own.some((part) => part.data.type === "compaction")) {
+        for (const { id: partId, data: part } of own) {
+          if (revert?.messageID === id && revert.partID === partId) break;
+          if (part.type === "text" && !part.ignored && !part.synthetic) rows.message(partId, at, role, text(part.text));
+          else if (role === "assistant" && part.type === "reasoning") rows.message(partId, at, role, "", text(part.text));
+          else if (role === "assistant" && part.type === "tool") {
+            const callId = String(part.callID ?? "");
+            rows.call(partId, at, callId, String(part.tool ?? "tool"), part.state?.input);
+            if (["completed", "error"].includes(part.state?.status)) rows.result(partId, at, callId,
+              detail.toolOutput ? text(part.state?.output ?? part.state?.error) : "", part.state?.status === "error");
+          }
+        }
+      }
+      if (revert?.messageID === id) break;
+    }
+    return rows.rows;
+  } finally { db.close(); }
 }
 
 export function preflightOpenCodeSession(args: {

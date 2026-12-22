@@ -29,12 +29,12 @@ export async function stopAgents(scope: "current" | "family" | "all", sessionId?
   }
 }
 
-export async function searchSessionContent(query: string, signal: AbortSignal): Promise<string[]> {
+export async function searchSessionContent(query: string, signal: AbortSignal): Promise<{ ids: string[]; pending: boolean }> {
   const params = new URLSearchParams({ query });
   const res = await fetch(`/api/sessions/search-content?${params}`, { signal });
   if (!res.ok) throw new Error(`Conversation search failed (${res.status})`);
-  const data = (await res.json()) as { sessionIds?: string[] };
-  return Array.isArray(data.sessionIds) ? data.sessionIds : [];
+  const data = (await res.json()) as { sessionIds?: string[]; pending?: boolean };
+  return { ids: data.sessionIds ?? [], pending: data.pending === true };
 }
 
 /** A tool call's whole result, read from the history on demand. */

@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "crypto";
+import { SourceHistoryRows, sourceHasAttachment, sourceText, type SourceReadParts } from "./source-history-rows.js";
 import {
   closeSync,
   createReadStream,
@@ -65,8 +66,32 @@ export function defaultCodexSessionsDir(): string {
   );
 }
 
+type CodexHead = { version: string; meta?: Row; messageCount: number | null; preview: string };
+const codexHeads = new Map<string, CodexHead>();
+
+async function discoveryHead(path: string, version: string): Promise<CodexHead> {
+  const saved = codexHeads.get(path);
+  if (saved?.version === version) return saved;
+  const { meta, previewRecords } = await readDiscoveryHead(path);
+  const header = meta && {
+    id: meta.id, session_id: meta.session_id, cwd: meta.cwd, timestamp: meta.timestamp, source: meta.source,
+    thread_source: meta.thread_source, attached_thread: meta.attached_thread,
+  };
+  const head = {
+    version, meta: header,
+    messageCount: meta || previewRecords.length
+      ? previewRecords.filter((record) => record.type === "response_item" && record.payload?.type === "message").length : null,
+    preview: codexOpeningPreview(previewRecords),
+  };
+  if (codexHeads.size >= 8192) codexHeads.delete(codexHeads.keys().next().value!);
+  codexHeads.set(path, head);
+  return head;
+}
+
 export async function discoverCodexSessions(
-  sessionsDir = defaultCodexSessionsDir()
+  sessionsDir = defaultCodexSessionsDir(),
+  onSession?: (session: CodexDiscoveredSession) => void,
+  savedSessions?: readonly { sourceStore?: string; sourceVersion?: string; sourceSessionId: string; cwd: string; createdAt: string; messageCount: number | null; preview: string }[],
 ): Promise<CodexDiscoveredSession[]> {
   const root = resolve(sessionsDir);
   const home = dirname(root);
@@ -85,22 +110,35 @@ export async function discoverCodexSessions(
       basename(a).replace(/\.jsonl(?:\.zst)?$/, "")
     ) || Number(a.endsWith(".zst")) - Number(b.endsWith(".zst"))
   );
+  const stats = new Map<string, import("node:fs").Stats>();
+  if (onSession || savedSessions) {
+    for (const path of sortedPaths) {
+      try { stats.set(path, statSync(path)); } catch { /* rotated during discovery */ }
+    }
+    sortedPaths.sort((a, b) => (stats.get(b)?.mtimeMs ?? 0) - (stats.get(a)?.mtimeMs ?? 0));
+  }
 
   const sessions = new Map<string, CodexDiscoveredSession>();
+  const prior = new Map(savedSessions?.map((session) => [session.sourceStore, session]));
   for (const path of sortedPaths) {
     const indexedId = indexedPaths.get(path);
     try {
-      const stat = statSync(path);
+      const stat = stats.get(path) ?? statSync(path);
       if (!stat.isFile()) continue;
-      let meta: Row | undefined;
-      let previewRecords: Row[];
+      const version = `${stat.size}:${stat.mtimeMs}`;
+      let head: CodexHead;
       try {
-        ({ meta, previewRecords } = await readDiscoveryHead(path));
+        const saved = prior.get(path);
+        head = saved?.sourceVersion === version ? {
+          version, meta: { id: saved.sourceSessionId, cwd: saved.cwd, timestamp: saved.createdAt },
+          messageCount: saved.messageCount, preview: saved.preview,
+        } : await discoveryHead(path, version);
       } catch (error) {
         // An indexed compressed file can still be opened by preflight's full reader.
         if (!indexedId || !path.endsWith(".zst")) throw error;
-        previewRecords = [];
+        head = { version, messageCount: null, preview: "" };
       }
+      const { meta } = head;
       const id = String(meta?.id ?? meta?.session_id ?? indexedId ?? "");
       if (!id || sessions.has(id)) continue;
       const row = threads.get(id);
@@ -114,18 +152,17 @@ export async function discoverCodexSessions(
         sourceId: `codex:${id}`,
         sourceSessionId: id,
         sourceStore: path,
-        sourceVersion: `${stat.size}:${stat.mtimeMs}`,
+        sourceVersion: version,
         name: String(row?.name ?? "").trim() || String(row?.title ?? "").trim() ||
           threadNames.get(id) || null,
         cwd: String(row?.cwd || meta?.cwd || ""),
         ...(projectDir ? { projectDir } : {}),
         createdAt: timestamp(row?.created_at, meta?.timestamp, stat.birthtimeMs),
         updatedAt: timestamp(indexedId === id ? row?.updated_at : null, null, stat.mtimeMs),
-        messageCount: meta || previewRecords.length ? previewRecords.filter((record) =>
-          record.type === "response_item" && record.payload?.type === "message"
-        ).length : null,
-        preview: codexOpeningPreview(previewRecords) || String(row?.preview ?? "").slice(0, 240),
+        messageCount: head.messageCount,
+        preview: head.preview || String(row?.preview ?? "").slice(0, 240),
       });
+      onSession?.(sessions.get(id)!);
     } catch {
       // A missing or unreadable file does not prevent discovering other conversations.
     }
@@ -133,7 +170,7 @@ export async function discoverCodexSessions(
   return [...sessions.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
-function codexStateDbPath(home: string): string {
+export function codexStateDbPath(home: string): string {
   const override = process.env.CODEX_STATE_DB_PATH?.trim();
   if (override) return resolve(override);
   try {
@@ -267,6 +304,82 @@ function isSubagentSource(source: unknown): boolean {
     !Array.isArray(value) &&
     "subagent" in value
   );
+}
+
+export function readCodexHistory(source: { sourceStore?: string; sourceSessionId: string }, parts: SourceReadParts) {
+  const path = source.sourceStore!;
+  const records = parseJsonl(rolloutText(path, readFileSync(path)));
+  const meta = records.find((record) => record.type === "session_meta")?.payload;
+  if ((meta?.id ?? meta?.session_id) !== source.sourceSessionId) throw new Error("Codex session changed");
+  const inherited = readHistoryBase(path, meta.history_base);
+  const history = [...inherited.flatMap((segment) => segment.records), ...records]
+    .map((record, sourceIndex) => ({ ...record, sourceIndex }));
+  const current = normalizeCurrentSuffix(history, 0).records;
+  const rows = new SourceHistoryRows(parts);
+  let turn: typeof current = [];
+  let bounded = false;
+  let turnId: string | undefined;
+  const messages = (record: Row): { role: "user" | "assistant"; text: string } | undefined => {
+    const item = record.payload;
+    if (record.type === "response_item" && item?.type === "message" && ["user", "assistant"].includes(item.role)) {
+      const text = sourceText(item.content);
+      if (item.role === "user" && /^\s*(?:<environment_context>|<permissions instructions>|<app-context>|<skills_instructions>|# AGENTS\.md instructions for )/i.test(text)) return;
+      return { role: item.role, text };
+    }
+    if (record.type === "event_msg" && ["user_message", "agent_message"].includes(item?.type) && typeof item.message === "string") {
+      return { role: item.type === "user_message" ? "user" : "assistant", text: item.message };
+    }
+  };
+  function flush() {
+    const seen = new Map<string, [number, number]>();
+    for (const record of turn) {
+      const item = record.payload;
+      const id = "r" + record.sourceIndex;
+      const at = record.timestamp;
+      const message = messages(record);
+      if (message) {
+        const key = message.role + "\0" + message.text.trim();
+        // Match a response item and a UI event only inside a known turn.
+        // Retain the earlier source position if the second representation arrives later.
+        if (bounded) {
+          const counts = seen.get(key) ?? [0, 0];
+          const side = record.type === "event_msg" ? 0 : 1;
+          if (counts[side]++ >= counts[side === 0 ? 1 : 0]) rows.message(id, at, message.role, message.text);
+          seen.set(key, counts);
+        } else {
+          rows.message(id, at, message.role, message.text);
+        }
+        if (sourceHasAttachment(item.content) || item.local_images?.length) rows.attachment(id, at, message.role);
+      } else if (record.type === "response_item" && item) {
+        if (item.type === "reasoning") rows.message(id, at, "assistant", "", reasoningSummaryText(item));
+        else if (item.type === "image_generation_call" && item.result) rows.attachment(id, at, "assistant");
+        else if (["function_call", "custom_tool_call", "web_search_call", "image_generation_call", "tool_search_call"].includes(item.type)) {
+          rows.call(id, at, String(item.call_id ?? item.id ?? ""), String(item.name ?? item.type), item.arguments ?? item.input ?? item.action);
+        } else if (["function_call_output", "custom_tool_call_output", "tool_search_output"].includes(item.type) && !isCodexAmbientContext(item)) {
+          rows.result(id, at, String(item.call_id ?? ""), parts.toolOutput
+            ? sourceText(item.output) || (item.output == null ? "" : JSON.stringify(item.output)) : "");
+        }
+      }
+    }
+    turn = [];
+    bounded = false;
+    turnId = undefined;
+  }
+  for (const record of current) {
+    if (record.type === "event_msg" && record.payload?.type === "task_started") {
+      flush();
+      bounded = true;
+      turnId = record.payload.turn_id;
+    } else if (record.type === "turn_context" && typeof record.payload?.turn_id === "string") {
+      if (turnId && turnId !== record.payload.turn_id) flush();
+      bounded = true;
+      turnId = record.payload.turn_id;
+    }
+    turn.push(record);
+    if (record.type === "event_msg" && ["task_complete", "task_completed", "turn_aborted"].includes(record.payload?.type)) flush();
+  }
+  flush();
+  return rows.rows;
 }
 
 export function preflightCodexSession(args: {

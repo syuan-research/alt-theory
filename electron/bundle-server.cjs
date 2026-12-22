@@ -85,6 +85,9 @@ async function startBackend(codeRoot, resourceRoot) {
     }
   }
   const listenMs = Math.round(performance.now() - listenStart);
+  const { powerMonitor } = require("electron");
+  powerMonitor.on("resume", instance.refreshLocalHistory);
+  instance.httpServer.once("close", () => powerMonitor.off("resume", instance.refreshLocalHistory));
 
   // Match the ready string main.cjs watches for.
   console.log("Alt Theory server running on http://127.0.0.1:" + port);

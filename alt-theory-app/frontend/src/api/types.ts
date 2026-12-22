@@ -299,6 +299,7 @@ export interface ToolDetail {
 }
 
 export interface TranscriptMessage {
+  attachmentOnly?: boolean;
   skill?: { name: string; content: string };
   role: "user" | "assistant" | "system" | "tool" | "other";
   text: string;

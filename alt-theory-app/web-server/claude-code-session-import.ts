@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "crypto";
+import { SourceHistoryRows, sourceHasAttachment, sourceText, type SourceReadParts } from "./source-history-rows.js";
 import {
   existsSync,
   lstatSync,
@@ -19,6 +20,7 @@ import {
   parseJsonl as sharedParseJsonl,
 } from "./session-import-shared.js";
 import { openingPreview } from "./import-preview.js";
+import type { ImportDiscoveredSession } from "./session-import.js";
 
 type Row = Record<string, any>;
 type IndexedRow = Row & { sourceIndex: number };
@@ -109,13 +111,23 @@ export function defaultClaudeCodeProjectsDir(): string {
   );
 }
 
+const claudeListings = new Map<string, ClaudeCodeDiscoveredSession>();
+
 export function discoverClaudeCodeSessions(
   projectsDir = defaultClaudeCodeProjectsDir(),
   selectedPaths?: readonly string[],
 ): ClaudeCodeDiscoveredSession[] {
+  return [...iterateClaudeCodeSessions(projectsDir, selectedPaths)].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+export function* iterateClaudeCodeSessions(
+  projectsDir = defaultClaudeCodeProjectsDir(),
+  selectedPaths?: readonly string[],
+  previous?: readonly ImportDiscoveredSession[],
+) {
   const root = resolve(projectsDir);
-  if (!existsSync(root)) return [];
-  const result: ClaudeCodeDiscoveredSession[] = [];
+  if (!existsSync(root)) return;
+  const savedByPath = new Map(previous?.map((item) => [item.sourceStore, item]));
   for (const project of readdirSync(root, { withFileTypes: true })) {
     if (!project.isDirectory()) continue;
     const projectDir = join(root, project.name);
@@ -129,6 +141,14 @@ export function discoverClaudeCodeSessions(
       try {
         const stat = lstatSync(path);
         if (!stat.isFile()) continue;
+        // Search reads the main thread. A subagent's append alone does not
+        // change its parent's searchable transcript.
+        const version = previous ? `${stat.size}:${stat.mtimeMs}` : claudeSourceVersion(path);
+        const saved = savedByPath.get(path) ?? claudeListings.get(path);
+        if (saved?.sourceVersion === version) {
+          yield { ...saved, sourceStore: path, sourceVersion: version, messageCount: saved.messageCount ?? 0 };
+          continue;
+        }
         const source = readFileSync(path, "utf-8");
         const rows = parseJsonl(source);
         const sessionId = selectedSessionId(rows, basename(path, ".jsonl"));
@@ -167,11 +187,11 @@ export function discoverClaudeCodeSessions(
         const preview = openingPreview(countRows
           .filter((row) => row.type === "user" ? isHumanTurn(row) : row.type === "assistant" && row.isSidechain !== true)
           .map((row) => ({ role: String(row.type), text: messageText(row.message?.content) })));
-        result.push({
+        const listing = {
           sourceId: `claude-code:${sessionId}`,
           sourceSessionId: sessionId,
           sourceStore: path,
-          sourceVersion: claudeSourceVersion(path),
+          sourceVersion: version,
           name: typeof title === "string" && title.trim() ? title : null,
           cwd,
           createdAt: new Date(
@@ -184,14 +204,37 @@ export function discoverClaudeCodeSessions(
           preview: preview ||
             String(index?.firstPrompt ?? "").slice(0, 240) ||
             messageText(firstUser?.message?.content).slice(0, 240),
-        });
+        };
+        if (claudeListings.size >= 8192) claudeListings.delete(claudeListings.keys().next().value!);
+        claudeListings.set(path, listing);
+        yield listing;
       } catch {
         // Discovery is best-effort. Strict diagnostics belong to selected
         // session preflight rather than making every other session disappear.
       }
     }
   }
-  return result.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+export function readClaudeCodeHistory(source: { sourceStore?: string; sourceSessionId: string }, parts: SourceReadParts) {
+  const records = parseJsonl(readFileSync(source.sourceStore!, "utf8"));
+  if (selectedSessionId(records, source.sourceSessionId) !== source.sourceSessionId) throw new Error("Claude Code session changed");
+  const rows = new SourceHistoryRows(parts);
+  for (const row of currentVisibleRows(records)) {
+    if (!["user", "assistant"].includes(row.type) || row.isMeta || row.isCompactSummary || row.isApiErrorMessage) continue;
+    const key = row.uuid ?? "r" + row.sourceIndex;
+    const blocks = typeof row.message?.content === "string"
+      ? [{ type: "text", text: row.message.content }] : row.message?.content ?? [];
+    for (const block of blocks) {
+      if (block.type === "text") rows.message(key, row.timestamp, row.type, block.text ?? "");
+      else if (block.type === "thinking") rows.message(key, row.timestamp, "assistant", "", block.thinking);
+      else if (block.type === "tool_use") rows.call(key, row.timestamp, block.id, block.name, block.input);
+      else if (block.type === "tool_result") rows.result(key, row.timestamp, block.tool_use_id,
+        parts.toolOutput ? sourceText(block.content) : "", block.is_error === true);
+    }
+    if (sourceHasAttachment(blocks)) rows.attachment(key, row.timestamp, row.type);
+  }
+  return rows.rows;
 }
 
 export function preflightClaudeCodeSession(args: {

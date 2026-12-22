@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,6 +14,7 @@ import { readInstance } from "./client.js";
 import { runCli } from "./main.js";
 import type { Receipt } from "./collaboration.js";
 import JSZip from "jszip";
+import type { HistoryHit, HistoryCoverage } from "../web-server/local-history-index.js";
 
 const packagedCli = process.env.ALT_THEORY_TEST_PACKAGED_CLI;
 const cli = async (root: string, ...args: string[]) => packagedCli
@@ -125,6 +126,104 @@ test("offline CLI searches a collection and reads the annotated thinking and ful
       assert.equal(((await cli(root, "sessions")).sessions as unknown[]).length, 1);
     }
   } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("local history finds a user's original Codex message, pages around it and exports the same full text", async () => {
+  const root = mkdtempSync(join(tmpdir(), "at-connector-history-"));
+  const dataDir = join(root, "alt");
+  const sources = join(root, "codex", "sessions");
+  const previous = process.env.CODEX_SESSIONS_DIR;
+  const previousDb = process.env.CODEX_STATE_DB_PATH;
+  process.env.CODEX_SESSIONS_DIR = sources;
+  process.env.CODEX_STATE_DB_PATH = join(root, "no-codex-db.sqlite");
+  try {
+    mkdirSync(dataDir);
+    mkdirSync(sources, { recursive: true });
+    const id = "56f166cc-71ee-4f14-acf2-c6b105316c85";
+    const path = join(sources, `rollout-2026-12-19T12-00-00-${id}.jsonl`);
+    const timestamp = "2026-12-19T12:00:00.000Z";
+    const record = (type: string, payload: object) => ({ timestamp, type, payload });
+    const msg = (role: "user" | "assistant", text: string) => record("response_item", {
+      type: "message", role, content: [{ type: role === "user" ? "input_text" : "output_text", text }],
+    });
+    const longAnswer = "Findings follow. ".repeat(300) + "Final evidence outside the preview.";
+    const lines = (...records: object[]) => records.map((row) => JSON.stringify(row)).join("\n") + "\n";
+    writeFileSync(path, lines(
+      record("session_meta", { id, timestamp, cwd: root }),
+      record("event_msg", { type: "task_started" }),
+      msg("user", "Earlier discussion"),
+      msg("assistant", "抽樣 here is the assistant's formulation"),
+      record("event_msg", { type: "task_complete" }),
+      record("event_msg", { type: "task_started" }),
+      msg("user", "<environment_context>抽樣 injected context</environment_context>"),
+      msg("user", "我先以抽樣比較這兩條路徑"),
+      record("event_msg", { type: "user_message", message: "我先以抽樣比較這兩條路徑" }),
+      record("response_item", { type: "function_call", call_id: "inspect", name: "read", arguments: '{"file":"paper.md"}' }),
+      record("response_item", { type: "function_call_output", call_id: "inspect", output: "Tool-only marker" }),
+      msg("assistant", longAnswer),
+      record("event_msg", { type: "task_complete" }),
+    ));
+    const found = await cli(dataDir, "sessions", "抽樣", "--role", "user", "--source", "codex");
+    assert.equal(found.exitCode, 0, JSON.stringify(found));
+    assert.equal((found.coverage as HistoryCoverage).pending, false);
+    const hits = found.hits as HistoryHit[];
+    assert.equal(hits.length, 1);
+    assert.equal(hits[0].excerpt, "我先以抽樣比較這兩條路徑");
+    const around = await cli(dataDir, "read", hits[0].reference);
+    assert.equal(around.exitCode, 0, JSON.stringify(around));
+    assert.match(JSON.stringify(around.view), /Earlier discussion|我先以抽樣/);
+    assert.doesNotMatch(JSON.stringify(around.view), /Tool-only marker/);
+    const row = hits[0].row!;
+    const later = await cli(dataDir, "read", id, "--source", "codex", "--after", row, "--count", "1");
+    const laterRows = (later.view as { rows: { rowId: string; text: string }[] }).rows;
+    const all = await cli(dataDir, "read", id, "--source", "codex", "--all");
+    assert.ok((all.view as { rows: { text: string }[] }).rows.some((msg) => msg.text === longAnswer));
+    const exported = join(root, "handoff.md");
+    const saved = await cli(dataDir, "read", id, "--source", "codex", "--from", row, "--to", laterRows[0].rowId, "--export", exported);
+    assert.equal(saved.exitCode, 0, JSON.stringify(saved));
+    const markdown = readFileSync(exported, "utf8");
+    assert.ok(markdown.includes(longAnswer) && markdown.includes(hits[0].reference));
+    const withTools = await cli(dataDir, "read", id, "--source", "codex", "--all", "--tool-output");
+    assert.match(JSON.stringify(withTools.view), /Tool-only marker/);
+    assert.equal(((await cli(dataDir, "sessions", "Tool-only marker", "--source", "codex")).hits as HistoryHit[]).length, 0);
+
+    appendFileSync(path, lines(record("event_msg", { type: "task_started" }),
+      record("event_msg", { type: "user_message", message: "追加寫入後的續聊" })));
+    const updated = await cli(dataDir, "sessions", "續聊", "--source", "codex", "--role", "user");
+    assert.equal((updated.hits as HistoryHit[])[0]?.excerpt, "追加寫入後的續聊");
+    if (!packagedCli) {
+      const offlineAfterAppend = await cli(dataDir, "read", hits[0].reference);
+      appendFileSync(path, lines(msg("user", "追加寫入後的續聊")));
+      const { createAltTheoryServer } = await import("../web-server/server.js");
+      const server = createAltTheoryServer({ dataDir, localAgentMode: "headless", resourceDiscovery: "clean" });
+      try {
+        await new Promise<void>((resolve) => server.httpServer.listen(0, "127.0.0.1", resolve));
+        const online = await cli(dataDir, "sessions", "抽樣", "--source", "codex", "--role", "user", "--wait-index");
+        assert.deepEqual((online.hits as HistoryHit[]).map((hit) => hit.reference), [hits[0].reference]);
+        const onlineRead = await cli(dataDir, "read", hits[0].reference);
+        assert.deepEqual(onlineRead.view, JSON.parse(JSON.stringify(offlineAfterAppend.view)));
+        const appended = await cli(dataDir, "sessions", "續聊", "--source", "codex", "--role", "user", "--wait-index");
+        assert.deepEqual((appended.hits as HistoryHit[]).map((hit) => hit.reference),
+          (updated.hits as HistoryHit[]).map((hit) => hit.reference));
+        const instance = readInstance(dataDir)!;
+        const settings = await fetch(`http://127.0.0.1:${instance.port}/api/settings/local-history`, {
+          method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ searchExternalHistory: false }),
+        });
+        assert.equal(settings.status, 200);
+        const disabled = await cli(dataDir, "sessions", "抽樣", "--source", "codex");
+        assert.deepEqual((disabled.coverage as HistoryCoverage).disabledSources, ["codex"]);
+      } finally { await server.shutdown(); }
+    }
+    writeAppSettings(dataDir, { ...readAppSettings(dataDir), searchExternalHistory: false });
+    const disabled = await cli(dataDir, "sessions", "抽樣", "--source", "codex");
+    assert.deepEqual(disabled.hits, []);
+    assert.deepEqual((disabled.coverage as HistoryCoverage).disabledSources, ["codex"]);
+    assert.equal((await cli(dataDir, "read", hits[0].reference)).exitCode, 1);
+  } finally {
+    if (previous === undefined) delete process.env.CODEX_SESSIONS_DIR; else process.env.CODEX_SESSIONS_DIR = previous;
+    if (previousDb === undefined) delete process.env.CODEX_STATE_DB_PATH; else process.env.CODEX_STATE_DB_PATH = previousDb;
     rmSync(root, { recursive: true, force: true });
   }
 });

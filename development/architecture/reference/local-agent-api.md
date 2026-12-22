@@ -113,10 +113,43 @@ the server retrieves the text on demand, even after later turns.
 The route implementation is in `alt-theory-app/web-server/external-agent-routes.ts`.
 The end-to-end client flow is in `backend-server.integration.ts`.
 
-The source CLI runs via `npm run alt-theory -- <command>`. It uses
-`history-reading.ts` for offline reading and search. The model tools apply
-conversation access checks before using the same functions. For online
-collaboration the CLI uses the local instance record and the routes above.
+The source CLI runs via `npm run alt-theory -- <command>`. When an instance
+owns the profile it serves both online collaboration and local history search.
+Offline commands open the profile's derived SQLite index directly through the
+same history worker. Model tools apply their conversation access checks before
+using the shared index and read selection.
+
+`POST /history/search` accepts `query` and `sources` (including `alt-theory`
+and the import harness IDs). Optional fields include `role` (`user` or
+`assistant`), `sessionIds`, `projectDir`, ISO activity dates `since` and `until`,
+and `limit` and `offset`. Responses group matching rows by conversation and
+include a reference for each excerpt, the other row locations, and index
+coverage. `coverage.pending` means the response covers only currently indexed
+records. Set `wait: true` to wait for coverage. A later page uses `nextOffset`.
+
+`GET /history/:source/:sessionId` reads an external source without importing
+it. Copy references from search as `conversation:<source>/<sessionId>#<row>`
+and pass them to `read`. Native references retain their earlier
+`conversation:<sessionId>#<row>` form. Use the existing
+`GET /sessions/:sessionId/reading` for native session context and live state.
+Both read routes accept `row`, `before`, `after`, `from`, `to`, `count`, and the
+detail switches listed by `read --help`. `read --export` uses the same row
+selection, with full conversation text by default and references in the output.
+General settings can disable external search and indexing for the profile;
+manual import stays available.
+
+The disposable index under `<dataDir>/cache` contains message bodies, titles
+and native collection text. It uses FTS5 trigram with literal verification,
+including a scan of cached text for terms shorter than three characters.
+The worker compares searchable rows with the cached version and writes content
+changes only. Tool output and thinking stay outside search. A separate SQLite
+lease gives each profile one index writer. Scope filters select conversations
+in SQLite before body matching. Known references read original records.
+Desktop indexing uses conversation notifications and filesystem events, checks
+for newly available roots, and periodically reconciles against disk. Searches
+prioritize the requested sources while the index is building. Offline searches
+commit the work completed so far and report coverage. Use `--wait-index` when
+the current search needs full coverage.
 Use `alt-theory wait <sessionId> --run-id <runId>` after a timeout. A successful
 run with final text can write `--out` atomically, after the run settles.
 

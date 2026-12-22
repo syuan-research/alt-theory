@@ -47,6 +47,7 @@ import {
   extractToolPath as extractSharedToolPath,
 } from "./tool-detail.js";
 import type { SessionMetrics, TranscriptMessage } from "./websocket-protocol.js";
+import type { SourceReadParts } from "./source-history-rows.js";
 import type { SubagentDispatchOutcome } from "./websocket-protocol.js";
 import { isListMember } from "../frontend/src/lib/listMember.js";
 import { subagentActionFromResult } from "./agent-team.js";
@@ -328,21 +329,6 @@ export function readSessionDetail(
   sessionId: string
 ): SessionDetailResponse | null {
   return readSessionDetailWithParts(dataDir, sessionId)?.detail ?? null;
-}
-
-/** Search only text rows that the current conversation projection displays. */
-export function visibleTranscriptMatches(
-  transcript: TranscriptMessage[],
-  terms: string[],
-): boolean {
-  const remaining = new Set(terms);
-  for (const message of transcript) {
-    if (message.role !== "user" && message.role !== "assistant") continue;
-    const text = message.text.toLocaleLowerCase();
-    for (const term of remaining) if (text.includes(term)) remaining.delete(term);
-    if (remaining.size === 0) return true;
-  }
-  return false;
 }
 
 /** Detail plus the parts it already parsed — the changes route reuses them. */
@@ -1189,7 +1175,7 @@ export function readSessionSummary(
 
 /** Session directory names under sessions/, no summary build — for deletion
  *  bookkeeping that only consults each directory's own records. */
-function listSessionDirIds(dataDir: string): string[] {
+export function listSessionDirIds(dataDir: string): string[] {
   const sessionsRoot = resolveSessionsRoot(resolve(dataDir));
   if (!existsSync(sessionsRoot)) return [];
   return readdirSync(sessionsRoot, { withFileTypes: true })
@@ -1365,7 +1351,8 @@ export function retainSessionCatalog(dataDir: string): () => void {
     const loaded = readDiskCatalogFile(root);
     const created: SessionCatalog = {
       users: 0,
-      stopObserving: observeSessionCatalogChanges(root, (id) => {
+      stopObserving: observeSessionCatalogChanges(root, (id, marksOnly) => {
+        if (marksOnly) return;
         loaded.entries.delete(id);
         dirty.add(id);
       }),
@@ -1869,13 +1856,15 @@ function openVisibleTranscript(
   historyDir: string,
   latestRuns: RunRecord[],
   includeDetachedHistory: boolean,
+  detail?: SourceReadParts,
 ) {
   const sessionManager = SessionManager.open(sessionFile, historyDir);
   alignSessionManagerLeaf(sessionManager, latestActiveLeafEntryId(latestRuns));
   const entries = sessionManager.getEntries();
   const transcript = buildTranscriptFromEntries(
     includeDetachedHistory ? entries : sessionManager.getBranch(),
-    inactiveTranscriptEntryIds(latestRuns)
+    inactiveTranscriptEntryIds(latestRuns),
+    detail
   );
   return { sessionManager, entries, transcript };
 }
@@ -1885,18 +1874,19 @@ function openVisibleTranscript(
  * view, without events, config, run history, or A/B records. An empty file
  * is skipped because opening it would write a fresh session header.
  */
-export function readVisibleTranscript(dataDir: string, sessionId: string): TranscriptMessage[] {
+export function readVisibleTranscript(dataDir: string, sessionId: string, detail?: SourceReadParts): TranscriptMessage[] {
   const parts = readSessionParts(dataDir, sessionId);
-  return parts ? visibleHistory(parts)?.transcript ?? [] : [];
+  return parts ? visibleHistory(parts, detail)?.transcript ?? [] : [];
 }
 
-function visibleHistory(parts: SessionParts) {
+function visibleHistory(parts: SessionParts, detail?: SourceReadParts) {
   if (!parts.sessionFile || statSync(parts.sessionFile).size === 0) return null;
   return openVisibleTranscript(
     parts.sessionFile,
     parts.historyDir,
     latestRunSnapshots(parts.recordsDir),
     existsSync(join(parts.recordsDir, "session-import-source.json")),
+    detail,
   );
 }
 
@@ -2532,7 +2522,8 @@ function activeRunEntryIds(latestRuns: RunRecord[]): Set<string> {
 
 export function buildTranscriptFromEntries(
   entries: unknown[],
-  inactiveEntryIds = new Set<string>()
+  inactiveEntryIds = new Set<string>(),
+  detail?: SourceReadParts
 ): TranscriptMessage[] {
   const transcript: TranscriptMessage[] = [];
   const orderedEntries = [...entries];
@@ -2663,7 +2654,8 @@ export function buildTranscriptFromEntries(
       const rows = assistantContentToTranscript(
         value.message.content,
         timestamp,
-        value.id ?? null
+        value.id ?? null,
+        detail
       );
       // An aborted/error assistant is filtered from the model's context as a
       // whole, so every visible row of that message carries its stopReason
@@ -2680,8 +2672,8 @@ export function buildTranscriptFromEntries(
       return;
     }
     if (role === "tool" || value.message.role === "toolResult") {
-      const full = extractText(value.message.content).trim();
-      const { text, truncated } = boundToolResult(full);
+      const full = detail?.searchOnly ? "" : extractText(value.message.content).trim();
+      const { text, truncated } = detail?.toolOutput ? { text: full, truncated: false } : boundToolResult(full);
       const toolName = String(
         (value.message as { toolName?: unknown }).toolName ?? "tool"
       );
@@ -2707,11 +2699,11 @@ export function buildTranscriptFromEntries(
       }
       // Smart approval's verdict rides on the result's details; a denial
       // blocks the call, and Pi's blocked result is only the reason text.
-      const approval = approvalFromResult(value.message.details, !success, full);
-      const shellFailure = classifyShellFailure(toolName, !success, full);
-      const subagentAction = success
+      const approval = !detail?.searchOnly && approvalFromResult(value.message.details, !success, full);
+      const shellFailure = !detail?.searchOnly && classifyShellFailure(toolName, !success, full);
+      const subagentAction = success && !detail?.searchOnly
         ? subagentActionFromResult(toolName, value.message.details, full) : undefined;
-      const agentRefs = success ? agentReferencesFromResult(toolName, value.message.details, full) : [];
+      const agentRefs = success && !detail?.searchOnly ? agentReferencesFromResult(toolName, value.message.details, full) : [];
       if (callIndex >= 0) {
         transcript[callIndex] = {
           ...transcript[callIndex],
@@ -2781,7 +2773,8 @@ export function projectTurnResult(entries: readonly SessionEntry[]) {
 function assistantContentToTranscript(
   content: unknown,
   timestamp: string | null,
-  entryId: string | null
+  entryId: string | null,
+  detail?: SourceReadParts
 ): TranscriptMessage[] {
   if (typeof content === "string") {
     const text = stripContextPrefix(content).trim();
@@ -2837,7 +2830,7 @@ function assistantContentToTranscript(
     if (typedPart.type === "toolCall") {
       flushAssistant();
       const toolName = String(typedPart.name ?? "tool");
-      const agentRefs = requestedAgentReferences(toolName, typedPart.arguments);
+      const agentRefs = detail?.searchOnly ? [] : requestedAgentReferences(toolName, typedPart.arguments);
       messages.push({
         role: "tool",
         toolType: "call",
@@ -2845,9 +2838,12 @@ function assistantContentToTranscript(
         toolName,
         toolCallId:
           typeof typedPart.id === "string" ? typedPart.id : undefined,
-        toolPath: extractToolPath(typedPart.arguments),
-        toolDetail: extractToolDetail(toolName, typedPart.arguments) ?? undefined,
-        toolInput: toolInputPreview(typedPart.arguments),
+        ...(!detail?.searchOnly ? {
+          toolPath: extractToolPath(typedPart.arguments),
+          toolDetail: extractToolDetail(toolName, typedPart.arguments) ?? undefined,
+          toolInput: detail?.toolInput && typedPart.arguments !== undefined
+            ? JSON.stringify(typedPart.arguments, null, 2) : toolInputPreview(typedPart.arguments),
+        } : {}),
         ...(agentRefs.length ? { agentRefs } : {}),
         // No result yet: a call in an aborted/error message is never run by
         // Pi, so `success` stays unset and the row reads as not completed.
