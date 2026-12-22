@@ -24,96 +24,19 @@ import { ModelPicker } from "@/components/conversation/ModelChip";
 import { OAuthFlowPanel } from "@/components/shell/OAuthFlowPanel";
 import { FieldFrame, TextInput } from "@/components/ui/Field";
 import { HintText } from "@/components/ui/Typography";
+import { InfoPopover } from "@/components/settings/InfoPopover";
+import {
+  MANUAL_MODEL_PROVIDER_NAMES,
+  filterProviderPresets,
+  findPresetDocsForProvider,
+  resolvePresetRegion,
+  type PresetRegionId,
+  type ProviderPresetItem,
+} from "@/components/settings/providerPresets";
 import { cn } from "@/lib/cn";
 import { t } from "@/i18n";
 import { useApp } from "@/context/AppProvider";
 import { useShell } from "@/context/ShellContext";
-
-const PROVIDER_PRESETS = [
-  {
-    label: t("DeepSeek Platform"),
-    name: "deepseek-official",
-    api: "openai-completions" as ApiType,
-    baseUrl: "https://api.deepseek.com",
-    models: [
-      {
-        id: "deepseek-flash",
-        reasoning: true,
-        compat: {
-          thinkingFormat: "deepseek",
-          requiresReasoningContentOnAssistantMessages: true,
-        },
-      },
-      {
-        id: "deepseek-v4-pro",
-        reasoning: true,
-        compat: {
-          thinkingFormat: "deepseek",
-          requiresReasoningContentOnAssistantMessages: true,
-        },
-      },
-    ],
-    description: undefined,
-    keyUrl: "https://platform.deepseek.com/api_keys",
-    recommended: true,
-  },
-  {
-    label: t("OpenCode Go (Chat Completions)"),
-    name: "opencode-go-openai",
-    api: "openai-completions" as ApiType,
-    baseUrl: "https://opencode.ai/inference/go/openai/v1",
-    models: [],
-    description: undefined,
-    keyUrl: "https://opencode.ai/console/",
-    recommended: true,
-  },
-  {
-    label: t("OpenCode Go (Anthropic-compatible)"),
-    name: "opencode-go-anthropic",
-    api: "anthropic-messages" as ApiType,
-    baseUrl: "https://opencode.ai/inference/go/anthropic",
-    models: [],
-    description: undefined,
-    keyUrl: "https://opencode.ai/console/",
-    recommended: true,
-  },
-  {
-    label: t("OpenCode Go (Responses)"),
-    name: "opencode-go-responses",
-    api: "openai-responses" as ApiType,
-    baseUrl: "https://opencode.ai/inference/go/openai/v1",
-    models: [],
-    description: undefined,
-    keyUrl: "https://opencode.ai/console/",
-    recommended: true,
-  },
-  {
-    label: t("OpenCode Go (Gemini)"),
-    name: "opencode-go-google",
-    api: "google-generative-ai" as ApiType,
-    baseUrl: "https://opencode.ai/inference/go/google/v1beta",
-    models: [],
-    description: undefined,
-    keyUrl: "https://opencode.ai/console/",
-    recommended: true,
-  },
-  {
-    label: t("OpenRouter"),
-    name: "openrouter",
-    api: "openai-completions" as ApiType,
-    baseUrl: "https://openrouter.ai/api/v1",
-    models: [{ id: "anthropic/claude-sonnet-4" }],
-    description: t("One OpenRouter key for many upstream models."),
-    keyUrl: "https://openrouter.ai/keys",
-    recommended: false,
-  },
-];
-
-type ProviderPreset = (typeof PROVIDER_PRESETS)[number];
-
-const MANUAL_MODEL_PROVIDER_NAMES = new Set(
-  ["xiaomi-mimo-token-plan-cn", "xiaomi-mimo-api-cn", "xiaomi-mimo-api-global"],
-);
 
 function manualModelListHint(providerName: string): string | null {
   if (!MANUAL_MODEL_PROVIDER_NAMES.has(providerName)) return null;
@@ -353,8 +276,15 @@ export function ModelConfigPage({
     ok: boolean;
     message: string;
   } | null>(null);
+  const [presetQuery, setPresetQuery] = useState("");
+  const [showMorePayg, setShowMorePayg] = useState(false);
+  const [activePreset, setActivePreset] = useState<ProviderPresetItem | null>(null);
+  const [activeRegionId, setActiveRegionId] = useState<PresetRegionId | undefined>(undefined);
+  const [connDrawerOpen, setConnDrawerOpen] = useState(true);
+  const [expandedModels, setExpandedModels] = useState<Set<number>>(() => new Set());
   const editingProvider = providers.find((provider) => provider.name === editingName);
   const editingOAuth = editingProvider?.keyState === "oauth";
+  const presetDocs = findPresetDocsForProvider(name || editingName || "", baseUrl);
   const showToast = useCallback((text: string, isError = false) => {
     setToast({ text, error: isError });
     // Success is transient; errors (validation) persist until dismissed or
@@ -485,6 +415,10 @@ export function ModelConfigPage({
     setOptionRows(nextOptionRows);
     setKeyUrl(null);
     setKeyHint(nextKeyHint);
+    setActivePreset(null);
+    setActiveRegionId(undefined);
+    setConnDrawerOpen(!existingName);
+    setExpandedModels(existingName ? new Set() : new Set(nextModelRows.map((_, i) => i)));
   };
 
   const applyProviderTarget = (target: string) => {
@@ -553,25 +487,31 @@ export function ModelConfigPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading]);
 
-  const applyPreset = (preset: ProviderPreset) => {
-    setName(preset.name);
-    setBaseUrl(preset.baseUrl);
-    setApiType(preset.api);
-    setModelRows(preset.models.map((model) => configModelToRow(model)));
+  const applyPreset = (preset: ProviderPresetItem, regionId?: PresetRegionId) => {
+    const region = resolvePresetRegion(preset, regionId);
+    setActivePreset(preset);
+    setActiveRegionId(region?.id);
+    setName(region?.providerName ?? preset.providerName ?? preset.id);
+    setBaseUrl(region?.baseUrl ?? preset.baseUrl ?? "");
+    setApiType(region?.api ?? preset.api);
+    const nextRows = preset.models.map((model) => configModelToRow(model));
+    setModelRows(nextRows);
+    setExpandedModels(new Set());
     setOptionRows([]);
     setKeyStorage("literal");
     setKeyHint(t("Paste the provider API key."));
-    setKeyUrl("keyUrl" in preset ? (preset.keyUrl as string) : null);
+    setKeyUrl(region?.keyUrl ?? preset.keyUrl ?? null);
+    setConnDrawerOpen(true);
   };
 
   // Pick a preset card → prefill a NEW provider and open the editor inline.
-  const pickPreset = (preset: ProviderPreset) => {
+  const pickPreset = (preset: ProviderPresetItem, regionId?: PresetRegionId) => {
     invalidateRequests();
     setSaveResult(null);
     setAddingProvider(false);
     setEditingName(null);
     setApiKey("");
-    applyPreset(preset);
+    applyPreset(preset, regionId);
     setEditorOpen(true);
   };
 
@@ -1000,33 +940,85 @@ export function ModelConfigPage({
                 <div className="provider-add-divider" />
                 <p className="provider-section-label">
                   {t("Connect quickly with an API key (quick setup)")}
-                  <i
-                    className="ph ph-info quick-setup-note"
-                    aria-hidden
-                    data-tip={t(
-                      "October 2026: for everyday use, we recommend ChatGPT Sol 6.1 or later at Low or Medium effort. OpenCode Go and OpenRouter offer more model choices.",
-                    )}
-                  />
                 </p>
-                <div className="provider-preset-list">
-                  {[
-                    ...PROVIDER_PRESETS.filter((preset) => preset.recommended),
-                    ...PROVIDER_PRESETS.filter((preset) => !preset.recommended),
-                  ].map((preset) => (
+                <div className="preset-search-wrap">
+                  <i className="ph ph-magnifying-glass" aria-hidden="true" />
+                  <TextInput
+                    value={presetQuery}
+                    onChange={(event) => setPresetQuery(event.target.value)}
+                    placeholder={t("Search providers, plans, or regions (e.g. kimi global, cn)...")}
+                    aria-label={t("Search providers")}
+                  />
+                  {presetQuery ? (
                     <button
                       type="button"
-                      key={preset.name}
+                      className="preset-search-clear"
+                      aria-label={t("Clear search")}
+                      onClick={() => setPresetQuery("")}
+                    >
+                      <i className="ph ph-x" aria-hidden="true" />
+                    </button>
+                  ) : null}
+                </div>
+                {(() => {
+                  const isSearching = presetQuery.trim().length > 0;
+                  const { primary, payg } = filterProviderPresets(presetQuery);
+                  const renderPresetRow = (entry: { preset: ProviderPresetItem; matchedRegion?: PresetRegionId }) => (
+                    <button
+                      type="button"
+                      key={entry.preset.id}
                       className="provider-preset-row"
-                      onClick={() => pickPreset(preset)}
+                      onClick={() => pickPreset(entry.preset, entry.matchedRegion)}
                     >
                       <span>
-                        <strong>{preset.label}</strong>
-                        {preset.description ? <small>{preset.description}</small> : null}
+                        <strong>
+                          {t(entry.preset.brand)}
+                          <span className="preset-kind-tag">{t(entry.preset.kindLabel)}</span>
+                          {entry.preset.regions ? (
+                            <span className="preset-kind-tag subtle">{t("Multi-region")}</span>
+                          ) : null}
+                        </strong>
+                        {entry.preset.description ? <small>{t(entry.preset.description)}</small> : null}
                       </span>
                       <i className="ph ph-caret-right" aria-hidden />
                     </button>
-                  ))}
-                </div>
+                  );
+                  return (
+                    <div className="provider-preset-list">
+                      {primary.map(renderPresetRow)}
+                      {isSearching && payg.length > 0 ? (
+                        <>
+                          <p className="preset-secondary-heading">{t("Pay-as-you-go APIs")}</p>
+                          <div className="preset-secondary-group">
+                            {payg.map(renderPresetRow)}
+                          </div>
+                        </>
+                      ) : null}
+                      {!isSearching && payg.length > 0 ? (
+                        <>
+                          <button
+                            type="button"
+                            className="preset-more-toggle"
+                            onClick={() => setShowMorePayg((prev) => !prev)}
+                          >
+                            {showMorePayg
+                              ? t("Hide pay-as-you-go APIs")
+                              : t("Show more pay-as-you-go APIs ({count})", { count: String(payg.length) })}
+                            <i className={showMorePayg ? "ph ph-caret-up" : "ph ph-caret-down"} aria-hidden="true" />
+                          </button>
+                          {showMorePayg ? (
+                            <div className="preset-secondary-group">
+                              {payg.map(renderPresetRow)}
+                            </div>
+                          ) : null}
+                        </>
+                      ) : null}
+                      {primary.length === 0 && payg.length === 0 ? (
+                        <p className="provider-empty-note">{t("No matching preset providers.")}</p>
+                      ) : null}
+                    </div>
+                  );
+                })()}
               </div>
             ) : null}
 
@@ -1115,47 +1107,120 @@ export function ModelConfigPage({
                   ) : null}
                 </div>
               ) : (
-                <>
-                  <FieldFrame
-                    label={t("Provider name")}
-                    hint={t("A short unique name. Use letters, numbers, dash, dot, or underscore.")}
-                  >
-                    <TextInput value={name} onChange={(event) => { invalidateRequests(); setName(event.target.value); }} disabled={Boolean(editingName)} autoComplete="off" />
-                  </FieldFrame>
-                  <FieldFrame label={t("Base URL")}>
-                    <TextInput value={baseUrl} onChange={(event) => { invalidateRequests(); setBaseUrl(event.target.value); }} autoComplete="off" />
-                  </FieldFrame>
-                  <FieldFrame label={t("API type")}>
-                    <MenuSelect
-                      ariaLabel={t("API type")}
-                      value={apiType}
-                      options={[
-                        { value: "openai-completions", label: t("openai-completions (most compatible)") },
-                        { value: "openai-responses", label: t("openai-responses") },
-                        { value: "anthropic-messages", label: t("anthropic-messages") },
-                        { value: "google-generative-ai", label: t("google-generative-ai") },
-                      ]}
-                      onChange={(value) => { invalidateRequests(); setApiType(value as ApiType); }}
-                    />
-                  </FieldFrame>
-                  <FieldFrame label={t("API key")} hint={keyHint}>
-                    <TextInput type="password" value={apiKey} onChange={(event) => { invalidateRequests(); setApiKey(event.target.value); }} autoComplete="off" />
-                    {keyUrl ? <a className="mt-2 inline-flex items-center gap-1 text-[length:var(--fs-secondary)] text-text-secondary underline underline-offset-2 hover:text-ink" href={keyUrl} target="_blank" rel="noreferrer">{t("Where do I get a key?")}</a> : null}
-                    <div className="mt-2 flex gap-4 text-[length:var(--fs-secondary)] text-text-secondary">
-                      <label className="flex items-center gap-1"><input type="radio" checked={keyStorage === "literal"} onChange={() => { invalidateRequests(); setKeyStorage("literal"); }} />{t("Save my key on this computer")}</label>
-                      <label className="flex items-center gap-1" data-tip={t("Advanced: store only the name of an environment variable that holds the key, not the key itself.")}><input type="radio" checked={keyStorage === "env"} onChange={() => { invalidateRequests(); setKeyStorage("env"); }} />{t("Use an environment variable (advanced)")}</label>
+                <div className="space-y-3">
+                  {editingName ? (
+                    <div className="conn-summary-strip">
+                      <span className="conn-summary-text">
+                        <span className="conn-status-dot" aria-hidden="true" />
+                        <strong>
+                          {editingProvider?.keyState === "stored" || editingProvider?.keyState === "env-set"
+                            ? t("Connected · API key saved")
+                            : t("API key needed")}
+                        </strong>
+                        <span className="conn-summary-meta">{apiType}</span>
+                      </span>
+                      <button
+                        type="button"
+                        className="link-btn"
+                        onClick={() => setConnDrawerOpen((prev) => !prev)}
+                      >
+                        {connDrawerOpen ? t("Hide connection settings ▴") : t("Connection settings ▾")}
+                      </button>
                     </div>
-                  </FieldFrame>
-                </>
+                  ) : null}
+
+                  {!editingName && activePreset?.regions ? (
+                    <div className="preset-region-row">
+                      <span className="preset-region-label">{t("Region")}</span>
+                      <div className="segmented-control" role="tablist" aria-label={t("Region")}>
+                        {activePreset.regions.map((region) => (
+                          <button
+                            key={region.id}
+                            type="button"
+                            role="tab"
+                            aria-selected={activeRegionId === region.id}
+                            className={cn("segmented-btn", activeRegionId === region.id && "on")}
+                            onClick={() => {
+                              invalidateRequests();
+                              applyPreset(activePreset, region.id);
+                            }}
+                          >
+                            {t(region.label)}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {connDrawerOpen ? (
+                    <div className={cn("space-y-4", editingName && "conn-drawer-panel")}>
+                      <FieldFrame
+                        label={t("Provider name")}
+                        hint={t("A short unique name. Use letters, numbers, dash, dot, or underscore.")}
+                      >
+                        <TextInput value={name} onChange={(event) => { invalidateRequests(); setName(event.target.value); }} disabled={Boolean(editingName)} autoComplete="off" />
+                      </FieldFrame>
+                      <FieldFrame label={t("Base URL")}>
+                        <TextInput value={baseUrl} onChange={(event) => { invalidateRequests(); setBaseUrl(event.target.value); }} autoComplete="off" />
+                      </FieldFrame>
+                      <FieldFrame label={t("API type")}>
+                        <MenuSelect
+                          ariaLabel={t("API type")}
+                          value={apiType}
+                          options={[
+                            { value: "openai-completions", label: t("openai-completions (most compatible)") },
+                            { value: "openai-responses", label: t("openai-responses") },
+                            { value: "anthropic-messages", label: t("anthropic-messages") },
+                            { value: "google-generative-ai", label: t("google-generative-ai") },
+                          ]}
+                          onChange={(value) => { invalidateRequests(); setApiType(value as ApiType); }}
+                        />
+                      </FieldFrame>
+                      <FieldFrame label={t("API key")} hint={keyHint}>
+                        <TextInput type="password" value={apiKey} onChange={(event) => { invalidateRequests(); setApiKey(event.target.value); }} autoComplete="off" />
+                        {keyUrl ? <a className="mt-2 inline-flex items-center gap-1 text-[length:var(--fs-secondary)] text-text-secondary underline underline-offset-2 hover:text-ink" href={keyUrl} target="_blank" rel="noreferrer">{t("Where do I get a key?")}</a> : null}
+                        <div className="mt-2 flex gap-4 text-[length:var(--fs-secondary)] text-text-secondary">
+                          <label className="flex items-center gap-1"><input type="radio" checked={keyStorage === "literal"} onChange={() => { invalidateRequests(); setKeyStorage("literal"); }} />{t("Save my key on this computer")}</label>
+                          <label className="flex items-center gap-1" data-tip={t("Advanced: store only the name of an environment variable that holds the key, not the key itself.")}><input type="radio" checked={keyStorage === "env"} onChange={() => { invalidateRequests(); setKeyStorage("env"); }} />{t("Use an environment variable (advanced)")}</label>
+                        </div>
+                      </FieldFrame>
+                    </div>
+                  ) : null}
+                </div>
               )}
 
               <div className="space-y-3">
-                <div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-[length:var(--fs-title)] font-semibold text-ink">{t("Models")}</p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      className="link-btn"
+                      disabled={testing}
+                      onClick={() => void testConnection()}
+                    >
+                      {testing ? t("Testing…") : t("Test connection")}
+                    </button>
+                    {modelRows.length > 0 ? (
+                      <Button
+                        variant="secondary"
+                        onClick={() => {
+                          const allOpen =
+                            modelRows.length > 0 &&
+                            modelRows.every((_, idx) => expandedModels.has(idx));
+                          setExpandedModels(
+                            allOpen ? new Set() : new Set(modelRows.map((_, idx) => idx)),
+                          );
+                        }}
+                      >
+                        {modelRows.length > 0 &&
+                        modelRows.every((_, idx) => expandedModels.has(idx))
+                          ? t("Collapse all details")
+                          : t("Expand all details")}
+                      </Button>
+                    ) : null}
+                  </div>
                 </div>
-                {/* Actions sit under the Models heading, above the list.
-                    Fetch leads: asking the provider what it offers is the
-                    normal way to fill this in, typing ids by hand the fallback. */}
                 <div className="flex flex-wrap gap-2">
                   <Button variant="primary" disabled={fetching} onClick={() => void fetchModels()}>
                     {fetching ? t("Fetching…") : t("Fetch model list")}
@@ -1163,17 +1228,14 @@ export function ModelConfigPage({
                   <Button
                     variant="secondary"
                     onClick={() =>
-                      setModelRows((prev) => [...prev, emptyModelRow()])
+                      setModelRows((prev) => {
+                        const nextIndex = prev.length;
+                        setExpandedModels((old) => new Set(old).add(nextIndex));
+                        return [...prev, emptyModelRow()];
+                      })
                     }
                   >
                     {t("+ Add model")}
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    disabled={testing}
-                    onClick={() => void testConnection()}
-                  >
-                    {testing ? t("Testing…") : t("Test connection")}
                   </Button>
                 </div>
                 {modelActionResult ? (
@@ -1185,213 +1247,308 @@ export function ModelConfigPage({
                 ) : manualModelListHint(name.trim()) ? (
                   <HintText>{manualModelListHint(name.trim())}</HintText>
                 ) : null}
-                {modelRows.map((row, index) => (
-                  <div
-                    key={index}
-                    className="space-y-2 rounded-md border border-hairline bg-surface/50 p-3"
-                  >
-                    <div className="grid grid-cols-[2fr_1fr_auto] gap-2">
-                      <TextInput
-                        placeholder={t("model id (required)")}
-                        value={row.id}
-                        onChange={(event) =>
-                          setModelRows((prev) =>
-                            prev.map((item, i) =>
-                              i === index ? { ...item, id: event.target.value } : item
-                            )
-                          )
-                        }
-                      />
-                      <TextInput
-                        placeholder={t("display name")}
-                        value={row.name}
-                        onChange={(event) =>
-                          setModelRows((prev) =>
-                            prev.map((item, i) =>
-                              i === index
-                                ? { ...item, name: event.target.value }
-                                : item
-                            )
-                          )
-                        }
-                      />
-                      <Button
-                        variant="ghost"
-                        className="text-danger"
-                        aria-label={t("Remove")}
-                        onClick={() =>
-                          setModelRows((prev) => prev.filter((_, i) => i !== index))
-                        }
+                {modelRows.map((row, index) => {
+                  const isExpanded = expandedModels.has(index);
+                  const isTextOnly = row.input !== undefined && !row.input.includes("image");
+                  const effectiveLevels =
+                    row.thinkingLevels ?? row.availableThinkingLevels;
+                  const levelCount = effectiveLevels.filter((l) => l !== "off").length;
+                  const toggleRow = () =>
+                    setExpandedModels((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(index)) next.delete(index);
+                      else next.add(index);
+                      return next;
+                    });
+                  return (
+                    <div key={index} className="model-config-card">
+                      <div
+                        className="model-config-summary"
+                        role="button"
+                        tabIndex={0}
+                        aria-expanded={isExpanded}
+                        onClick={toggleRow}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            toggleRow();
+                          }
+                        }}
                       >
-                        <i className="ph ph-x" aria-hidden="true" />
-                      </Button>
-                    </div>
-                    <div className="grid gap-2 sm:grid-cols-3">
-                      <label className="space-y-1 text-[length:var(--fs-secondary)] text-text-secondary">
-                        <span>{t("Context window")}</span>
-                        <TextInput
-                          type="number"
-                          min="1"
-                          placeholder={t("tokens")}
-                          value={row.contextWindow}
-                          onChange={(event) =>
-                            setModelRows((prev) =>
-                              prev.map((item, i) =>
-                                i === index
-                                  ? { ...item, contextWindow: event.target.value }
-                                  : item,
-                              ),
-                            )
-                          }
-                        />
-                      </label>
-                      <label className="space-y-1 text-[length:var(--fs-secondary)] text-text-secondary">
-                        <span>{t("Max output tokens")}</span>
-                        <TextInput
-                          type="number"
-                          min="1"
-                          placeholder={t("tokens")}
-                          value={row.maxTokens}
-                          onChange={(event) =>
-                            setModelRows((prev) =>
-                              prev.map((item, i) =>
-                                i === index
-                                  ? { ...item, maxTokens: event.target.value }
-                                  : item,
-                              ),
-                            )
-                          }
-                        />
-                      </label>
-                      <label
-                        className="flex items-end gap-1.5 pb-2 text-[length:var(--fs-secondary)] text-text-secondary"
-                        data-tip={t("Check only if this model does not accept images. Image input is enabled by default.")}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={row.input !== undefined && !row.input.includes("image")}
-                          onChange={(event) =>
-                            setModelRows((prev) =>
-                              prev.map((item, i) =>
-                                i === index
-                                  ? {
-                                      ...item,
-                                      input: event.target.checked
-                                        ? ["text"]
-                                        : ["text", "image"],
-                                    }
-                                  : item,
-                              ),
-                            )
-                          }
-                        />
-                        {t("No image input")}
-                      </label>
-                    </div>
-                    <div className="model-effort-editor">
-                      <span>
-                        {t("Available thinking effort")}
-                        <i
-                          className="ph ph-info quick-setup-note"
-                          aria-hidden
-                          data-tip={t(
-                            "Levels are filled in automatically when known. Without reliable information, leaving them blank is recommended.\nLeft blank, the provider's default thinking effort usually applies and cannot be adjusted precisely; see the provider's API docs for the exact levels.",
-                          )}
-                        />
-                      </span>
-                      <div className="model-effort-levels">
-                        {THINKING_LEVEL_OPTIONS.map((level) => {
-                          const effectiveLevels =
-                            row.thinkingLevels ??
-                            row.availableThinkingLevels;
-                          const enabled = effectiveLevels.includes(level);
-                          return (
-                            <label key={level}>
-                              <input
-                                type="checkbox"
-                                checked={enabled}
+                        <span className="model-config-caret" aria-hidden="true">
+                          <i className={isExpanded ? "ph ph-caret-down" : "ph ph-caret-right"} />
+                        </span>
+                        <span className="model-config-title">
+                          {row.name.trim() || row.id.trim() || t("New model")}
+                        </span>
+                        {row.contextWindow ? (
+                          <span className="model-mini-badge">
+                            {Number(row.contextWindow) >= 1000
+                              ? `${Math.round(Number(row.contextWindow) / 1000)}K`
+                              : row.contextWindow}
+                          </span>
+                        ) : null}
+                        {levelCount > 0 ? (
+                          <span className="model-mini-badge">
+                            {t("{count} effort levels", { count: String(levelCount) })}
+                          </span>
+                        ) : null}
+                        {isTextOnly ? (
+                          <span className="model-mini-badge warn">{t("Text only")}</span>
+                        ) : null}
+                        <button
+                          type="button"
+                          className="model-row-remove"
+                          aria-label={t("Remove")}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setModelRows((prev) => prev.filter((_, i) => i !== index));
+                            setExpandedModels((prev) => {
+                              const next = new Set<number>();
+                              for (const i of prev) {
+                                if (i < index) next.add(i);
+                                else if (i > index) next.add(i - 1);
+                              }
+                              return next;
+                            });
+                          }}
+                        >
+                          <i className="ph ph-x" aria-hidden="true" />
+                        </button>
+                      </div>
+
+                      {isExpanded ? (
+                        <div className="model-config-body">
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                            <TextInput
+                              placeholder={t("model id (required)")}
+                              value={row.id}
+                              onChange={(event) =>
+                                setModelRows((prev) =>
+                                  prev.map((item, i) =>
+                                    i === index ? { ...item, id: event.target.value } : item,
+                                  ),
+                                )
+                              }
+                            />
+                            <TextInput
+                              placeholder={t("display name")}
+                              value={row.name}
+                              onChange={(event) =>
+                                setModelRows((prev) =>
+                                  prev.map((item, i) =>
+                                    i === index ? { ...item, name: event.target.value } : item,
+                                  ),
+                                )
+                              }
+                            />
+                          </div>
+                          <div className="grid gap-2 sm:grid-cols-2">
+                            <label className="space-y-1 text-[length:var(--fs-secondary)] text-text-secondary">
+                              <span>{t("Context window")}</span>
+                              <TextInput
+                                type="number"
+                                min="1"
+                                placeholder={t("tokens")}
+                                value={row.contextWindow}
                                 onChange={(event) =>
-                                  setModelRows((previous) =>
-                                    previous.map((item, itemIndex) => {
-                                      if (itemIndex !== index) return item;
-                                      const levels = new Set(
-                                        item.thinkingLevels ??
-                                          item.availableThinkingLevels,
-                                      );
-                                      if (event.target.checked) levels.add(level);
-                                      else levels.delete(level);
-                                      const thinkingLevels =
-                                        THINKING_LEVEL_OPTIONS.filter(
-                                          (candidate) => levels.has(candidate),
-                                        );
-                                      return {
-                                        ...item,
-                                        reasoning:
-                                          item.reasoning ||
-                                          thinkingLevels.some(
-                                            (candidate) => candidate !== "off",
-                                          ),
-                                        thinkingLevels,
-                                      };
-                                    }),
+                                  setModelRows((prev) =>
+                                    prev.map((item, i) =>
+                                      i === index
+                                        ? { ...item, contextWindow: event.target.value }
+                                        : item,
+                                    ),
                                   )
                                 }
                               />
-                              {level}
                             </label>
-                          );
-                        })}
-                      </div>
-                      <label className="flex items-center gap-1.5 text-[length:var(--fs-secondary)] text-text-secondary">
-                        <input
-                          type="checkbox"
-                          checked={
-                            (row.thinkingLevels ?? row.availableThinkingLevels)
-                              .filter((level) => level !== "off").length <= 1
-                          }
-                          onChange={(event) =>
-                            setModelRows((previous) =>
-                              previous.map((item, itemIndex) =>
-                                itemIndex !== index
-                                  ? item
-                                  : {
-                                      ...item,
-                                      reasoning: event.target.checked
-                                        ? true
-                                        : item.reasoning,
-                                      thinkingLevels: event.target.checked
-                                        ? []
-                                        : undefined,
-                                    },
-                              ),
-                            )
-                          }
-                        />
-                        {t("No thinking effort levels")}
-                      </label>
-                      <HintText>
-                        {t("The composer offers only the checked levels.")}
-                      </HintText>
-                      {row.thinkingLevels !== undefined ? (
-                        <button
-                          type="button"
-                          className="text-[length:var(--fs-secondary)] text-text-muted underline"
-                          onClick={() =>
-                            setModelRows((previous) =>
-                              previous.map((item, itemIndex) =>
-                                itemIndex === index
-                                  ? { ...item, thinkingLevels: undefined }
-                                  : item,
-                              ),
-                            )
-                          }
-                        >
-                          {t("Use fetched levels")}
-                        </button>
+                            <label className="space-y-1 text-[length:var(--fs-secondary)] text-text-secondary">
+                              <span>{t("Max output tokens")}</span>
+                              <TextInput
+                                type="number"
+                                min="1"
+                                placeholder={t("tokens")}
+                                value={row.maxTokens}
+                                onChange={(event) =>
+                                  setModelRows((prev) =>
+                                    prev.map((item, i) =>
+                                      i === index
+                                        ? { ...item, maxTokens: event.target.value }
+                                        : item,
+                                    ),
+                                  )
+                                }
+                              />
+                            </label>
+                          </div>
+
+                          <div className="model-effort-editor">
+                            <span className="inline-flex items-center gap-1">
+                              {t("Available thinking effort")}
+                              <InfoPopover ariaLabel={t("About thinking effort levels")}>
+                                <p>
+                                  {t(
+                                    "If you can find the exact levels, just check them — control will be more accurate.",
+                                  )}
+                                </p>
+                                <p>
+                                  {t(
+                                    "Not sure? Try checking low / high / max first. It rarely errors, and most providers automatically map them to the closest level.",
+                                  )}
+                                </p>
+                                {presetDocs ? (
+                                  <div className="info-popover-meta">
+                                    <a
+                                      href={presetDocs.docsUrl}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                    >
+                                      {t("View {name} docs ↗", { name: presetDocs.brand })}
+                                    </a>
+                                    <span>
+                                      {t("{date} verified", { date: presetDocs.docsVerified })}
+                                    </span>
+                                  </div>
+                                ) : null}
+                              </InfoPopover>
+                            </span>
+                            <div className="model-effort-levels">
+                              {THINKING_LEVEL_OPTIONS.map((level) => {
+                                const enabled = effectiveLevels.includes(level);
+                                return (
+                                  <label key={level}>
+                                    <input
+                                      type="checkbox"
+                                      checked={enabled}
+                                      onChange={(event) =>
+                                        setModelRows((previous) =>
+                                          previous.map((item, itemIndex) => {
+                                            if (itemIndex !== index) return item;
+                                            const levels = new Set(
+                                              item.thinkingLevels ??
+                                                item.availableThinkingLevels,
+                                            );
+                                            if (event.target.checked) levels.add(level);
+                                            else levels.delete(level);
+                                            const thinkingLevels =
+                                              THINKING_LEVEL_OPTIONS.filter((candidate) =>
+                                                levels.has(candidate),
+                                              );
+                                            return {
+                                              ...item,
+                                              reasoning:
+                                                item.reasoning ||
+                                                thinkingLevels.some(
+                                                  (candidate) => candidate !== "off",
+                                                ),
+                                              thinkingLevels,
+                                            };
+                                          }),
+                                        )
+                                      }
+                                    />
+                                    {level}
+                                  </label>
+                                );
+                              })}
+                            </div>
+                            {effectiveLevels.length === 0 ? (
+                              <div className="effort-quick-hint">
+                                <span>{t("No levels detected. Not sure?")}</span>
+                                <button
+                                  type="button"
+                                  className="effort-quick-btn"
+                                  onClick={() =>
+                                    setModelRows((previous) =>
+                                      previous.map((item, itemIndex) =>
+                                        itemIndex === index
+                                          ? {
+                                              ...item,
+                                              reasoning: true,
+                                              thinkingLevels: ["low", "high", "max"],
+                                            }
+                                          : item,
+                                      ),
+                                    )
+                                  }
+                                >
+                                  {t("Apply common: low / high / max")}
+                                </button>
+                              </div>
+                            ) : null}
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                              <HintText>
+                                {t("The composer offers only the checked levels.")}
+                              </HintText>
+                              {row.thinkingLevels !== undefined ? (
+                                <button
+                                  type="button"
+                                  className="text-[length:var(--fs-secondary)] text-text-muted underline"
+                                  onClick={() =>
+                                    setModelRows((previous) =>
+                                      previous.map((item, itemIndex) =>
+                                        itemIndex === index
+                                          ? { ...item, thinkingLevels: undefined }
+                                          : item,
+                                      ),
+                                    )
+                                  }
+                                >
+                                  {t("Use fetched levels")}
+                                </button>
+                              ) : null}
+                            </div>
+                          </div>
+
+                          <div className="model-image-row">
+                            <span className="inline-flex items-center gap-1 text-[length:var(--fs-secondary)] text-text-secondary">
+                              {t("Image input")}
+                              <InfoPopover ariaLabel={t("About image input")}>
+                                <p>
+                                  {t(
+                                    "Most new models support images, so this defaults to Supports images. Switch to Text only for rare text-only models.",
+                                  )}
+                                </p>
+                              </InfoPopover>
+                            </span>
+                            <div className="segmented-control" role="tablist" aria-label={t("Image input")}>
+                              <button
+                                type="button"
+                                role="tab"
+                                aria-selected={!isTextOnly}
+                                className={cn("segmented-btn", !isTextOnly && "on")}
+                                onClick={() =>
+                                  setModelRows((prev) =>
+                                    prev.map((item, i) =>
+                                      i === index ? { ...item, input: ["text", "image"] } : item,
+                                    ),
+                                  )
+                                }
+                              >
+                                {t("Supports images")}
+                              </button>
+                              <button
+                                type="button"
+                                role="tab"
+                                aria-selected={isTextOnly}
+                                className={cn("segmented-btn", isTextOnly && "on")}
+                                onClick={() =>
+                                  setModelRows((prev) =>
+                                    prev.map((item, i) =>
+                                      i === index ? { ...item, input: ["text"] } : item,
+                                    ),
+                                  )
+                                }
+                              >
+                                {t("Text only")}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
                       ) : null}
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               {!editingOAuth ? <details className="config-advanced space-y-2" open={optionRows.length > 0}>
