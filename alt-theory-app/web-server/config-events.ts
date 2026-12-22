@@ -9,6 +9,13 @@ import type {
 import { ROLE_FILE_SNAPSHOT_NAME, type RolePresetFileInfo } from "../shared/role-file.js";
 
 export interface EffectiveSessionConfig {
+  appContext: {
+    source: "default" | "file";
+    displayName: string | null;
+    path: string | null;
+    sha256: string | null;
+    originPath: string | null;
+  };
   rolePresetSlug: string | null;
   /** Present when the role came from a session-owned file snapshot. */
   rolePresetFile?: RolePresetFileInfo;
@@ -25,7 +32,7 @@ export interface EffectiveSessionConfig {
     name: string;
     path: string;
     sha256: string | null;
-    source: "alt-theory" | "external" | "workspace";
+    source: "alt-theory" | "external" | "workspace" | "session";
   }>;
   altMode: AltMode;
   resourceDiscovery: ResourceDiscoveryMode;
@@ -60,7 +67,15 @@ export function buildEffectiveConfig(
   manifest: AssemblyManifest
 ): EffectiveSessionConfig {
   const roleFile = roleFileInfoOf(manifest);
+  const appContext = manifest.appContext;
   return {
+    appContext: {
+      source: appContext?.source === "file" ? "file" : "default",
+      displayName: appContext?.displayName ?? null,
+      path: appContext?.path ?? null,
+      sha256: appContext?.sha256 ?? null,
+      originPath: appContext?.originPath ?? null,
+    },
     rolePresetSlug: manifest.rolePreset?.slug ?? null,
     ...(roleFile ? { rolePresetFile: roleFile } : {}),
     soulSlug: manifest.soul?.slug ?? null,

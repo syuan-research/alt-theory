@@ -199,6 +199,11 @@ import {
   readWorkingFolderTextFile,
   resolveWorkingReadableFile,
 } from "./workspace-files.js";
+import { ExperimentService } from "./lab-store.js";
+import { ProfileBridge } from "./profile-bridge.js";
+import { LabRunner } from "./lab-runner.js";
+import { createLabTools } from "./lab-tools.js";
+import { createLabRoutes } from "./lab-routes.js";
 
 ensureLocalModeDefaults();
 
@@ -681,6 +686,27 @@ function assembleAltTheoryServer(
       helperModel: settings.helperModel ?? null,
       hintDismissed: settings.smartApprovalHintDismissed === true,
       showAllModes: settings.showAllApprovalModes === true,
+    });
+  });
+  app.get("/api/settings/feature-previews", (_req, res) => {
+    const settings = readAppSettings(dataDir);
+    res.json({
+      lab: settings.featurePreviews?.lab === true,
+    });
+  });
+  app.put("/api/settings/feature-previews", (req, res) => {
+    const body = (req.body ?? {}) as { lab?: unknown };
+    const settings = readAppSettings(dataDir);
+    const next = { ...(settings.featurePreviews ?? {}) };
+    if (typeof body.lab === "boolean") {
+      if (body.lab) next.lab = true;
+      else delete next.lab;
+    }
+    if (Object.keys(next).length > 0) settings.featurePreviews = next;
+    else delete settings.featurePreviews;
+    writeAppSettings(dataDir, settings);
+    res.json({
+      lab: settings.featurePreviews?.lab === true,
     });
   });
   // Separate from app/Pi settings so a broken optional agent preset file can
@@ -1809,6 +1835,20 @@ function assembleAltTheoryServer(
     }
     res.json({ ...detail, sessionRoot });
   });
+  app.get("/api/sessions/:sessionId/system-prompts", (req, res) => {
+    const sessionId = req.params.sessionId;
+    if (!requireSessionRestContentAccess(req, res, sessionId)) return;
+    const info = sessionService.systemPromptInfo(sessionId, {
+      entryId: typeof req.query.entryId === "string" ? req.query.entryId : undefined,
+      rowId: typeof req.query.rowId === "string" ? req.query.rowId : undefined,
+      runId: typeof req.query.runId === "string" ? req.query.runId : undefined,
+    });
+    if (!info) {
+      res.status(404).json({ error: `Unknown session id: ${sessionId}` });
+      return;
+    }
+    res.json(info);
+  });
   app.get("/api/sessions/:sessionId/changes", (req, res) => {
     const sessionId = req.params.sessionId;
     if (!requireSessionRestContentAccess(req, res, sessionId)) return;
@@ -2709,6 +2749,41 @@ function assembleAltTheoryServer(
   });
 
   const facade = createLocalAgentFacade({ dataDir, sessions: sessionService, defaults: createDraftSelectors, creationFrom });
+  const labExperiments = new ExperimentService();
+  const labProfiles = new ProfileBridge();
+  const labRunner = new LabRunner({ experiments: labExperiments, profiles: labProfiles, dailyFacade: facade });
+  const isIsolatedServer = resolve(dataDir).toLowerCase() === resolve(labProfiles.dataDirFor("isolated")).toLowerCase();
+  if (!isIsolatedServer) {
+    sessionService.setExtraLeadToolsProvider(() =>
+      createLabTools({ experiments: labExperiments, runner: labRunner, profiles: labProfiles }),
+    );
+  }
+  app.use("/api/lab", createLabRoutes({
+    experiments: labExperiments,
+    profiles: labProfiles,
+    runner: labRunner,
+    facade,
+    sessions: sessionService,
+    getCatalog: () => {
+      const models = listProviders(agentConfigDir()).flatMap((p) =>
+        p.keyState === "stored" || p.keyState === "oauth" || p.keyState === "env-set"
+          ? p.models.map((m) => ({
+              provider: p.name,
+              modelId: m.id,
+              label: `${p.name}/${m.id}`,
+              thinkingLevels: m.availableThinkingLevels ?? [],
+            }))
+          : [],
+      );
+      const roles = listRolePresets(rolePresetsDir).map((r) => ({ slug: r.slug, label: r.displayName || r.slug }));
+      const discovered = discoverSkillResources({
+        altSkillsDir: skillsDir,
+        agentDir: getAgentDir(),
+      });
+      const skills = discovered.skills.map((s) => ({ name: s.name, source: s.source, path: s.path }));
+      return { models, roles, skills };
+    },
+  }));
   if (localAgent) {
     app.use("/api/external/v1", externalAgentRoutes({
       dataDir,
@@ -2966,9 +3041,21 @@ function assembleAltTheoryServer(
         // Under read-only the value is held dormant.
         fullAccess: draft.fullAccess ?? defaults.fullAccess,
         smartApproval: draft.smartApproval ?? defaults.smartApproval,
+        ...(draft.scopedAuto !== undefined ? { scopedAuto: draft.scopedAuto } : {}),
+        ...(draft.allowInstalls !== undefined ? { allowInstalls: draft.allowInstalls } : {}),
+        ...(draft.extraWritableDirs?.length ? { extraWritableDirs: draft.extraWritableDirs } : {}),
         modelOverride: draft.modelOverride ?? null,
         workspace,
         ...(draft.roleFile !== undefined ? { roleFile: draft.roleFile } : {}),
+        ...(draft.appContextFile !== undefined ? { appContextFile: draft.appContextFile } : {}),
+        ...((draft.skillDirs || draft.excludeSkills || draft.onlySkills || draft.noSkills) ? {
+          skillSelection: {
+            skillDirs: draft.skillDirs,
+            excludeSkills: draft.excludeSkills,
+            onlySkills: draft.onlySkills,
+            noSkills: draft.noSkills,
+          },
+        } : {}),
       },
     };
   }

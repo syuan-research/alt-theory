@@ -4,7 +4,7 @@ const { basename, dirname, join, resolve } = require("node:path");
 /**
  * Desktop profile rules shared by electron/desktop.cjs and the CLI-side mirror
  * alt-theory-app/cli/desktop-profile.ts. The daily app uses ~/.alt-theory/data
- * and ~/.alt-theory/pi-agent. A second profile (the experiment Lab) passes
+ * and ~/.alt-theory/pi-agent. An isolated execution profile passes
  * --data-dir DIR: its data is DIR, its Pi config lives beside it in
  * <parent>/pi-agent, its Chromium user data lives in DIR/.electron-userdata,
  * and its protocol link scheme is alttheory-<parent folder name>.
@@ -118,6 +118,35 @@ function parseArgvTarget(argv = []) {
   return row ? { sessionId, row } : { sessionId };
 }
 
+function parseLabUrl(raw) {
+  if (typeof raw !== "string") return null;
+  const match = /^alttheory(?:-[a-z0-9-]+)?:\/\/lab(?:\/([^?#]*))?(?:\?([^#]*))?$/i.exec(raw.trim());
+  if (!match) return null;
+  const expRaw = match[1] ? decodeURIComponent(match[1]).trim() : "";
+  const expId = expRaw && isSessionId(expRaw) ? expRaw : undefined;
+  return { surface: "lab", ...(expId ? { expId } : {}) };
+}
+
+function parseArgvLabTarget(argv = []) {
+  for (let index = 0; index < argv.length; index++) {
+    const token = String(argv[index]);
+    const fromUrl = parseLabUrl(token);
+    if (fromUrl) return fromUrl;
+    if (token === "--open-lab") {
+      const next = argv[index + 1];
+      if (next && !String(next).startsWith("--") && isSessionId(String(next))) {
+        return { surface: "lab", expId: String(next) };
+      }
+      return { surface: "lab" };
+    }
+    if (token.startsWith("--open-lab=")) {
+      const val = token.slice("--open-lab=".length);
+      return { surface: "lab", ...(isSessionId(val) ? { expId: val } : {}) };
+    }
+  }
+  return null;
+}
+
 function sessionLink(protocol, sessionId, row) {
   if (!isSessionId(sessionId)) throw new Error("Invalid session ID.");
   const base = protocol + "://session/" + encodeURIComponent(sessionId);
@@ -126,6 +155,6 @@ function sessionLink(protocol, sessionId, row) {
 }
 
 module.exports = {
-  argValue, cleanRow, isSessionId, parseArgvTarget, parseSessionUrl,
+  argValue, cleanRow, isSessionId, parseArgvLabTarget, parseArgvTarget, parseLabUrl, parseSessionUrl,
   resolveProfile, seedProfileConfig, sessionLink,
 };

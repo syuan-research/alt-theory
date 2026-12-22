@@ -5,6 +5,7 @@ import { describeAgentToolInput, describeAgentToolResult } from "@/lib/agentTool
 import type {
   ActiveToolState,
   StreamPart,
+  SystemPromptInfo,
   ToolDetail,
   TranscriptMessage,
 } from "@/api/types";
@@ -16,7 +17,7 @@ import { useShell, useShellActions } from "@/context/ShellContext";
 import { MarkdownBody } from "@/components/conversation/MarkdownBody";
 import { fileName, toolLabel, toolResultText } from "@/lib/tools";
 import { ApprovalMark } from "./ApprovalMark";
-import { fetchToolInput, fetchToolResult } from "@/api/sessions";
+import { fetchSessionSystemPrompt, fetchToolInput, fetchToolResult } from "@/api/sessions";
 import { cn } from "@/lib/cn";
 import { pickDirectory } from "@/lib/native";
 import { shouldToggleCollapseOnClick } from "@/lib/collapseAnywhere";
@@ -988,7 +989,7 @@ export function TranscriptEntry({
             timestamp={message.timestamp}
           />
         ) : null}
-        <AssistantBubble text={message.text} markRow={markRow} latest={isLatestAssistant} timestamp={message.timestamp} />
+        <AssistantBubble text={message.text} markRow={markRow} latest={isLatestAssistant} timestamp={message.timestamp} entryId={message.entryId ?? null} />
         {stopLine ? (
           <div className="reply-stop" data-find-skip="">
             {stopLine}
@@ -1235,12 +1236,90 @@ function UserBubble({
   );
 }
 
+function SystemPromptPanel({ entryId }: { entryId: string }) {
+  const { sessionId } = useConversationContext();
+  const [info, setInfo] = useState<SystemPromptInfo | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [versionIndex, setVersionIndex] = useState(0);
+  useEffect(() => {
+    if (!sessionId) return;
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    setInfo(null);
+    fetchSessionSystemPrompt(sessionId, { entryId })
+      .then((value) => { if (!cancelled) { setInfo(value); setVersionIndex(0); } })
+      .catch((reason: unknown) => { if (!cancelled) setError(reason instanceof Error ? reason.message : String(reason)); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [sessionId, entryId]);
+  const version = info?.versions[versionIndex] ?? null;
+  const text = version?.text ?? null;
+  const note = version?.missingReason ?? info?.missingReason;
+  return (
+    <div className="sys-prompt-panel" data-find-skip="">
+      <div className="sys-prompt-head">
+        <span>{t("System prompt")}</span>
+        {info && info.versions.length > 1 ? (
+          <span className="sys-prompt-versions">
+            {info.versions.map((_, index) => (
+              <button
+                key={index}
+                type="button"
+                className={index === versionIndex ? "active" : ""}
+                onClick={() => setVersionIndex(index)}
+              >
+                {t("Version")} {index + 1}
+              </button>
+            ))}
+          </span>
+        ) : null}
+        {text !== null ? (
+          <button type="button" className="link-btn" onClick={() => void copyText(text)}>{t("Copy")}</button>
+        ) : null}
+      </div>
+      {loading ? <div className="sys-prompt-note">{t("Loading…")}</div> : error ? (
+        <div className="sys-prompt-note">{error}</div>
+      ) : info ? (
+        <>
+          {version && (version.provider || version.model || version.at) ? (
+            <div className="sys-prompt-meta">
+              {[version.provider, version.model].filter(Boolean).join("/")}
+              {version.at ? ` · ${new Date(version.at).toLocaleString()}` : ""}
+            </div>
+          ) : null}
+          {version?.source === "history" ? (
+            <div className="sys-prompt-note">{t("Reconstructed from the session history's recorded system prompt sections.")}</div>
+          ) : null}
+          {note ? <div className="sys-prompt-note">{note}</div> : null}
+          {info.skills.provided.length || info.skills.invoked.length || info.skills.read.length ? (
+            <div className="sys-prompt-skills">
+              {info.skills.provided.length ? (
+                <div><b>{t("Provided Skills")}: </b>{info.skills.provided.map((skill) => skill.name).join(", ")}</div>
+              ) : null}
+              {info.skills.invoked.length ? (
+                <div><b>{t("Explicitly invoked")}: </b>{info.skills.invoked.map((skill) => skill.name).join(", ")}</div>
+              ) : null}
+              {info.skills.read.length ? (
+                <div><b>{t("Actually read")}: </b>{info.skills.read.map((skill) => skill.name).join(", ")}</div>
+              ) : null}
+            </div>
+          ) : null}
+          {text ? <pre className="sys-prompt-text">{text}</pre> : null}
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 export function AssistantBubble({
   text,
   streaming,
   markRow,
   latest = false,
   timestamp,
+  entryId,
 }: {
   text: string;
   streaming?: boolean;
@@ -1248,7 +1327,9 @@ export function AssistantBubble({
   /** The latest reply keeps its actions shown; the others show them on hover. */
   latest?: boolean;
   timestamp?: string | null;
+  entryId?: string | null;
 }) {
+  const [promptOpen, setPromptOpen] = useState(false);
   // v0.5 streams raw text (no trim) so trailing newlines do not thrash layout.
   const raw = text || "";
   const trimmed = raw.trim();
@@ -1277,9 +1358,21 @@ export function AssistantBubble({
             <i className="ph ph-copy" aria-hidden="true" />
           </button>
           {markRow ? <BookmarkAction row={markRow} /> : null}
+          {entryId ? (
+            <button
+              type="button"
+              data-tip={t("System prompt")}
+              aria-label={t("View system prompt")}
+              aria-expanded={promptOpen}
+              onClick={() => setPromptOpen((open) => !open)}
+            >
+              <i className="ph ph-brackets-curly" aria-hidden="true" />
+            </button>
+          ) : null}
           {timeLabel ? <span className="msg-time" data-tip={timeLabel}>{timeLabel}</span> : null}
         </div>
       ) : null}
+      {entryId && promptOpen ? <SystemPromptPanel entryId={entryId} /> : null}
     </div>
   );
 }

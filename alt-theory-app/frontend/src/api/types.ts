@@ -137,6 +137,16 @@ export interface NewConversationSettings {
   rolePresetSlug?: string | null;
   /** Path to a temporary role file (external creation only). */
   roleFile?: string;
+  /** Path to a session-level ALTTHEORY.md file (external creation only). */
+  appContextFile?: string;
+  /** Temporary Skill directories overlaid on the session's candidate set. */
+  skillDirs?: string[];
+  /** Session-local exclusion list (Skill names). */
+  excludeSkills?: string[];
+  /** Only these Skill directories/names are offered (later items win on name). */
+  onlySkills?: string[];
+  /** Offer no Skills at all for this session. */
+  noSkills?: boolean;
   soulSlug?: string | null;
   customInstructionRef?: string | null;
   mode?: AltMode;
@@ -144,6 +154,40 @@ export interface NewConversationSettings {
   workspacePrimaryDir?: string | null;
   fullAccess?: boolean;
   smartApproval?: SmartApprovalValue;
+  /** Scoped automatic execution (Path B + Direction 2): zero-popup policy. */
+  scopedAuto?: boolean;
+  /** Allow package installs in scoped-auto mode (default false). */
+  allowInstalls?: boolean;
+  /** Extra writable folders explicitly opened for this session. */
+  extraWritableDirs?: string[];
+}
+
+export interface SystemPromptVersion {
+  sha256: string | null;
+  source: "captured" | "history";
+  at: string | null;
+  model: string | null;
+  provider: string | null;
+  api: string | null;
+  chars: number;
+  text: string | null;
+  missingReason?: string;
+  note?: string;
+}
+
+export interface SystemPromptInfo {
+  sessionId: string;
+  runId: string | null;
+  entryId: string | null;
+  rowId: string | null;
+  status: string | null;
+  versions: SystemPromptVersion[];
+  skills: {
+    provided: Array<{ name: string; path: string; sha256?: string | null; source?: string | null }>;
+    invoked: Array<{ name: string; path: string | null }>;
+    read: Array<{ name: string; path: string | null; files: string[]; evidence: "explicit" | "read" }>;
+  };
+  missingReason: string | null;
 }
 
 export type ThinkingLevel =

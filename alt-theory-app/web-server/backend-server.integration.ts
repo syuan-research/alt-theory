@@ -1601,7 +1601,7 @@ test("WebSocket open_session and side-chat placement preserve the intended cente
   writeFileSync(appContextPath, "WS open app context", "utf-8");
   writeFileSync(soulPath, "WS open soul", "utf-8");
   writeFileSync(join(rolePresets, "role-conceptual-theory-companion-latest.md"), "Conceptual theory role", "utf-8",);
-  writeFileSync(join(rolePresets, "role-advisor.md"), "Advisor role", "utf-8");
+  writeFileSync(join(rolePresets, "role-agent-designer.md"), "Agent Designer role", "utf-8");
 
   const existingDirs = createSessionDirs(dataDir, "session-ws-open");
   const existing = await createAltTheorySession({

@@ -197,7 +197,7 @@ export function RelatedConversationsPanel({ list }: { list: ReturnType<typeof us
               data-tab-key={row.session.sessionId}
               {...draggableSession(row.session.sessionId, titleOf(row.session))}
               className={row.session.sessionId === activeChildId ? "on" : ""}
-              data-tip={row.kind ? `${t({ subagent: "Subagent", fork: "Branch", side: "BTW", advisor: "Advisor" }[row.kind])} · ${titleOf(row.session)}` : titleOf(row.session)}
+              data-tip={row.kind ? `${t({ subagent: "Subagent", fork: "Branch", side: "BTW", advisor: "Agent Designer" }[row.kind])} · ${titleOf(row.session)}` : titleOf(row.session)}
               {...menu.bind(() => sessionMenuItems(row.session))}
               onClick={() => {
                 shell.openApp();
@@ -261,7 +261,7 @@ export function RelatedConversationsPanel({ list }: { list: ReturnType<typeof us
       case "fork":
         return t("Branch · {count} messages", { count });
       case "advisor":
-        return t("Advisor · {count} messages", { count });
+        return t("Agent Designer · {count} messages", { count });
       default:
         return t("Side conversation · {count} messages", { count });
     }

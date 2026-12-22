@@ -2,6 +2,8 @@ import { appendFileSync, existsSync, readFileSync } from "fs";
 import { join } from "path";
 import type { MailAssignment } from "./agent-mail-delivery.js";
 import { noteSessionCatalogChange } from "../core/data-dir.js";
+import type { SystemPromptCaptureRef } from "../core/system-prompt-capture.js";
+import type { InvokedSkill, OfferedSkill, ReadSkill } from "../shared/skill-usage.js";
 
 export type RunStatus =
   | "accepted"
@@ -60,6 +62,13 @@ export interface RunRecord {
   supersedesRunId: string | null;
   acceptedAt: string;
   completedAt: string | null;
+  /** Present on runs recorded with experiment evidence (older runs omit it). */
+  evidenceVersion?: 1;
+  offeredSkills?: OfferedSkill[];
+  invokedSkills?: InvokedSkill[];
+  readSkills?: ReadSkill[];
+  /** Distinct system prompt texts sent during this run, in first-seen order. */
+  systemPrompts?: SystemPromptCaptureRef[];
 }
 
 export function runOutcome(

@@ -23,6 +23,16 @@ contextBridge.exposeInMainWorld("altElectron", {
   },
   /** Stable link (alttheory-lab://session/... ) for a conversation or row. */
   conversationLink: (sessionId, row) => ipcRenderer.invoke("alt:conversationLink", sessionId, row),
+  /** Open or focus the independent Alt Theory Lab window (hosted by Daily). */
+  openLabWindow: (expId) => ipcRenderer.invoke("alt:openLabWindow", expId),
+  takeLabTarget: () => ipcRenderer.invoke("alt:takeLabTarget"),
+  onLabTarget: (callback) => {
+    const listener = (_event, target) => callback(target);
+    ipcRenderer.on("alt:labTarget", listener);
+    return () => ipcRenderer.removeListener("alt:labTarget", listener);
+  },
+  openProfileSession: (profile, sessionId, row) =>
+    ipcRenderer.invoke("alt:openProfileSession", profile, sessionId, row),
   pickDirectory: () => ipcRenderer.invoke("alt:pickDirectory"),
   pickFiles: () => ipcRenderer.invoke("alt:pickFiles"),
   revealPath: (target) => ipcRenderer.invoke("alt:revealPath", target),

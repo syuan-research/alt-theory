@@ -32,9 +32,15 @@ export const SKILL_PRECEDENCE_VALUES: SkillPrecedence[] = [
 export const AUTO_WORKSPACE = ["always", "family", "project", "never"] as const;
 export type AutoWorkspace = (typeof AUTO_WORKSPACE)[number];
 
+export interface FeaturePreviewSettings {
+  lab?: boolean;
+}
+
 export interface AppSettings {
   searchExternalHistory?: boolean;
   schemaVersion: 1;
+  /** Opt-in preview features; absent or false = off. */
+  featurePreviews?: FeaturePreviewSettings;
   /** Absent = "prefer-bundled". */
   skillPrecedence?: SkillPrecedence;
   skills: {
@@ -350,6 +356,15 @@ export function readAppSettingsWithWarning(dataDir: string): {
         ? { smartApprovalHintDismissed: true }
         : {}),
       ...(parsed.showAllApprovalModes === true ? { showAllApprovalModes: true } : {}),
+      ...(parsed.featurePreviews && typeof parsed.featurePreviews === "object"
+        ? (() => {
+            const previews: FeaturePreviewSettings = {};
+            if ((parsed.featurePreviews as Record<string, unknown>).lab === true) {
+              previews.lab = true;
+            }
+            return Object.keys(previews).length > 0 ? { featurePreviews: previews } : {};
+          })()
+        : {}),
       ...(Array.isArray(parsed.commandAllowlist)
         ? { commandAllowlist: normalizeCommandAllowlist(parsed.commandAllowlist) }
         : {}),

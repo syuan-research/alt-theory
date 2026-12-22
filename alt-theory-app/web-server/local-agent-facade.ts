@@ -18,6 +18,8 @@ import type {
   SessionServiceEvent,
 } from "./session-service.js";
 import type { NewConversationSettings } from "./websocket-protocol.js";
+import type { SystemPromptQuery } from "./system-prompt-store.js";
+import type { SessionSeedHistory } from "./session-history-seed.js";
 
 type PromptInput = {
   text: string;
@@ -47,10 +49,19 @@ export function createLocalAgentFacade(args: {
   const preparePrompt = (sessionId: string, text: string, attachments?: string[]) =>
     adoptStagedAttachments(args.dataDir, sessionId, text, attachments);
 
-  async function createSession(draft: NewConversationSettings = {}, externalOrigin?: ExternalOrigin, title?: string) {
+  async function createSession(
+    draft: NewConversationSettings = {},
+    externalOrigin?: ExternalOrigin,
+    title?: string,
+    seedHistory?: SessionSeedHistory,
+  ) {
     const { selectors, metadata } = args.creationFrom(draft);
     return sessions.createSession(selectors, {
-      ...metadata, externalOrigin, createdViaExternal: true, ...(title ? { title } : {}),
+      ...metadata,
+      externalOrigin,
+      createdViaExternal: true,
+      ...(title ? { title } : {}),
+      ...(seedHistory ? { seedHistory } : {}),
     });
   }
 
@@ -203,6 +214,15 @@ export function createLocalAgentFacade(args: {
     setDomain: sessions.setKbDomain.bind(sessions),
     setWorkspace: sessions.setSessionWorkspace.bind(sessions),
     setAssets: sessions.switchAssetSelectors.bind(sessions),
+    async reloadSkills(sessionId: string) {
+      await sessions.reloadSessionSkills(sessionId);
+      return current(sessionId);
+    },
+    systemPrompts(sessionId: string, query: SystemPromptQuery = {}) {
+      const info = sessions.systemPromptInfo(sessionId, query);
+      if (!info) throw new AgentRequestError(404, "SESSION_NOT_FOUND", "Unknown conversation.");
+      return info;
+    },
     setListVisibility(sessionId: string, listVisibility: "visible" | "background") {
       const snapshot = sessions.setSessionListed(sessionId, listVisibility === "visible");
       sessions.listChanged(sessionId);
