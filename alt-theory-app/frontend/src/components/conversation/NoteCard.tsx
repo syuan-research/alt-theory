@@ -15,7 +15,7 @@ export function noteCardAt(rect: { left: number; bottom: number }) {
 const AUTOSAVE_MS = 650;
 
 const OVERLAY_SELECTOR =
-  '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], details.help-menu[open]';
+  '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], dialog[open], details.help-menu[open], .steer-drawer';
 
 function hasOtherOpenOverlay(self: HTMLElement | null): boolean {
   for (const el of document.querySelectorAll<HTMLElement>(OVERLAY_SELECTOR)) {
@@ -274,7 +274,10 @@ export function NoteCard({
               onBlur={() => window.setTimeout(() => setAcOpen(false), 120)}
               onChange={(event) => { setTagDraft(event.target.value); setAcOpen(true); }}
               onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === ",") {
+                if (event.key === "Escape" && acOpen && (suggestions.length > 0 || canCreateDraft) && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  setAcOpen(false);
+                } else if (event.key === "Enter" || event.key === ",") {
                   event.preventDefault();
                   commitTag(tagDraft);
                 } else if (event.key === "Backspace" && !tagDraft && currentTags.length) {
