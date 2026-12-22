@@ -45,7 +45,10 @@ export function Shell() {
       if (event.target instanceof Element && !event.target.closest("aside.left")) setLeftCollapsed(true);
     };
     const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.defaultPrevented && !event.isComposing) setLeftCollapsed(true);
+      if (event.key === "Escape" && !event.defaultPrevented && !event.isComposing) {
+        event.preventDefault();
+        setLeftCollapsed(true);
+      }
     };
     document.addEventListener("pointerdown", outside, true);
     document.addEventListener("keydown", escape);

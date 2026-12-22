@@ -14,6 +14,16 @@ export function noteCardAt(rect: { left: number; bottom: number }) {
 
 const AUTOSAVE_MS = 650;
 
+const OVERLAY_SELECTOR =
+  '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], details.help-menu[open]';
+
+function hasOtherOpenOverlay(self: HTMLElement | null): boolean {
+  for (const el of document.querySelectorAll<HTMLElement>(OVERLAY_SELECTOR)) {
+    if (el !== self && !self?.contains(el)) return true;
+  }
+  return false;
+}
+
 /**
  * The one card for a reader's note (owner 2026-11-26): a bookmark's note and
  * a mark's note open the same card, so tags and the Important flag work
@@ -147,19 +157,22 @@ export function NoteCard({
       if (!panel.current?.contains(target) && !within.current?.(target)) requestClose.current();
     };
     const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") { event.stopPropagation(); requestClose.current(); }
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      if (hasOtherOpenOverlay(panel.current)) return;
+      event.preventDefault();
+      requestClose.current();
     };
     const scroll = (event: Event) => {
       if (scrollAffectsAnchor(anchor, event.target)) requestClose.current();
     };
     const resize = () => requestClose.current();
     document.addEventListener("pointerdown", outside);
-    document.addEventListener("keydown", escape, true);
+    window.addEventListener("keydown", escape);
     document.addEventListener("scroll", scroll, true);
     window.addEventListener("resize", resize);
     return () => {
       document.removeEventListener("pointerdown", outside);
-      document.removeEventListener("keydown", escape, true);
+      window.removeEventListener("keydown", escape);
       document.removeEventListener("scroll", scroll, true);
       window.removeEventListener("resize", resize);
     };
