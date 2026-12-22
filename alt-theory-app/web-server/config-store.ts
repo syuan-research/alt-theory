@@ -1024,6 +1024,7 @@ export function getConfigStatus(agentDir: string): ConfigStatus {
     ...(active.provider && active.model ? { activeThinkingLevel: resolveThinkingLevel(
       thinkingLevelsForModel(agentDir, active.provider, active.model) ?? [],
       SettingsManager.create(process.cwd(), agentDir).getDefaultThinkingLevel(),
+      active.model,
     ).level } : {}),
   };
 }

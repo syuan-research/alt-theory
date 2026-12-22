@@ -2913,6 +2913,7 @@ function assembleAltTheoryServer(
     return resolveThinkingLevel(
       thinkingLevelsForModel(agentConfigDir(), runtime.modelProvider, runtime.modelId) ?? [],
       modelOverride ? modelOverride.thinkingLevel : runtime.thinkingLevel,
+      runtime.modelId,
     );
   }
 

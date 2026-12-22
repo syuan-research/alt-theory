@@ -38,15 +38,27 @@ test("a level the model cannot run is reported as clamped, with the choice kept"
   });
 });
 
-test("no choice → the model's midpoint, lower middle on an even count", () => {
-  assert.deepEqual(resolveThinkingLevel(["off", "low", "medium", "high"], undefined), {
-    level: "medium",
-    source: "model-default",
-  });
-  assert.equal(defaultThinkingLevel(["off", "low", "medium", "high", "xhigh"]), "medium");
-  assert.equal(defaultThinkingLevel(["off", "low", "high"]), "low");
-  assert.equal(defaultThinkingLevel(["off"]), "medium");
-  assert.equal(defaultThinkingLevel([]), "medium");
+test("no choice → GPT defaults to medium, other models default to low", () => {
+  assert.deepEqual(
+    resolveThinkingLevel(["off", "low", "medium", "high"], undefined, "gpt-5.2-codex"),
+    {
+      level: "medium",
+      source: "model-default",
+    },
+  );
+  assert.deepEqual(
+    resolveThinkingLevel(["off", "low", "medium", "high"], undefined, "claude-sonnet-4"),
+    {
+      level: "low",
+      source: "model-default",
+    },
+  );
+  assert.equal(defaultThinkingLevel(["off", "low", "medium", "high", "xhigh"], "openai/gpt-5"), "medium");
+  assert.equal(defaultThinkingLevel(["off", "low", "medium", "high", "xhigh"], "deepseek-v4-pro"), "low");
+  assert.equal(defaultThinkingLevel(["off", "low", "high"], "glm-5.3"), "low");
+  assert.equal(defaultThinkingLevel(["off", "high", "max"], "kimi-k2.5"), "high");
+  assert.equal(defaultThinkingLevel(["off"], "gpt-5"), "medium");
+  assert.equal(defaultThinkingLevel([]), "low");
 });
 
 test("the clamp rule matches pi-ai's on a real model shape", () => {

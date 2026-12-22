@@ -741,7 +741,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
   ): ResolvedThinking {
     const available =
       !exactThinking && model && !isNoModelPlaceholder(model) ? getSupportedThinkingLevels(model) : [];
-    const resolved = resolveThinkingLevel(available, chosen);
+    const resolved = resolveThinkingLevel(available, chosen, model?.id);
     managed.thinking = resolved;
     managed.session.setThinkingLevel(resolved.level);
     const actual = managed.session.thinkingLevel;
@@ -768,6 +768,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     managed.thinking = resolveThinkingLevel(
       getSupportedThinkingLevels(resolved),
       thinkingLevel,
+      resolved.id,
     );
     await managed.session.setModel(resolved);
     managed.manifest.provider = resolved.provider;

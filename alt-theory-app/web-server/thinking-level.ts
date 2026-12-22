@@ -30,12 +30,27 @@ export const THINKING_LEVEL_ORDER: readonly ThinkingLevel[] = [
   "max",
 ];
 
-/** Midpoint of the model's non-off levels (lower middle on an even count); "medium" when unknown. */
+/** True for GPT-family model IDs (e.g. `gpt-5`, `gpt-5.2-codex`, `openai/gpt-4.1`). */
+export function isGptModelId(modelId?: string): boolean {
+  if (!modelId) return false;
+  return /(?:^|[\/._-])gpt(?:\d|[._-]|$)/i.test(modelId.trim());
+}
+
+/**
+ * Default thinking level when the user has not chosen one explicitly:
+ * GPT models default to "medium"; all other models default to "low".
+ * If the preferred level is not supported by the model, clamp to the nearest
+ * supported non-off level.
+ */
 export function defaultThinkingLevel(
   available: readonly ThinkingLevel[],
+  modelId?: string,
 ): ThinkingLevel {
+  const preferred: ThinkingLevel = isGptModelId(modelId) ? "medium" : "low";
   const enabled = available.filter((level) => level !== "off");
-  return enabled[Math.floor((enabled.length - 1) / 2)] ?? "medium";
+  if (enabled.length === 0) return preferred;
+  if (enabled.includes(preferred)) return preferred;
+  return clampThinkingLevel(enabled, preferred);
 }
 
 /**
@@ -65,9 +80,10 @@ export function clampThinkingLevel(
 export function resolveThinkingLevel(
   available: readonly ThinkingLevel[],
   chosen?: ThinkingLevel,
+  modelId?: string,
 ): ResolvedThinking {
   if (chosen === undefined) {
-    return { level: defaultThinkingLevel(available), source: "model-default" };
+    return { level: defaultThinkingLevel(available, modelId), source: "model-default" };
   }
   if (available.length === 0 || available.includes(chosen)) {
     return { level: chosen, source: "user", chosen };
