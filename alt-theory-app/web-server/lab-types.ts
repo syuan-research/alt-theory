@@ -110,11 +110,13 @@ export interface LabRunOverrides {
   kbDomain?: string | null;
   /** Explicit skill invocation (/skill:<name>). */
   skill?: string | null;
-  /** Forward-compatible E1/E2 fields passed through when supported by runtime. */
-  alttheoryFile?: string | null;
+  /** Session-level ALTTHEORY.md file override (E1, unified with NewConversationSettings). */
+  appContextFile?: string | null;
+  /** Session-level Skill candidate selection (E2, unified with NewConversationSettings). */
   skillDirs?: string[];
   onlySkills?: string[];
   excludeSkills?: string[];
+  noSkills?: boolean;
   permissionMode?: LabPermissionMode;
   workspaceMode?: LabWorkspaceMode;
   /** Project directory used when workspaceMode === "project-in-place" or as read-only context. */

@@ -7,13 +7,20 @@
  */
 
 import express, { type Request, type Response } from "express";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { extname, resolve } from "node:path";
+import { isPathInside } from "../core/path-verdict.js";
 import { ExperimentService, PlanRevisionConflictError } from "./lab-store.js";
+import { LabRunner } from "./lab-runner.js";
 import { parseProfileLink, ProfileBridge } from "./profile-bridge.js";
+import { readSessionSystemPromptInfo } from "./system-prompt-store.js";
 import type { LabProfileId, LabStartPoint } from "./lab-types.js";
 
 export interface LabRoutesDeps {
   experiments: ExperimentService;
   profiles: ProfileBridge;
+  runner?: LabRunner;
+  getCatalog?: () => { models: unknown[]; roles: unknown[]; skills: unknown[] };
 }
 
 function asProfileId(raw: unknown): LabProfileId | null {
@@ -42,7 +49,15 @@ function sendError(res: Response, error: unknown): void {
 
 export function createLabRoutes(deps: LabRoutesDeps) {
   const router = express.Router();
-  const { experiments, profiles } = deps;
+  const { experiments, profiles, runner } = deps;
+
+  router.get("/catalog", (_req: Request, res: Response) => {
+    try {
+      res.json(deps.getCatalog ? deps.getCatalog() : { models: [], roles: [], skills: [] });
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
 
   router.get("/profiles", (_req: Request, res: Response) => {
     try {
@@ -86,6 +101,29 @@ export function createLabRoutes(deps: LabRoutesDeps) {
         return;
       }
       res.json(detail);
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  router.get("/profiles/:profile/sessions/:sessionId/system-prompts", (req: Request, res: Response) => {
+    try {
+      const profile = asProfileId(req.params.profile);
+      if (!profile) {
+        res.status(400).json({ error: "Invalid profile; expected daily or isolated." });
+        return;
+      }
+      const sessionId = String(req.params.sessionId || "");
+      const info = readSessionSystemPromptInfo(profiles.dataDirFor(profile), sessionId, {
+        entryId: typeof req.query.entryId === "string" ? req.query.entryId : undefined,
+        rowId: typeof req.query.rowId === "string" ? req.query.rowId : undefined,
+        runId: typeof req.query.runId === "string" ? req.query.runId : undefined,
+      });
+      if (!info) {
+        res.status(404).json({ error: `Unknown session ${sessionId} in ${profile}.` });
+        return;
+      }
+      res.json(info);
     } catch (error) {
       sendError(res, error);
     }
@@ -331,6 +369,84 @@ export function createLabRoutes(deps: LabRoutesDeps) {
         ...(Array.isArray(body.items) ? { items: body.items as never } : {}),
       });
       res.json({ plan });
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  router.get("/experiments/:expId/status", (req: Request, res: Response) => {
+    const expId = String(req.params.expId);
+    res.json({ activeBatch: runner?.getActiveBatchForExperiment(expId) ?? null });
+  });
+
+  router.post("/experiments/:expId/run", async (req: Request, res: Response) => {
+    try {
+      if (!runner) {
+        res.status(501).json({ error: "Lab runner is not configured on this server." });
+        return;
+      }
+      const itemIds = Array.isArray(req.body?.itemIds)
+        ? req.body.itemIds.filter((id: unknown): id is string => typeof id === "string")
+        : undefined;
+      const result = await runner.startBatch(String(req.params.expId), { itemIds });
+      res.status(202).json(result);
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  router.post("/experiments/:expId/stop", async (req: Request, res: Response) => {
+    try {
+      if (!runner) {
+        res.status(501).json({ error: "Lab runner is not configured on this server." });
+        return;
+      }
+      const attemptId = typeof req.body?.attemptId === "string" ? req.body.attemptId : undefined;
+      const result = await runner.stopExperiment(String(req.params.expId), attemptId);
+      res.json(result);
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  router.get("/experiments/:expId/attempts/:attemptId/artifact", (req: Request, res: Response) => {
+    try {
+      const expId = String(req.params.expId);
+      const attemptId = String(req.params.attemptId);
+      const rel = typeof req.query.path === "string" ? req.query.path : "";
+      if (!rel) {
+        res.status(400).json({ error: "path query parameter is required." });
+        return;
+      }
+      const attempts = experiments.readAttempts(expId);
+      const attempt = attempts.find((a) => a.attemptId === attemptId);
+      if (!attempt || !attempt.workspaceDir) {
+        res.status(404).json({ error: "Attempt workspace not found." });
+        return;
+      }
+      const baseDir = resolve(attempt.workspaceDir);
+      const target = resolve(baseDir, rel);
+      if (!isPathInside(target, baseDir) || !existsSync(target) || !statSync(target).isFile()) {
+        res.status(404).json({ error: "Artifact not found." });
+        return;
+      }
+      const ext = extname(target).toLowerCase();
+      const mime: Record<string, string> = {
+        ".html": "text/html; charset=utf-8",
+        ".htm": "text/html; charset=utf-8",
+        ".svg": "image/svg+xml; charset=utf-8",
+        ".md": "text/markdown; charset=utf-8",
+        ".txt": "text/plain; charset=utf-8",
+        ".json": "application/json; charset=utf-8",
+        ".png": "image/png",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".webp": "image/webp",
+        ".gif": "image/gif",
+      };
+      res.setHeader("Content-Type", mime[ext] || "application/octet-stream");
+      res.setHeader("Content-Security-Policy", "sandbox allow-scripts");
+      res.send(readFileSync(target));
     } catch (error) {
       sendError(res, error);
     }

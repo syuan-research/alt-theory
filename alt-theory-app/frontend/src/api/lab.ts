@@ -1,5 +1,6 @@
 /**
  * Frontend REST client for Alt Theory Lab (/api/lab/*).
+ * Mirrors alt-theory-app/web-server/lab-types.ts.
  */
 
 export type LabProfileId = "daily" | "isolated";
@@ -20,9 +21,9 @@ export interface LabProfileSessionItem {
   profile: LabProfileId;
   sessionId: string;
   title: string;
-  updatedAt: string;
+  updatedAt?: string;
   createdAt?: string;
-  messageCount: number;
+  messageCount?: number;
   workspacePrimaryDir?: string | null;
   externalRef?: string | null;
   model?: string | null;
@@ -31,27 +32,31 @@ export interface LabProfileSessionItem {
 }
 
 export interface LabDerivedMessage {
-  role: "user" | "assistant";
-  text: string;
+  id: string;
+  role: "user" | "assistant" | "tool_result";
+  content: string;
+  toolName?: string;
+  sourceRowId?: string;
+  edited?: boolean;
 }
 
 export interface LabDerivedContext {
-  mode: "truncate_only" | "edited_prefix" | "rewritten_prompt";
-  messages: LabDerivedMessage[];
-  note?: string;
-  inspiredBy?: {
-    profile: LabProfileId;
-    sessionId: string;
-    rowId?: string;
-  };
+  kind: "trace_fork" | "edited_context" | "blank";
+  priorMessages?: LabDerivedMessage[];
+  prompt: string;
+  inspirationNote?: string;
+  copyFiles?: string[];
+  referencePaths?: string[];
 }
 
 export interface LabStartPoint {
   id: string;
-  label: string;
   rowId?: string;
   mode: "before_user" | "after_row";
+  label?: string;
   note?: string;
+  reason?: string;
+  snippet?: string;
   derivedContext?: LabDerivedContext;
   createdAt: string;
   updatedAt: string;
@@ -72,7 +77,7 @@ export interface LabExperimentMeta {
   schemaVersion: 1;
   id: string;
   title: string;
-  description?: string;
+  description: string;
   createdAt: string;
   updatedAt: string;
   materials: LabMaterialRef[];
@@ -83,37 +88,53 @@ export interface LabExperimentListItem extends LabExperimentMeta {
   attemptCount: number;
 }
 
-export interface LabRunBaseConfig {
-  profile: LabProfileId;
-  model?: string;
-  thinking?: string;
-  role?: string;
-  roleFile?: string;
-  skills?: string[];
-  workspaceMode: "isolated" | "shared_readonly";
-  referenceDirs?: string[];
+export type LabPermissionMode = "scoped-auto" | "smart-approval" | "ask" | "full-access";
+export type LabWorkspaceMode = "isolated" | "project-in-place";
+
+export interface LabModelSpec {
+  provider: string;
+  modelId: string;
+  thinkingLevel?: string;
+}
+
+export interface LabRunOverrides {
+  profile?: LabProfileId;
+  model?: LabModelSpec | null;
+  rolePresetSlug?: string | null;
+  roleFile?: string | null;
+  soulSlug?: string | null;
+  kbDomain?: string | null;
+  skill?: string | null;
+  appContextFile?: string | null;
+  skillDirs?: string[];
+  onlySkills?: string[];
+  excludeSkills?: string[];
+  noSkills?: boolean;
+  permissionMode?: LabPermissionMode;
+  workspaceMode?: LabWorkspaceMode;
+  workspaceDir?: string | null;
   copyFiles?: string[];
-  permissionMode: "scoped-auto" | "ask" | "full-access";
+  extraWritableDirs?: string[];
   allowInstalls?: boolean;
+}
+
+export interface LabRunBaseConfig extends LabRunOverrides {
+  prompt?: string;
+  profile: LabProfileId;
+  permissionMode: LabPermissionMode;
+  workspaceMode: LabWorkspaceMode;
   concurrency?: number;
 }
 
 export interface LabPlanItem {
   id: string;
   label: string;
-  source?: {
-    type: "blank" | "material_start_point";
-    materialId?: string;
-    startPointId?: string;
-    profile?: LabProfileId;
-    sessionId?: string;
-    rowId?: string;
-    mode?: "before_user" | "after_row";
-  };
+  enabled: boolean;
+  materialId?: string;
+  startPointId?: string;
   prompt?: string;
   derivedContext?: LabDerivedContext;
-  overrides?: Partial<Omit<LabRunBaseConfig, "concurrency">>;
-  repeats?: number;
+  overrides: LabRunOverrides;
   note?: string;
   createdAt: string;
   updatedAt: string;
@@ -127,40 +148,57 @@ export interface LabPlan {
   items: LabPlanItem[];
 }
 
-export interface LabArtifactRef {
-  path: string;
-  relativePath: string;
-  kind: "markdown" | "html" | "svg" | "image" | "text" | "binary";
-  size: number;
-  isPrimary?: boolean;
-}
+export type LabAttemptStatus =
+  | "queued"
+  | "running"
+  | "awaiting_approval"
+  | "completed"
+  | "failed"
+  | "stopped"
+  | "interrupted";
 
 export interface LabBoundaryEvent {
   timestamp: string;
-  kind: "denied" | "smart_allowed" | "smart_denied" | "fallback_denied";
-  tool: string;
-  summary: string;
+  toolName: string;
+  action: "denied" | "reviewer-allowed" | "reviewer-denied";
+  rule: string;
+  detail: string;
+}
+
+export interface LabArtifactRecord {
+  path: string;
+  relativePath: string;
+  sizeBytes?: number;
+  kind: "markdown" | "html" | "svg" | "image" | "text" | "other";
+  capturedAt: string;
 }
 
 export interface LabAttempt {
   attemptId: string;
-  itemId: string;
+  batchId?: string;
+  planItemId: string;
+  planRevision: number;
   label: string;
   profile: LabProfileId;
   sessionId?: string;
   runId?: string;
-  status: "queued" | "running" | "completed" | "failed" | "stopped";
+  status: LabAttemptStatus;
   startedAt: string;
   finishedAt?: string;
   durationMs?: number;
-  workspaceDir?: string;
-  model?: string;
-  thinking?: string;
-  role?: string;
-  skills?: string[];
   error?: string;
+  workspaceDir?: string;
+  effectiveConfig: LabRunOverrides & {
+    prompt: string;
+    sourceSessionId?: string;
+    sourceProfile?: LabProfileId;
+    sourceRowId?: string;
+    startPointMode?: "before_user" | "after_row";
+    derivedKind?: LabDerivedContext["kind"];
+  };
+  answerPreview?: string;
   finalText?: string;
-  artifacts: LabArtifactRef[];
+  artifacts: LabArtifactRecord[];
   boundaryEvents: LabBoundaryEvent[];
 }
 
@@ -186,6 +224,8 @@ export interface LabSessionRow {
   text: string;
   timestamp?: string;
   fullText?: string;
+  thinking?: string;
+  tools?: Array<{ name: string; summary?: string; input?: unknown; output?: unknown }>;
 }
 
 export interface LabSessionRead {
@@ -197,10 +237,18 @@ export interface LabSessionRead {
   totalRows: number;
   rows: LabSessionRow[];
   summary?: {
-    workspace?: { primaryDir?: string };
-    modelOverride?: { provider: string; modelId: string };
-    updatedAt?: string;
+    workspacePrimaryDir?: string | null;
+    provider?: string | null;
+    model?: string | null;
+    updatedAt?: string | null;
+    rolePresetSlug?: string | null;
   };
+}
+
+export interface LabCatalog {
+  models: Array<{ provider: string; modelId: string; label: string; thinkingLevels?: string[] }>;
+  roles: Array<{ slug: string; label: string }>;
+  skills: Array<{ name: string; source: string; path: string }>;
 }
 
 async function labFetch<T>(path: string, init?: RequestInit): Promise<T> {
@@ -224,6 +272,10 @@ async function labFetch<T>(path: string, init?: RequestInit): Promise<T> {
     throw err;
   }
   return data as T;
+}
+
+export function fetchLabCatalog(): Promise<LabCatalog> {
+  return labFetch("/api/lab/catalog");
 }
 
 export function fetchLabProfiles(): Promise<{ profiles: LabProfileInfo[] }> {
@@ -252,13 +304,6 @@ export function fetchProfileSessionDetail(
   if (options.count) sp.set("count", String(options.count));
   if (options.row) sp.set("row", options.row);
   return labFetch(`/api/lab/profiles/${profile}/sessions/${encodeURIComponent(sessionId)}?${sp.toString()}`);
-}
-
-export function parseProfileLinkApi(link: string): Promise<{ profile: LabProfileId; sessionId: string; rowId?: string }> {
-  return labFetch("/api/lab/parse-link", {
-    method: "POST",
-    body: JSON.stringify({ link }),
-  });
 }
 
 export function listLabExperiments(): Promise<{ experiments: LabExperimentListItem[] }> {
@@ -354,4 +399,34 @@ export function updateLabPlan(
     method: "PUT",
     body: JSON.stringify(input),
   });
+}
+
+export function runLabBatch(
+  expId: string,
+  itemIds?: string[],
+): Promise<{ batchId: string; attemptIds: string[] }> {
+  return labFetch(`/api/lab/experiments/${encodeURIComponent(expId)}/run`, {
+    method: "POST",
+    body: JSON.stringify(itemIds ? { itemIds } : {}),
+  });
+}
+
+export function stopLabBatch(
+  expId: string,
+  attemptId?: string,
+): Promise<{ stopped: number }> {
+  return labFetch(`/api/lab/experiments/${encodeURIComponent(expId)}/stop`, {
+    method: "POST",
+    body: JSON.stringify(attemptId ? { attemptId } : {}),
+  });
+}
+
+export function fetchLabStatus(
+  expId: string,
+): Promise<{ activeBatch: { batchId: string; runningCount: number } | null }> {
+  return labFetch(`/api/lab/experiments/${encodeURIComponent(expId)}/status`);
+}
+
+export function labArtifactUrl(expId: string, attemptId: string, relativePath: string): string {
+  return `/api/lab/experiments/${encodeURIComponent(expId)}/attempts/${encodeURIComponent(attemptId)}/artifact?path=${encodeURIComponent(relativePath)}`;
 }

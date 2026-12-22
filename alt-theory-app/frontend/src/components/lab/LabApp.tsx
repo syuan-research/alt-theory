@@ -1,8 +1,10 @@
 /**
- * Alt Theory Lab — Independent Window Root (Stage 1: Materials, Bookmarks & Start Points).
+ * Alt Theory Lab — Independent Window Root.
  *
  * Hosted by the Daily process via `/?surface=lab[&exp=<expId>]`.
- * Shares ~/.alt-theory/experiments/ across Daily, Isolated, and external agents.
+ * Stage 1: Materials, Bookmarks/Marks & Candidate Start Points.
+ * Stage 2: Base + Overrides Plan Builder, Derived Context Editor, Batch Execution,
+ *          and Wide-Prose Result Reader & Comparison.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -11,24 +13,32 @@ import {
   addLabStartPoint,
   createLabExperiment,
   deleteLabExperiment,
+  fetchLabCatalog,
   fetchLabExperiment,
   fetchLabProfiles,
+  fetchLabStatus,
   fetchProfileSessionDetail,
   fetchProfileSessions,
   listLabExperiments,
   removeLabMaterial,
   removeLabStartPoint,
   updateLabExperiment,
+  type LabCatalog,
   type LabExperimentDetail,
   type LabExperimentListItem,
   type LabMaterialRef,
+  type LabPlan,
   type LabProfileId,
   type LabProfileInfo,
   type LabProfileSessionItem,
   type LabSessionRead,
 } from "@/api/lab";
 import { onLabTarget, openProfileSession, takeLabTarget } from "@/lib/native";
+import { LabPlanView } from "./LabPlanView";
+import { LabResultsView } from "./LabResultsView";
 import "./LabApp.css";
+
+type CenterTab = "materials" | "plan" | "results";
 
 function initialExpIdFromUrl(): string | null {
   try {
@@ -40,11 +50,14 @@ function initialExpIdFromUrl(): string | null {
 
 export function LabApp() {
   const [profiles, setProfiles] = useState<LabProfileInfo[]>([]);
+  const [catalog, setCatalog] = useState<LabCatalog>({ models: [], roles: [], skills: [] });
   const [experiments, setExperiments] = useState<LabExperimentListItem[]>([]);
   const [activeExpId, setActiveExpId] = useState<string | null>(initialExpIdFromUrl);
   const [detail, setDetail] = useState<LabExperimentDetail | null>(null);
   const [loadingExp, setLoadingExp] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [centerTab, setCenterTab] = useState<CenterTab>("materials");
+  const [runningCount, setRunningCount] = useState(0);
 
   // Selected material & loaded transcript
   const [selectedMaterialId, setSelectedMaterialId] = useState<string | null>(null);
@@ -68,12 +81,14 @@ export function LabApp() {
 
   const refreshList = useCallback(async (selectId?: string | null) => {
     try {
-      const [{ profiles: p }, { experiments: list }] = await Promise.all([
+      const [{ profiles: p }, { experiments: list }, cat] = await Promise.all([
         fetchLabProfiles(),
         listLabExperiments(),
+        fetchLabCatalog().catch(() => ({ models: [], roles: [], skills: [] })),
       ]);
       setProfiles(p);
       setExperiments(list);
+      setCatalog(cat);
       setActiveExpId((prev) => {
         if (selectId) return selectId;
         if (prev && list.some((e) => e.id === prev)) return prev;
@@ -84,12 +99,15 @@ export function LabApp() {
     }
   }, []);
 
-  const refreshDetail = useCallback(async (expId: string) => {
-    setLoadingExp(true);
-    setError(null);
+  const refreshDetail = useCallback(async (expId: string, silent = false) => {
+    if (!silent) setLoadingExp(true);
     try {
-      const data = await fetchLabExperiment(expId);
+      const [data, st] = await Promise.all([
+        fetchLabExperiment(expId),
+        fetchLabStatus(expId).catch(() => ({ activeBatch: null })),
+      ]);
       setDetail(data);
+      setRunningCount(st.activeBatch?.runningCount ?? 0);
       setSelectedMaterialId((prev) => {
         if (prev && data.meta.materials.some((m) => m.id === prev)) return prev;
         return data.meta.materials[0]?.id ?? null;
@@ -97,7 +115,7 @@ export function LabApp() {
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setLoadingExp(false);
+      if (!silent) setLoadingExp(false);
     }
   }, []);
 
@@ -107,11 +125,7 @@ export function LabApp() {
       await refreshList(target?.expId ?? initialExpIdFromUrl());
     })();
     return onLabTarget((target) => {
-      if (target.expId) {
-        void refreshList(target.expId);
-      } else {
-        void refreshList();
-      }
+      void refreshList(target.expId ?? undefined);
     });
   }, [refreshList]);
 
@@ -120,10 +134,25 @@ export function LabApp() {
       setDetail(null);
       setSelectedMaterialId(null);
       setSessionRead(null);
+      setRunningCount(0);
       return;
     }
     void refreshDetail(activeExpId);
   }, [activeExpId, refreshDetail]);
+
+  // Live poll while any attempt is queued or running
+  const hasActiveAttempts = useMemo(() => {
+    if (runningCount > 0) return true;
+    return Boolean(detail?.attempts.some((a) => a.status === "queued" || a.status === "running"));
+  }, [detail, runningCount]);
+
+  useEffect(() => {
+    if (!activeExpId || !hasActiveAttempts) return;
+    const timer = setInterval(() => {
+      void refreshDetail(activeExpId, true);
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [activeExpId, hasActiveAttempts, refreshDetail]);
 
   const selectedMaterial: LabMaterialRef | null = useMemo(() => {
     if (!detail || !selectedMaterialId) return null;
@@ -153,7 +182,6 @@ export function LabApp() {
     };
   }, [selectedMaterial?.profile, selectedMaterial?.sessionId]);
 
-  // Picker search
   useEffect(() => {
     if (!pickerOpen) return;
     let cancelled = false;
@@ -176,6 +204,7 @@ export function LabApp() {
       const created = await createLabExperiment({ title });
       setCreatingTitle("");
       setShowCreateBox(false);
+      setCenterTab("plan");
       await refreshList(created.meta.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -195,23 +224,20 @@ export function LabApp() {
   const handleAddPickedMaterials = async () => {
     if (!activeExpId) return;
     const items: Array<{ profile?: LabProfileId; sessionId?: string; link?: string; title?: string }> = [];
-    if (pickerLink.trim()) {
-      items.push({ link: pickerLink.trim() });
-    }
+    if (pickerLink.trim()) items.push({ link: pickerLink.trim() });
     for (const key of pickerSelected) {
       const [profile, sessionId] = key.split("::");
       const match = pickerSessions.find((s) => s.profile === profile && s.sessionId === sessionId);
-      items.push({
-        profile: profile as LabProfileId,
-        sessionId,
-        title: match?.title,
-      });
+      items.push({ profile: profile as LabProfileId, sessionId, title: match?.title });
     }
     if (items.length === 0) return;
     try {
       const { meta, added } = await addLabMaterials(activeExpId, items);
       setDetail((prev) => (prev ? { ...prev, meta } : prev));
-      if (added[0]) setSelectedMaterialId(added[0].id);
+      if (added[0]) {
+        setSelectedMaterialId(added[0].id);
+        setCenterTab("materials");
+      }
       setPickerSelected(new Set());
       setPickerLink("");
       setPickerOpen(false);
@@ -260,12 +286,15 @@ export function LabApp() {
     }
   };
 
+  const handlePlanUpdated = (plan: LabPlan) => {
+    setDetail((prev) => (prev ? { ...prev, plan } : prev));
+  };
+
   const jumpToRow = (rowId: string) => {
+    setCenterTab("materials");
     setHighlightedRow(rowId);
     const el = rowRefs.current.get(rowId);
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "center" });
-    }
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
   };
 
   const isoProfile = profiles.find((p) => p.id === "isolated");
@@ -375,11 +404,7 @@ export function LabApp() {
           <div className="lab-section-head">
             <span>Materials ({detail?.meta.materials.length ?? 0})</span>
             {detail ? (
-              <button
-                type="button"
-                className="lab-btn sm"
-                onClick={() => setPickerOpen(true)}
-              >
+              <button type="button" className="lab-btn sm" onClick={() => setPickerOpen(true)}>
                 <i className="ph ph-plus" /> Add
               </button>
             ) : null}
@@ -396,8 +421,11 @@ export function LabApp() {
               detail.meta.materials.map((mat) => (
                 <div
                   key={mat.id}
-                  className={`lab-exp-item ${mat.id === selectedMaterialId ? "active" : ""}`}
-                  onClick={() => setSelectedMaterialId(mat.id)}
+                  className={`lab-exp-item ${mat.id === selectedMaterialId && centerTab === "materials" ? "active" : ""}`}
+                  onClick={() => {
+                    setSelectedMaterialId(mat.id);
+                    setCenterTab("materials");
+                  }}
                   role="button"
                   tabIndex={0}
                 >
@@ -425,143 +453,189 @@ export function LabApp() {
           </div>
         </aside>
 
-        {/* Center column: Material transcript, bookmarks/marks jump strip & start points */}
+        {/* Center column: Materials | Plan & Run | Results */}
         <main className="lab-col lab-center">
           {!detail ? (
             <div className="lab-empty" style={{ marginTop: 80 }}>
-              Create or choose a Lab experiment on the left to inspect real conversations, bookmarks, and start points.
+              Create or choose a Lab experiment on the left to inspect real conversations, configure runs, and compare outputs.
             </div>
           ) : loadingExp ? (
             <div className="lab-empty">Loading experiment…</div>
-          ) : !selectedMaterial ? (
-            <div className="lab-transcript">
-              <h2 style={{ margin: "0 0 8px", fontSize: 18 }}>{detail.meta.title}</h2>
-              <p style={{ color: "#55575c", margin: "0 0 16px" }}>
-                {detail.meta.description || "Curate real conversations from Daily or Isolated, mark candidate start points, or start a fresh run."}
-              </p>
-              <button type="button" className="lab-btn primary" onClick={() => setPickerOpen(true)}>
-                <i className="ph ph-plus" /> Add Conversations from Daily / Isolated
-              </button>
-            </div>
           ) : (
             <>
-              <div
-                style={{
-                  padding: "10px 16px",
-                  borderBottom: "1px solid rgba(0,0,0,0.08)",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 12,
-                }}
-              >
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <span className={`lab-badge ${selectedMaterial.profile}`}>{selectedMaterial.profile}</span>
-                    <strong style={{ fontSize: 14.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      {sessionRead?.title || selectedMaterial.title || selectedMaterial.sessionId}
-                    </strong>
-                  </div>
-                  <div style={{ fontSize: 12, color: "#7a7d84", marginTop: 2 }}>
-                    {selectedMaterial.sessionId} · {sessionRead?.totalRows ?? 0} messages
-                    {sessionRead?.summary?.modelOverride
-                      ? ` · ${sessionRead.summary.modelOverride.provider}/${sessionRead.summary.modelOverride.modelId}`
-                      : ""}
-                  </div>
-                </div>
+              <div className="lab-tabs">
                 <button
                   type="button"
-                  className="lab-btn sm"
-                  onClick={() => void openProfileSession(selectedMaterial.profile, selectedMaterial.sessionId)}
+                  className={`lab-tab ${centerTab === "materials" ? "active" : ""}`}
+                  onClick={() => setCenterTab("materials")}
                 >
-                  <i className="ph ph-arrow-square-out" /> Open in {selectedMaterial.profile === "daily" ? "Daily" : "Isolated"}
+                  Materials ({detail.meta.materials.length})
+                </button>
+                <button
+                  type="button"
+                  className={`lab-tab ${centerTab === "plan" ? "active" : ""}`}
+                  onClick={() => setCenterTab("plan")}
+                >
+                  Plan &amp; Run ({detail.plan.items.length})
+                </button>
+                <button
+                  type="button"
+                  className={`lab-tab ${centerTab === "results" ? "active" : ""}`}
+                  onClick={() => setCenterTab("results")}
+                >
+                  Results ({detail.attempts.length})
+                  {hasActiveAttempts ? " · Running" : ""}
                 </button>
               </div>
 
-              {/* Bookmarks / Marks jump bar */}
-              {sessionRead && sessionRead.marks.length > 0 ? (
-                <div className="lab-marks-strip">
-                  <span style={{ fontSize: 11.5, fontWeight: 600, color: "#55575c", alignSelf: "center" }}>
-                    Marks ({sessionRead.marks.length}):
-                  </span>
-                  {sessionRead.marks.map((mark) => (
-                    <button
-                      key={mark.id}
-                      type="button"
-                      className="lab-mark-chip"
-                      onClick={() => mark.rowId && jumpToRow(mark.rowId)}
-                      title={mark.note || mark.quote || mark.excerpt || ""}
-                    >
-                      <i className="ph ph-bookmark-simple" />
-                      {mark.label || mark.note?.slice(0, 32) || mark.rowId || "Mark"}
+              {centerTab === "plan" ? (
+                <LabPlanView
+                  detail={detail}
+                  catalog={catalog}
+                  runningCount={runningCount}
+                  onPlanUpdated={handlePlanUpdated}
+                  onBatchStarted={() => {
+                    setCenterTab("results");
+                    void refreshDetail(detail.meta.id, true);
+                  }}
+                  onError={setError}
+                />
+              ) : centerTab === "results" ? (
+                <LabResultsView detail={detail} />
+              ) : !selectedMaterial ? (
+                <div className="lab-transcript">
+                  <h2 style={{ margin: "0 0 8px", fontSize: 18 }}>{detail.meta.title}</h2>
+                  <p style={{ color: "#55575c", margin: "0 0 16px" }}>
+                    {detail.meta.description ||
+                      "Curate real conversations from Daily or Isolated, mark candidate start points, or switch to Plan & Run to start a fresh task."}
+                  </p>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <button type="button" className="lab-btn primary" onClick={() => setPickerOpen(true)}>
+                      <i className="ph ph-plus" /> Add Conversations
                     </button>
-                  ))}
-                </div>
-              ) : null}
-
-              <div className="lab-scroll">
-                {loadingSession ? (
-                  <div className="lab-empty">Reading conversation from {selectedMaterial.profile}…</div>
-                ) : !sessionRead ? (
-                  <div className="lab-empty">Conversation could not be read.</div>
-                ) : (
-                  <div className="lab-transcript">
-                    {sessionRead.rows.map((row) => {
-                      const isUser = row.role === "user";
-                      const isMarked = sessionRead.marks.some((m) => m.rowId === row.row);
-                      return (
-                        <div
-                          key={row.row}
-                          ref={(el) => {
-                            if (el) rowRefs.current.set(row.row, el);
-                            else rowRefs.current.delete(row.row);
-                          }}
-                          className={`lab-row ${isUser ? "user" : "assistant"} ${
-                            highlightedRow === row.row ? "highlighted" : ""
-                          }`}
-                        >
-                          <div className="lab-row-head">
-                            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                              <strong>{isUser ? "User" : "Assistant"}</strong>
-                              <span style={{ opacity: 0.7 }}>{row.row}</span>
-                              {isMarked ? <span className="lab-badge">Marked</span> : null}
-                            </div>
-                            <div style={{ display: "flex", gap: 6 }}>
-                              {isUser ? (
-                                <button
-                                  type="button"
-                                  className="lab-btn sm"
-                                  onClick={() => void handleAddStartPoint(row.row, "before_user")}
-                                  title="Truncate before this user turn and retry/edit it"
-                                >
-                                  Retry from here
-                                </button>
-                              ) : null}
-                              <button
-                                type="button"
-                                className="lab-btn ghost sm"
-                                onClick={() => void handleAddStartPoint(row.row, "after_row")}
-                                title="Continue a new run after this message"
-                              >
-                                Continue after
-                              </button>
-                            </div>
-                          </div>
-                          <div className="lab-row-body">{row.fullText ?? row.text}</div>
-                        </div>
-                      );
-                    })}
+                    <button type="button" className="lab-btn" onClick={() => setCenterTab("plan")}>
+                      Go to Plan &amp; Run
+                    </button>
                   </div>
-                )}
-              </div>
+                </div>
+              ) : (
+                <>
+                  <div
+                    style={{
+                      padding: "10px 16px",
+                      borderBottom: "1px solid rgba(0,0,0,0.08)",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 12,
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <span className={`lab-badge ${selectedMaterial.profile}`}>{selectedMaterial.profile}</span>
+                        <strong style={{ fontSize: 14.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {sessionRead?.title || selectedMaterial.title || selectedMaterial.sessionId}
+                        </strong>
+                      </div>
+                      <div style={{ fontSize: 12, color: "#7a7d84", marginTop: 2 }}>
+                        {selectedMaterial.sessionId} · {sessionRead?.totalRows ?? 0} messages
+                        {sessionRead?.summary?.model
+                          ? ` · ${sessionRead.summary.provider ? `${sessionRead.summary.provider}/` : ""}${sessionRead.summary.model}`
+                          : ""}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="lab-btn sm"
+                      onClick={() => void openProfileSession(selectedMaterial.profile, selectedMaterial.sessionId)}
+                    >
+                      <i className="ph ph-arrow-square-out" /> Open in {selectedMaterial.profile === "daily" ? "Daily" : "Isolated"}
+                    </button>
+                  </div>
+
+                  {sessionRead && sessionRead.marks.length > 0 ? (
+                    <div className="lab-marks-strip">
+                      <span style={{ fontSize: 11.5, fontWeight: 600, color: "#55575c", alignSelf: "center" }}>
+                        Marks ({sessionRead.marks.length}):
+                      </span>
+                      {sessionRead.marks.map((mark) => (
+                        <button
+                          key={mark.id}
+                          type="button"
+                          className="lab-mark-chip"
+                          onClick={() => mark.rowId && jumpToRow(mark.rowId)}
+                          title={mark.note || mark.quote || mark.excerpt || ""}
+                        >
+                          <i className="ph ph-bookmark-simple" />
+                          {mark.label || mark.note?.slice(0, 32) || mark.rowId || "Mark"}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+
+                  <div className="lab-scroll">
+                    {loadingSession ? (
+                      <div className="lab-empty">Reading conversation from {selectedMaterial.profile}…</div>
+                    ) : !sessionRead ? (
+                      <div className="lab-empty">Conversation could not be read.</div>
+                    ) : (
+                      <div className="lab-transcript">
+                        {sessionRead.rows.map((row) => {
+                          const isUser = row.role === "user";
+                          const isMarked = sessionRead.marks.some((m) => m.rowId === row.row);
+                          return (
+                            <div
+                              key={row.row}
+                              ref={(el) => {
+                                if (el) rowRefs.current.set(row.row, el);
+                                else rowRefs.current.delete(row.row);
+                              }}
+                              className={`lab-row ${isUser ? "user" : "assistant"} ${
+                                highlightedRow === row.row ? "highlighted" : ""
+                              }`}
+                            >
+                              <div className="lab-row-head">
+                                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                                  <strong>{isUser ? "User" : "Assistant"}</strong>
+                                  <span style={{ opacity: 0.7 }}>{row.row}</span>
+                                  {isMarked ? <span className="lab-badge">Marked</span> : null}
+                                </div>
+                                <div style={{ display: "flex", gap: 6 }}>
+                                  {isUser ? (
+                                    <button
+                                      type="button"
+                                      className="lab-btn sm"
+                                      onClick={() => void handleAddStartPoint(row.row, "before_user")}
+                                    >
+                                      Retry from here
+                                    </button>
+                                  ) : null}
+                                  <button
+                                    type="button"
+                                    className="lab-btn ghost sm"
+                                    onClick={() => void handleAddStartPoint(row.row, "after_row")}
+                                  >
+                                    Continue after
+                                  </button>
+                                </div>
+                              </div>
+                              <div className="lab-row-body">{row.fullText ?? row.text}</div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
             </>
           )}
         </main>
 
-        {/* Right column: Start Points & Experiment Notes (Stage 3 adds live conversation pane here) */}
+        {/* Right column: Start Points & Experiment Notes (Stage 3 embeds live Alt Theory chat here) */}
         <aside className="lab-col lab-right">
           <div className="lab-section-head">
-            <span>Start Points & Notes</span>
+            <span>Start Points &amp; Notes</span>
             {detail ? (
               <button
                 type="button"
@@ -604,7 +678,7 @@ export function LabApp() {
                     </div>
                     {selectedMaterial.startPoints.length === 0 ? (
                       <div style={{ fontSize: 12.5, color: "#7a7d84" }}>
-                        Hover any message in the center transcript to mark a “Retry from here” or “Continue after” start point. You can also skip this and choose later.
+                        Mark “Retry from here” or “Continue after” on any message in the transcript.
                       </div>
                     ) : (
                       selectedMaterial.startPoints.map((sp) => (
@@ -728,7 +802,7 @@ export function LabApp() {
                             {sess.title}
                           </div>
                           <div style={{ fontSize: 11.5, color: "#7a7d84" }}>
-                            {sess.messageCount} msgs · {sess.markCount} marks · {sess.updatedAt.slice(0, 16)}
+                            {sess.messageCount ?? 0} msgs · {sess.markCount} marks · {(sess.updatedAt ?? "").slice(0, 16)}
                           </div>
                         </div>
                       </label>
