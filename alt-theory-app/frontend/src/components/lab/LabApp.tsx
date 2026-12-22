@@ -140,10 +140,28 @@ export function LabApp() {
     void refreshDetail(activeExpId);
   }, [activeExpId, refreshDetail]);
 
-  // Live poll while any attempt is queued or running
+  // Refresh catalog whenever the active plan's target profile changes (Item 6 / P1-2)
+  const targetProfile = detail?.plan.base.profile ?? "isolated";
+  useEffect(() => {
+    let cancelled = false;
+    void fetchLabCatalog(targetProfile)
+      .then((cat) => {
+        if (!cancelled) setCatalog(cat);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [targetProfile]);
+
+  // Live poll while any attempt is queued, running, or awaiting approval
   const hasActiveAttempts = useMemo(() => {
     if (runningCount > 0) return true;
-    return Boolean(detail?.attempts.some((a) => a.status === "queued" || a.status === "running"));
+    return Boolean(
+      detail?.attempts.some(
+        (a) => a.status === "queued" || a.status === "running" || a.status === "awaiting_approval",
+      ),
+    );
   }, [detail, runningCount]);
 
   useEffect(() => {

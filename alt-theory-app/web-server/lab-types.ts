@@ -30,14 +30,20 @@ export interface LabDerivedMessage {
   edited?: boolean;
 }
 
+export type LabNativeHistoryEditOp =
+  | { entryId: string; op: "replace_text"; text: string }
+  | { entryId: string; op: "delete" };
+
 export interface LabDerivedContext {
   /**
    * "trace_fork": fork directly from source session up to rowId.
-   * "edited_context": start from edited/rewritten derived messages (preserving inspiration link).
+   * "edited_context": non-destructive edits on native Pi history (via nativeEdits) or rewritten messages.
    * "blank": standalone task from scratch.
    */
   kind: "trace_fork" | "edited_context" | "blank";
-  /** Messages preceding the prompt to send (for edited_context). */
+  /** Non-destructive edit ops applied onto the full native Pi branch history (preserving untouched tool calls/results/attachments/compactions). */
+  nativeEdits?: LabNativeHistoryEditOp[];
+  /** Scratch/appended messages preceding the prompt (used when rewriting from scratch or appending). */
   priorMessages?: LabDerivedMessage[];
   /** The prompt to send as the triggering user turn. */
   prompt: string;
@@ -194,6 +200,33 @@ export interface LabArtifactRecord {
   capturedAt: string;
 }
 
+export interface LabActualSubagent {
+  sessionId: string;
+  title?: string;
+  role?: string | null;
+  provider?: string | null;
+  modelId?: string | null;
+  status?: string | null;
+}
+
+export interface LabActualExecution {
+  provider?: string | null;
+  modelId?: string | null;
+  thinkingLevel?: string | null;
+  rolePresetSlug?: string | null;
+  roleFile?: string | null;
+  appContextSource?: string | null;
+  appContextPath?: string | null;
+  appContextSha256?: string | null;
+  systemPromptSha256?: string | null;
+  systemPromptChars?: number | null;
+  skillsProvided: string[];
+  skillsInvoked: string[];
+  skillsRead: string[];
+  subagents: LabActualSubagent[];
+  interruptionCause?: string | null;
+}
+
 export interface LabAttempt {
   attemptId: string;
   batchId?: string;
@@ -210,7 +243,7 @@ export interface LabAttempt {
   error?: string;
   /** Resolved isolated workspace path for this attempt (when workspaceMode === "isolated"). */
   workspaceDir?: string;
-  /** Snapshot of effective config & actual prompt sent at launch time. */
+  /** Snapshot of planned/effective config & actual prompt sent at launch time. */
   effectiveConfig: LabRunOverrides & {
     prompt: string;
     sourceSessionId?: string;
@@ -218,12 +251,19 @@ export interface LabAttempt {
     sourceRowId?: string;
     startPointMode?: "before_user" | "after_row";
     derivedKind?: LabDerivedContext["kind"];
+    attachmentCount?: number;
   };
+  /** Reconstructed actual runtime execution facts (model, role, appContext, skills, subagents). */
+  actualExecution?: LabActualExecution;
+  /** Differences detected between planned effectiveConfig and actualExecution. */
+  configDiffs?: string[];
   /** Short answer snippet captured on completion for quick scanning. */
   answerPreview?: string;
   /** Full final assistant response text captured on completion. */
   finalText?: string;
-  /** Primary deliverables discovered in the attempt workspace / session changes. */
+  /** Input files copied into the workspace before execution (distinct from output artifacts). */
+  inputFiles?: LabArtifactRecord[];
+  /** New or modified deliverables discovered in the attempt workspace after execution. */
   artifacts: LabArtifactRecord[];
   /** Quiet log of boundary denials / smart-approval reviews during this attempt. */
   boundaryEvents: LabBoundaryEvent[];
@@ -238,7 +278,18 @@ export type LabRunEvent =
       patch: Partial<
         Pick<
           LabAttempt,
-          "status" | "sessionId" | "runId" | "finishedAt" | "durationMs" | "error" | "answerPreview" | "finalText" | "artifacts"
+          | "status"
+          | "sessionId"
+          | "runId"
+          | "finishedAt"
+          | "durationMs"
+          | "error"
+          | "answerPreview"
+          | "finalText"
+          | "inputFiles"
+          | "artifacts"
+          | "actualExecution"
+          | "configDiffs"
         >
       >;
     }

@@ -3,13 +3,19 @@
  *
  * Reads conversation history, marks/bookmarks, and file changes directly from
  * disk (offline-first, without waking target runtimes). Discovers live local
- * instances via each profile's instance.json to forward writes, batch runs,
- * and live session control.
+ * instances via each profile's instance.json, and automatically cold-starts an
+ * offline target profile in headless mode only when execution requires it.
  */
 
-import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { execFile, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 import { readConversationRows, markedItems, titleOf, type MarkedItem } from "./history-reading.js";
 import {
   listSessionSummaries,
@@ -18,6 +24,8 @@ import {
   readVisibleTranscript,
 } from "./session-store.js";
 import type { LabProfileId, LabProfileInfo, LabProfileSessionItem } from "./lab-types.js";
+
+const launchWindows = promisify(execFile);
 
 export interface ProfilePaths {
   daily: string;
@@ -112,8 +120,119 @@ function compareConfigFiles(dailyDir: string, isolatedDir: string): string[] {
   return diffs;
 }
 
+async function pingLiveInstance(live: LiveInstanceInfo): Promise<boolean> {
+  try {
+    const res = await fetch(`http://${live.host}:${live.port}/api/external/v1/describe?include=minimal`, {
+      headers: { Authorization: `Bearer ${live.token}` },
+      signal: AbortSignal.timeout(3000),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Cold-start a headless Alt Theory backend for `dataDir` using the exact same
+ * mechanism as `cli/headless.ts`, waiting until `instance.json` is published
+ * and `/describe` responds.
+ */
+async function startHeadlessProfile(dataDir: string, timeoutMs = 45_000): Promise<LiveInstanceInfo> {
+  const piDir = resolve(process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".alt-theory", "pi-agent"));
+  mkdirSync(dataDir, { recursive: true });
+  mkdirSync(piDir, { recursive: true });
+
+  const log = join(tmpdir(), `alt-theory-profile-${randomUUID()}.log`);
+  const packaged = Boolean(process.versions.electron);
+  const args = packaged
+    ? [fileURLToPath(new URL("./headless.js", import.meta.url))]
+    : [
+        "--import",
+        pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href,
+        fileURLToPath(new URL("./headless.ts", import.meta.url)),
+      ];
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    ...(packaged ? { ELECTRON_RUN_AS_NODE: "1" } : {}),
+    ALT_THEORY_MODE: "local",
+    ALT_THEORY_DATA_DIR: dataDir,
+    PI_CODING_AGENT_DIR: piDir,
+    ALT_THEORY_PORT: "0",
+  };
+
+  let pid: number | undefined;
+  let spawnError: string | undefined;
+  let exited = false;
+  const fd = openSync(log, "wx", 0o600);
+
+  if (packaged && process.platform === "win32") {
+    closeSync(fd);
+    const script = [
+      "$launch = New-Object System.Diagnostics.ProcessStartInfo",
+      "$launch.FileName = $env:ALT_THEORY_HEADLESS_EXE",
+      "$launch.Arguments = [char]34 + $env:ALT_THEORY_HEADLESS_SCRIPT + [char]34",
+      "$launch.UseShellExecute = $true",
+      "$launch.WindowStyle = 'Hidden'",
+      "[System.Diagnostics.Process]::Start($launch).Id",
+    ].join("\n");
+    const { stdout } = await launchWindows(
+      join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+      ["-NoProfile", "-NonInteractive", "-Command", script],
+      {
+        windowsHide: true,
+        timeout: 10_000,
+        env: {
+          ...env,
+          ALT_THEORY_HEADLESS_EXE: process.execPath,
+          ALT_THEORY_HEADLESS_SCRIPT: args[0],
+          ALT_THEORY_HEADLESS_LOG: log,
+        },
+      },
+    );
+    pid = Number(stdout.trim());
+    if (!Number.isSafeInteger(pid) || pid <= 0) {
+      throw new Error("The headless profile server did not return a valid PID.");
+    }
+  } else {
+    try {
+      const child = spawn(process.execPath, args, {
+        detached: true,
+        windowsHide: true,
+        stdio: ["ignore", fd, fd],
+        env,
+      });
+      pid = child.pid;
+      child.once("error", (reason) => {
+        spawnError = reason.message;
+      });
+      child.once("exit", () => {
+        exited = true;
+      });
+      child.unref();
+    } finally {
+      closeSync(fd);
+    }
+  }
+
+  const deadline = Date.now() + timeoutMs;
+  while (!spawnError && !exited && Date.now() < deadline) {
+    const live = readLiveInstance(dataDir);
+    if (live && (pid === undefined || live.pid === pid || (await pingLiveInstance(live)))) {
+      if (await pingLiveInstance(live)) return live;
+    }
+    if (pid !== undefined && !isPidAlive(pid)) {
+      exited = true;
+      break;
+    }
+    await delay(200);
+  }
+  const details = existsSync(log) ? readFileSync(log, "utf8").trim() : "";
+  throw new Error(spawnError ?? (details || `Profile backend for ${dataDir} did not start in time.`));
+}
+
 export class ProfileBridge {
   readonly paths: ProfilePaths;
+  private startingProfiles = new Map<LabProfileId, Promise<LiveInstanceInfo>>();
 
   constructor(paths?: Partial<ProfilePaths>) {
     const defaults = defaultProfilePaths();
@@ -134,6 +253,25 @@ export class ProfileBridge {
   sessionLink(profile: LabProfileId, sessionId: string, rowId?: string): string {
     const base = `${this.protocolFor(profile)}://session/${encodeURIComponent(sessionId)}`;
     return rowId ? `${base}?row=${encodeURIComponent(rowId)}` : base;
+  }
+
+  /**
+   * Ensure the target profile's local server is running; if offline, cold-start
+   * it in headless mode automatically (deduplicated across concurrent calls).
+   */
+  async ensureProfileOnline(profile: LabProfileId, timeoutMs = 45_000): Promise<LiveInstanceInfo> {
+    const dataDir = this.dataDirFor(profile);
+    const existing = readLiveInstance(dataDir);
+    if (existing && (await pingLiveInstance(existing))) {
+      return existing;
+    }
+    const inflight = this.startingProfiles.get(profile);
+    if (inflight) return inflight;
+    const promise = startHeadlessProfile(dataDir, timeoutMs).finally(() => {
+      this.startingProfiles.delete(profile);
+    });
+    this.startingProfiles.set(profile, promise);
+    return promise;
   }
 
   listProfiles(): LabProfileInfo[] {
@@ -276,8 +414,11 @@ export class ProfileBridge {
     path: string,
     method: "GET" | "POST" | "PATCH" | "DELETE" = "GET",
     body?: unknown,
+    options: { autoStart?: boolean } = {},
   ): Promise<T> {
-    const live = readLiveInstance(this.dataDirFor(profile));
+    const live = options.autoStart
+      ? await this.ensureProfileOnline(profile)
+      : readLiveInstance(this.dataDirFor(profile));
     if (!live) {
       throw new Error(`Profile "${profile}" is currently offline.`);
     }
@@ -307,5 +448,27 @@ export class ProfileBridge {
       throw new Error(msg);
     }
     return parsed as T;
+  }
+
+  /** Upload a binary/file attachment to a target profile's staging endpoint. */
+  async uploadAttachmentToProfile(
+    profile: LabProfileId,
+    fileName: string,
+    buffer: Buffer,
+    mimeType = "application/octet-stream",
+  ): Promise<string> {
+    const live = await this.ensureProfileOnline(profile);
+    const form = new FormData();
+    form.append("file", new Blob([new Uint8Array(buffer)], { type: mimeType }), fileName);
+    const response = await fetch(`http://${live.host}:${live.port}/api/external/v1/attachments`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${live.token}` },
+      body: form,
+    });
+    const data = (await response.json().catch(() => ({}))) as { attachment?: string; error?: string };
+    if (!response.ok || !data.attachment) {
+      throw new Error(data.error || `Failed to upload attachment (${response.status})`);
+    }
+    return data.attachment;
   }
 }

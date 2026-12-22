@@ -40,8 +40,37 @@ export interface LabDerivedMessage {
   edited?: boolean;
 }
 
+export type LabNativeHistoryEditOp =
+  | { entryId: string; op: "replace_text"; text: string }
+  | { entryId: string; op: "delete" };
+
+export interface LabNativeHistoryItem {
+  entryId: string;
+  kind: "user" | "assistant" | "tool_call" | "tool_result" | "compaction" | "other";
+  role: string;
+  text: string;
+  toolName?: string;
+  toolNames?: string[];
+  hasAttachments: boolean;
+  attachmentPaths: string[];
+  imageCount: number;
+  editable: boolean;
+}
+
+export interface LabNativeHistoryResponse {
+  entries: LabNativeHistoryItem[];
+  trigger: {
+    text: string;
+    rawText: string;
+    attachmentPaths: string[];
+    inlineImages: Array<{ mimeType: string; data: string }>;
+  } | null;
+  resolvedEntryId: string | null;
+}
+
 export interface LabDerivedContext {
   kind: "trace_fork" | "edited_context" | "blank";
+  nativeEdits?: LabNativeHistoryEditOp[];
   priorMessages?: LabDerivedMessage[];
   prompt: string;
   inspirationNote?: string;
@@ -173,6 +202,33 @@ export interface LabArtifactRecord {
   capturedAt: string;
 }
 
+export interface LabActualSubagent {
+  sessionId: string;
+  title?: string;
+  role?: string | null;
+  provider?: string | null;
+  modelId?: string | null;
+  status?: string | null;
+}
+
+export interface LabActualExecution {
+  provider?: string | null;
+  modelId?: string | null;
+  thinkingLevel?: string | null;
+  rolePresetSlug?: string | null;
+  roleFile?: string | null;
+  appContextSource?: string | null;
+  appContextPath?: string | null;
+  appContextSha256?: string | null;
+  systemPromptSha256?: string | null;
+  systemPromptChars?: number | null;
+  skillsProvided: string[];
+  skillsInvoked: string[];
+  skillsRead: string[];
+  subagents: LabActualSubagent[];
+  interruptionCause?: string | null;
+}
+
 export interface LabAttempt {
   attemptId: string;
   batchId?: string;
@@ -195,7 +251,11 @@ export interface LabAttempt {
     sourceRowId?: string;
     startPointMode?: "before_user" | "after_row";
     derivedKind?: LabDerivedContext["kind"];
+    attachmentCount?: number;
   };
+  actualExecution?: LabActualExecution;
+  configDiffs?: string[];
+  inputFiles?: LabArtifactRecord[];
   answerPreview?: string;
   finalText?: string;
   artifacts: LabArtifactRecord[];
@@ -274,8 +334,9 @@ async function labFetch<T>(path: string, init?: RequestInit): Promise<T> {
   return data as T;
 }
 
-export function fetchLabCatalog(): Promise<LabCatalog> {
-  return labFetch("/api/lab/catalog");
+export function fetchLabCatalog(profile?: LabProfileId): Promise<LabCatalog> {
+  const suffix = profile ? `?profile=${encodeURIComponent(profile)}` : "";
+  return labFetch(`/api/lab/catalog${suffix}`);
 }
 
 export function fetchLabProfiles(): Promise<{ profiles: LabProfileInfo[] }> {
@@ -304,6 +365,31 @@ export function fetchProfileSessionDetail(
   if (options.count) sp.set("count", String(options.count));
   if (options.row) sp.set("row", options.row);
   return labFetch(`/api/lab/profiles/${profile}/sessions/${encodeURIComponent(sessionId)}?${sp.toString()}`);
+}
+
+export function fetchProfileNativeHistory(
+  profile: LabProfileId,
+  sessionId: string,
+  options: { rowId?: string; mode?: "before_user" | "after_row" } = {},
+): Promise<LabNativeHistoryResponse> {
+  const sp = new URLSearchParams();
+  if (options.rowId) sp.set("rowId", options.rowId);
+  if (options.mode) sp.set("mode", options.mode);
+  const q = sp.toString();
+  return labFetch(`/api/lab/profiles/${profile}/sessions/${encodeURIComponent(sessionId)}/native-history${q ? `?${q}` : ""}`);
+}
+
+export function fetchProfileSystemPrompts(
+  profile: LabProfileId,
+  sessionId: string,
+  options: { entryId?: string; rowId?: string; runId?: string } = {},
+): Promise<import("./types").SystemPromptInfo> {
+  const sp = new URLSearchParams();
+  if (options.entryId) sp.set("entryId", options.entryId);
+  if (options.rowId) sp.set("rowId", options.rowId);
+  if (options.runId) sp.set("runId", options.runId);
+  const q = sp.toString();
+  return labFetch(`/api/lab/profiles/${profile}/sessions/${encodeURIComponent(sessionId)}/system-prompts${q ? `?${q}` : ""}`);
 }
 
 export function listLabExperiments(): Promise<{ experiments: LabExperimentListItem[] }> {

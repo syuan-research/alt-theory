@@ -9,6 +9,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   fetchProfileSessionDetail,
+  fetchProfileSystemPrompts,
   labArtifactUrl,
   type LabArtifactRecord,
   type LabAttempt,
@@ -128,6 +129,8 @@ function AttemptPane({
 }) {
   const [transcript, setTranscript] = useState<LabSessionRead | null>(null);
   const [loadingTranscript, setLoadingTranscript] = useState(false);
+  const [systemPromptText, setSystemPromptText] = useState<string | null>(null);
+  const [loadingSystemPrompt, setLoadingSystemPrompt] = useState(false);
 
   useEffect(() => {
     if (subTab !== "transcript" || !attempt.sessionId) return;
@@ -145,6 +148,26 @@ function AttemptPane({
       cancelled = true;
     };
   }, [subTab, attempt.profile, attempt.sessionId]);
+
+  useEffect(() => {
+    setSystemPromptText(null);
+  }, [attempt.attemptId]);
+
+  const handleLoadSystemPrompt = async () => {
+    if (!attempt.sessionId) return;
+    setLoadingSystemPrompt(true);
+    try {
+      const info = await fetchProfileSystemPrompts(attempt.profile, attempt.sessionId, {
+        runId: attempt.runId,
+      });
+      const primary = info.versions?.[0];
+      setSystemPromptText(primary?.text ?? info.missingReason ?? "No system prompt recorded.");
+    } catch (err) {
+      setSystemPromptText(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoadingSystemPrompt(false);
+    }
+  };
 
   const activeArtifact = useMemo(() => {
     if (!attempt.artifacts.length) return null;
@@ -279,23 +302,83 @@ function AttemptPane({
 
   // Config & Provenance Diff tab
   const cfg = attempt.effectiveConfig;
+  const actual = attempt.actualExecution;
   return (
     <div>
+      {attempt.configDiffs && attempt.configDiffs.length > 0 ? (
+        <div
+          className="lab-card"
+          style={{ background: "#fffbeb", borderColor: "#f59e0b" }}
+        >
+          <div style={{ fontSize: 12, fontWeight: 600, color: "#92400e", marginBottom: 6 }}>
+            Planned vs. Actual Execution Diffs ({attempt.configDiffs.length})
+          </div>
+          {attempt.configDiffs.map((diff, i) => (
+            <div key={i} style={{ fontSize: 12.5, color: "#78350f", padding: "2px 0" }}>
+              • {diff}
+            </div>
+          ))}
+        </div>
+      ) : null}
+
       <div className="lab-card">
         <div style={{ fontSize: 12, fontWeight: 600, color: "#55575c", marginBottom: 8 }}>
-          Effective Run Configuration & Provenance
+          Planned vs. Actual Execution Provenance
         </div>
-        <div style={{ fontSize: 12.5, lineHeight: 1.7 }}>
-          <div><strong>Attempt ID:</strong> {attempt.attemptId}</div>
-          <div><strong>Profile:</strong> {attempt.profile} · <strong>Status:</strong> {attempt.status}</div>
+        <div style={{ fontSize: 12.5, lineHeight: 1.75 }}>
+          <div>
+            <strong>Attempt:</strong> {attempt.attemptId} · <strong>Profile:</strong> {attempt.profile} ·{" "}
+            <strong>Status:</strong> {attempt.status}
+            {actual?.interruptionCause ? ` (${actual.interruptionCause})` : ""}
+          </div>
           {attempt.durationMs !== undefined ? (
             <div><strong>Duration:</strong> {(attempt.durationMs / 1000).toFixed(1)}s</div>
           ) : null}
-          <div><strong>Model:</strong> {cfg.model ? `${cfg.model.provider}/${cfg.model.modelId}` : "(profile default)"}</div>
-          <div><strong>Role:</strong> {cfg.rolePresetSlug || "(default)"}</div>
-          <div><strong>Skill:</strong> {cfg.skill || "(none)"}</div>
+          <div>
+            <strong>Model:</strong> Planned {cfg.model ? `${cfg.model.provider}/${cfg.model.modelId}` : "(default)"}
+            {actual?.modelId ? ` → Actual ${actual.provider ?? ""}/${actual.modelId}` : ""}
+          </div>
+          <div>
+            <strong>Role:</strong> Planned {cfg.rolePresetSlug || cfg.roleFile || "(default)"}
+            {actual?.rolePresetSlug || actual?.roleFile
+              ? ` → Actual ${actual.rolePresetSlug || actual.roleFile}`
+              : ""}
+          </div>
+          <div>
+            <strong>ALTTHEORY.md (E1):</strong> Planned {cfg.appContextFile || "(profile default)"}
+            {actual?.appContextPath
+              ? ` → Actual ${actual.appContextPath} (${actual.appContextSource ?? "custom"})`
+              : actual?.appContextSource
+                ? ` → Actual (${actual.appContextSource})`
+                : ""}
+          </div>
+          <div>
+            <strong>Skills (E2):</strong>{" "}
+            {cfg.noSkills
+              ? "noSkills"
+              : cfg.onlySkills?.length
+                ? `only [${cfg.onlySkills.join(", ")}]`
+                : cfg.skill
+                  ? `invoked /skill:${cfg.skill}`
+                  : "default"}
+            {cfg.skillDirs?.length ? ` · extra dirs: ${cfg.skillDirs.join(", ")}` : ""}
+          </div>
+          {actual ? (
+            <div style={{ paddingLeft: 12, color: "#4b5563" }}>
+              <div>Provided ({actual.skillsProvided.length}): {actual.skillsProvided.join(", ") || "(none)"}</div>
+              {actual.skillsInvoked.length > 0 ? (
+                <div>Invoked: {actual.skillsInvoked.join(", ")}</div>
+              ) : null}
+              {actual.skillsRead.length > 0 ? (
+                <div>Read SKILL.md: {actual.skillsRead.join(", ")}</div>
+              ) : null}
+            </div>
+          ) : null}
           <div><strong>Permission:</strong> {cfg.permissionMode || "scoped-auto"}</div>
-          <div><strong>Input Mode:</strong> {cfg.derivedKind || "blank"}</div>
+          <div>
+            <strong>Input Mode:</strong> {cfg.derivedKind || "blank"}
+            {cfg.attachmentCount ? ` (+${cfg.attachmentCount} attachment(s) replayed)` : ""}
+          </div>
           {cfg.sourceSessionId ? (
             <div>
               <strong>Source Conversation:</strong> [{cfg.sourceProfile}] {cfg.sourceSessionId}
@@ -307,6 +390,81 @@ function AttemptPane({
           ) : null}
         </div>
       </div>
+
+      {actual?.subagents && actual.subagents.length > 0 ? (
+        <div className="lab-card">
+          <div style={{ fontSize: 12, fontWeight: 600, color: "#55575c", marginBottom: 6 }}>
+            Spawned Subagents ({actual.subagents.length})
+          </div>
+          {actual.subagents.map((sub) => (
+            <div
+              key={sub.sessionId}
+              style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12.5, padding: "4px 0", borderBottom: "1px solid rgba(0,0,0,0.05)" }}
+            >
+              <div>
+                <strong>{sub.title || sub.sessionId}</strong>
+                {sub.role ? ` · ${sub.role}` : ""}
+                {sub.modelId ? ` · ${sub.provider ?? ""}/${sub.modelId}` : ""}
+                {sub.status ? ` · ${sub.status}` : ""}
+              </div>
+              <button
+                type="button"
+                className="lab-btn ghost sm"
+                onClick={() => void openProfileSession(attempt.profile, sub.sessionId)}
+              >
+                Open
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : null}
+
+      {attempt.inputFiles && attempt.inputFiles.length > 0 ? (
+        <div className="lab-card">
+          <div style={{ fontSize: 12, fontWeight: 600, color: "#55575c", marginBottom: 6 }}>
+            Copied Input Files ({attempt.inputFiles.length}) — Excluded from Output Artifacts
+          </div>
+          <div style={{ fontSize: 12, color: "#55575c" }}>
+            {attempt.inputFiles.map((f) => f.relativePath).join(", ")}
+          </div>
+        </div>
+      ) : null}
+
+      {attempt.sessionId ? (
+        <div className="lab-card">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+            <span style={{ fontSize: 12, fontWeight: 600, color: "#55575c" }}>
+              Actual Sent System Prompt
+              {actual?.systemPromptChars ? ` (${actual.systemPromptChars.toLocaleString()} chars)` : ""}
+            </span>
+            <button
+              type="button"
+              className="lab-btn sm"
+              disabled={loadingSystemPrompt}
+              onClick={() => void handleLoadSystemPrompt()}
+            >
+              {loadingSystemPrompt ? "Loading…" : systemPromptText ? "Reload" : "Inspect Full System Prompt"}
+            </button>
+          </div>
+          {systemPromptText ? (
+            <pre
+              style={{
+                whiteSpace: "pre-wrap",
+                fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+                fontSize: 12,
+                maxHeight: 360,
+                overflow: "auto",
+                background: "#fafafa",
+                padding: 10,
+                borderRadius: 6,
+                margin: 0,
+              }}
+            >
+              {systemPromptText}
+            </pre>
+          ) : null}
+        </div>
+      ) : null}
 
       <div className="lab-card">
         <div style={{ fontSize: 12, fontWeight: 600, color: "#55575c", marginBottom: 6 }}>Actual Sent Prompt</div>

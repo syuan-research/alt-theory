@@ -13,6 +13,7 @@ import { isPathInside } from "../core/path-verdict.js";
 import { ExperimentService, PlanRevisionConflictError } from "./lab-store.js";
 import { LabRunner } from "./lab-runner.js";
 import { parseProfileLink, ProfileBridge } from "./profile-bridge.js";
+import { inspectNativeBranchHistory } from "./session-history-seed.js";
 import { readSessionSystemPromptInfo } from "./system-prompt-store.js";
 import type { LabProfileId, LabStartPoint } from "./lab-types.js";
 
@@ -20,7 +21,7 @@ export interface LabRoutesDeps {
   experiments: ExperimentService;
   profiles: ProfileBridge;
   runner?: LabRunner;
-  getCatalog?: () => { models: unknown[]; roles: unknown[]; skills: unknown[] };
+  getCatalog?: (profile?: LabProfileId) => Promise<{ models: unknown[]; roles: unknown[]; skills: unknown[] }> | { models: unknown[]; roles: unknown[]; skills: unknown[] };
 }
 
 function asProfileId(raw: unknown): LabProfileId | null {
@@ -51,9 +52,34 @@ export function createLabRoutes(deps: LabRoutesDeps) {
   const router = express.Router();
   const { experiments, profiles, runner } = deps;
 
-  router.get("/catalog", (_req: Request, res: Response) => {
+  router.get("/catalog", async (req: Request, res: Response) => {
     try {
-      res.json(deps.getCatalog ? deps.getCatalog() : { models: [], roles: [], skills: [] });
+      const profile = asProfileId(req.query.profile) ?? undefined;
+      if (profile === "isolated") {
+        // Query live Isolated server if online so models/roles/skills reflect Isolated.
+        try {
+          const live = await profiles.requestProfile<{
+            models?: Array<{ provider: string; modelId: string; label?: string; thinkingLevels?: string[] }>;
+            roles?: Array<{ slug: string; label?: string; name?: string }>;
+            skills?: Array<{ name: string; source?: string; path?: string }>;
+          }>("isolated", "/api/external/v1/describe?include=full", "GET");
+          res.json({
+            models: (live.models ?? []).map((m) => ({
+              provider: m.provider,
+              modelId: m.modelId,
+              label: m.label || `${m.provider}/${m.modelId}`,
+              thinkingLevels: m.thinkingLevels,
+            })),
+            roles: (live.roles ?? []).map((r) => ({ slug: r.slug, label: r.label || r.name || r.slug })),
+            skills: (live.skills ?? []).map((s) => ({ name: s.name, source: s.source || "isolated", path: s.path || "" })),
+          });
+          return;
+        } catch {
+          // Offline: fall back to host catalog below.
+        }
+      }
+      const catalog = deps.getCatalog ? await deps.getCatalog(profile) : { models: [], roles: [], skills: [] };
+      res.json(catalog);
     } catch (error) {
       sendError(res, error);
     }
@@ -101,6 +127,27 @@ export function createLabRoutes(deps: LabRoutesDeps) {
         return;
       }
       res.json(detail);
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  router.get("/profiles/:profile/sessions/:sessionId/native-history", (req: Request, res: Response) => {
+    try {
+      const profile = asProfileId(req.params.profile);
+      if (!profile) {
+        res.status(400).json({ error: "Invalid profile; expected daily or isolated." });
+        return;
+      }
+      const sessionId = String(req.params.sessionId || "");
+      const rowId = typeof req.query.rowId === "string" && req.query.rowId.trim() ? req.query.rowId.trim() : undefined;
+      const mode = req.query.mode === "before_user" ? "before_user" : "after_row";
+      const history = inspectNativeBranchHistory({
+        sourceDataDir: profiles.dataDirFor(profile),
+        sourceSessionId: sessionId,
+        ...(rowId ? { rowId, mode } : {}),
+      });
+      res.json(history);
     } catch (error) {
       sendError(res, error);
     }

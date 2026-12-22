@@ -1,10 +1,11 @@
 /**
- * Stage 2: Base + Overrides Plan Builder, Derived Context Editor, and Batch Execution Controls.
+ * Stage 2: Base + Overrides Plan Builder, Non-Destructive Native Derived Context
+ * Editor, E1/E2 Condition Controls, and Batch Execution Controls.
  */
 
 import { useState } from "react";
 import {
-  fetchProfileSessionDetail,
+  fetchProfileNativeHistory,
   runLabBatch,
   stopLabBatch,
   updateLabPlan,
@@ -12,11 +13,14 @@ import {
   type LabDerivedContext,
   type LabDerivedMessage,
   type LabExperimentDetail,
+  type LabNativeHistoryEditOp,
+  type LabNativeHistoryItem,
   type LabPermissionMode,
   type LabPlan,
   type LabPlanItem,
   type LabProfileId,
   type LabRunBaseConfig,
+  type LabRunOverrides,
   type LabWorkspaceMode,
 } from "@/api/lab";
 
@@ -39,6 +43,166 @@ function parseModelKey(raw: string): { provider: string; modelId: string } | nul
   return { provider: raw.slice(0, idx), modelId: raw.slice(idx + 1) };
 }
 
+function splitList(raw: string): string[] {
+  return raw
+    .split(/[\n,]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function joinList(list?: string[]): string {
+  return (list ?? []).join(", ");
+}
+
+function hasAdvancedOverrides(o?: LabRunOverrides): boolean {
+  if (!o) return false;
+  return Boolean(
+    o.appContextFile ||
+      o.skillDirs?.length ||
+      o.onlySkills?.length ||
+      o.excludeSkills?.length ||
+      o.noSkills ||
+      o.extraWritableDirs?.length ||
+      o.allowInstalls ||
+      o.copyFiles?.length,
+  );
+}
+
+function AdvancedConditionFields({
+  idPrefix,
+  revision,
+  values,
+  onChange,
+}: {
+  idPrefix: string;
+  revision: number;
+  values: LabRunOverrides;
+  onChange: (patch: Partial<LabRunOverrides>) => void;
+}) {
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 8, marginTop: 8 }}>
+      <div>
+        <label style={{ display: "block", fontSize: 11, color: "#55575c", marginBottom: 2 }}>
+          ALTTHEORY.md File (E1 override)
+        </label>
+        <input
+          className="lab-input"
+          placeholder="Absolute path to ALTTHEORY.md…"
+          defaultValue={values.appContextFile ?? ""}
+          key={`${idPrefix}-appctx-${revision}`}
+          onBlur={(e) => {
+            const v = e.target.value.trim() || null;
+            if (v !== (values.appContextFile ?? null)) onChange({ appContextFile: v });
+          }}
+        />
+      </div>
+      <div>
+        <label style={{ display: "block", fontSize: 11, color: "#55575c", marginBottom: 2 }}>
+          Extra Skill Directories (E2, comma-separated)
+        </label>
+        <input
+          className="lab-input"
+          placeholder="D:\path\to\skill-v2, …"
+          defaultValue={joinList(values.skillDirs)}
+          key={`${idPrefix}-skilldirs-${revision}`}
+          onBlur={(e) => {
+            const next = splitList(e.target.value);
+            if (joinList(next) !== joinList(values.skillDirs)) {
+              onChange({ skillDirs: next.length ? next : undefined });
+            }
+          }}
+        />
+      </div>
+      <div>
+        <label style={{ display: "block", fontSize: 11, color: "#55575c", marginBottom: 2 }}>
+          Only Skills (E2 allowlist)
+        </label>
+        <input
+          className="lab-input"
+          placeholder="skill-a, skill-b"
+          defaultValue={joinList(values.onlySkills)}
+          key={`${idPrefix}-onlyskills-${revision}`}
+          onBlur={(e) => {
+            const next = splitList(e.target.value);
+            if (joinList(next) !== joinList(values.onlySkills)) {
+              onChange({ onlySkills: next.length ? next : undefined });
+            }
+          }}
+        />
+      </div>
+      <div>
+        <label style={{ display: "block", fontSize: 11, color: "#55575c", marginBottom: 2 }}>
+          Exclude Skills (E2 denylist)
+        </label>
+        <input
+          className="lab-input"
+          placeholder="skill-x, skill-y"
+          defaultValue={joinList(values.excludeSkills)}
+          key={`${idPrefix}-exclskills-${revision}`}
+          onBlur={(e) => {
+            const next = splitList(e.target.value);
+            if (joinList(next) !== joinList(values.excludeSkills)) {
+              onChange({ excludeSkills: next.length ? next : undefined });
+            }
+          }}
+        />
+      </div>
+      <div>
+        <label style={{ display: "block", fontSize: 11, color: "#55575c", marginBottom: 2 }}>
+          Copy Input Files into Workspace
+        </label>
+        <input
+          className="lab-input"
+          placeholder="Absolute file paths, comma-separated"
+          defaultValue={joinList(values.copyFiles)}
+          key={`${idPrefix}-copyfiles-${revision}`}
+          onBlur={(e) => {
+            const next = splitList(e.target.value);
+            if (joinList(next) !== joinList(values.copyFiles)) {
+              onChange({ copyFiles: next.length ? next : undefined });
+            }
+          }}
+        />
+      </div>
+      <div>
+        <label style={{ display: "block", fontSize: 11, color: "#55575c", marginBottom: 2 }}>
+          Extra Writable Directories
+        </label>
+        <input
+          className="lab-input"
+          placeholder="Extra writable paths, comma-separated"
+          defaultValue={joinList(values.extraWritableDirs)}
+          key={`${idPrefix}-extrawrite-${revision}`}
+          onBlur={(e) => {
+            const next = splitList(e.target.value);
+            if (joinList(next) !== joinList(values.extraWritableDirs)) {
+              onChange({ extraWritableDirs: next.length ? next : undefined });
+            }
+          }}
+        />
+      </div>
+      <div style={{ display: "flex", alignItems: "center", gap: 14, paddingTop: 14 }}>
+        <label style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12, cursor: "pointer" }}>
+          <input
+            type="checkbox"
+            checked={Boolean(values.noSkills)}
+            onChange={(e) => onChange({ noSkills: e.target.checked || undefined })}
+          />
+          Disable all Skills
+        </label>
+        <label style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12, cursor: "pointer" }}>
+          <input
+            type="checkbox"
+            checked={Boolean(values.allowInstalls)}
+            onChange={(e) => onChange({ allowInstalls: e.target.checked || undefined })}
+          />
+          Allow installs
+        </label>
+      </div>
+    </div>
+  );
+}
+
 export function LabPlanView({
   detail,
   catalog,
@@ -52,6 +216,9 @@ export function LabPlanView({
   const [running, setRunning] = useState(false);
   const [editingDerivedItemId, setEditingDerivedItemId] = useState<string | null>(null);
   const [derivedDraft, setDerivedDraft] = useState<LabDerivedContext | null>(null);
+  const [nativeEntries, setNativeEntries] = useState<LabNativeHistoryItem[]>([]);
+  const [nativeAttachmentCount, setNativeAttachmentCount] = useState(0);
+  const [showToolEntries, setShowToolEntries] = useState(false);
   const [loadingSourceForEdit, setLoadingSourceForEdit] = useState(false);
 
   const commitPlan = async (patch: { base?: Partial<LabRunBaseConfig>; items?: LabPlanItem[] }) => {
@@ -66,7 +233,9 @@ export function LabPlanView({
       const e = err as Error & { code?: string; current?: LabPlan };
       if (e.code === "PLAN_REVISION_CONFLICT" && e.current) {
         onPlanUpdated(e.current);
-        onError("The plan was updated elsewhere (e.g. by an agent). Refreshed to the latest revision — please re-apply your edit.");
+        onError(
+          "The plan was updated elsewhere (e.g. by an agent). Refreshed to the latest revision — please re-apply your edit.",
+        );
       } else {
         onError(e.message || String(err));
       }
@@ -130,6 +299,54 @@ export function LabPlanView({
 
   const openDerivedEditor = async (item: LabPlanItem) => {
     setEditingDerivedItemId(item.id);
+    setShowToolEntries(false);
+    setNativeEntries([]);
+    setNativeAttachmentCount(0);
+
+    const mat = item.materialId ? meta.materials.find((m) => m.id === item.materialId) : undefined;
+    const sp = mat && item.startPointId ? mat.startPoints.find((s) => s.id === item.startPointId) : undefined;
+
+    if (mat && sp?.rowId) {
+      setLoadingSourceForEdit(true);
+      try {
+        const inspected = await fetchProfileNativeHistory(mat.profile, mat.sessionId, {
+          rowId: sp.rowId,
+          mode: sp.mode,
+        });
+        setNativeEntries(inspected.entries);
+        setNativeAttachmentCount(
+          (inspected.trigger?.attachmentPaths?.length ?? 0) + (inspected.trigger?.inlineImages?.length ?? 0),
+        );
+        const existing = item.derivedContext;
+        const triggerText =
+          item.prompt ||
+          existing?.prompt ||
+          (sp.mode === "before_user" ? inspected.trigger?.text : plan.base.prompt) ||
+          "";
+        setDerivedDraft({
+          kind: "edited_context",
+          nativeEdits: existing?.nativeEdits ? [...existing.nativeEdits] : [],
+          priorMessages: existing?.priorMessages ? [...existing.priorMessages] : [],
+          prompt: triggerText,
+          inspirationNote:
+            existing?.inspirationNote ||
+            `Non-destructive fork of [${mat.profile}] ${mat.title || mat.sessionId} @ ${sp.rowId}`,
+          copyFiles: existing?.copyFiles,
+          referencePaths: existing?.referencePaths,
+        });
+      } catch (err) {
+        onError(err instanceof Error ? err.message : String(err));
+        setDerivedDraft(
+          item.derivedContext
+            ? { ...item.derivedContext, priorMessages: [...(item.derivedContext.priorMessages ?? [])] }
+            : { kind: "edited_context", priorMessages: [], prompt: item.prompt || plan.base.prompt || "" },
+        );
+      } finally {
+        setLoadingSourceForEdit(false);
+      }
+      return;
+    }
+
     if (item.derivedContext) {
       setDerivedDraft({
         ...item.derivedContext,
@@ -137,42 +354,26 @@ export function LabPlanView({
       });
       return;
     }
-    // Load real source conversation messages up to the start point so user can lightly edit or rewrite
-    const mat = item.materialId ? meta.materials.find((m) => m.id === item.materialId) : undefined;
-    const sp = mat && item.startPointId ? mat.startPoints.find((s) => s.id === item.startPointId) : undefined;
-    if (mat && sp?.rowId) {
-      setLoadingSourceForEdit(true);
-      try {
-        const read = await fetchProfileSessionDetail(mat.profile, mat.sessionId, { full: true });
-        const idx = read.rows.findIndex((r) => r.row === sp.rowId);
-        const priorRows = idx >= 0 ? (sp.mode === "before_user" ? read.rows.slice(0, idx) : read.rows.slice(0, idx + 1)) : [];
-        const priorMessages: LabDerivedMessage[] = priorRows.map((r, i) => ({
-          id: `dm-${i}`,
-          role: r.role === "user" ? "user" : "assistant",
-          content: r.fullText ?? r.text,
-          sourceRowId: r.row,
-        }));
-        const trigger =
-          item.prompt ||
-          (sp.mode === "before_user" && idx >= 0 ? read.rows[idx].fullText ?? read.rows[idx].text : plan.base.prompt || "");
-        setDerivedDraft({
-          kind: "edited_context",
-          priorMessages,
-          prompt: trigger,
-          inspirationNote: `Derived from [${mat.profile}] ${mat.title || mat.sessionId} @ ${sp.rowId}`,
-        });
-      } catch (err) {
-        onError(err instanceof Error ? err.message : String(err));
-        setDerivedDraft({ kind: "edited_context", priorMessages: [], prompt: item.prompt || plan.base.prompt || "" });
-      } finally {
-        setLoadingSourceForEdit(false);
-      }
-      return;
-    }
+
     setDerivedDraft({
       kind: "edited_context",
       priorMessages: [],
       prompt: item.prompt || plan.base.prompt || "",
+    });
+  };
+
+  const setNativeEdit = (op: LabNativeHistoryEditOp) => {
+    setDerivedDraft((d) => {
+      if (!d) return d;
+      const filtered = (d.nativeEdits ?? []).filter((e) => e.entryId !== op.entryId);
+      return { ...d, nativeEdits: [...filtered, op] };
+    });
+  };
+
+  const clearNativeEdit = (entryId: string) => {
+    setDerivedDraft((d) => {
+      if (!d) return d;
+      return { ...d, nativeEdits: (d.nativeEdits ?? []).filter((e) => e.entryId !== entryId) };
     });
   };
 
@@ -185,6 +386,7 @@ export function LabPlanView({
     }));
     setEditingDerivedItemId(null);
     setDerivedDraft(null);
+    setNativeEntries([]);
   };
 
   const handleRunAll = async (itemIds?: string[]) => {
@@ -211,6 +413,10 @@ export function LabPlanView({
   const allStartPoints = meta.materials.flatMap((m) =>
     m.startPoints.map((sp) => ({ material: m, startPoint: sp })),
   );
+
+  const toolEntryCount = nativeEntries.filter(
+    (e) => e.kind === "tool_call" || e.kind === "tool_result" || e.kind === "compaction",
+  ).length;
 
   return (
     <div className="lab-scroll">
@@ -253,7 +459,7 @@ export function LabPlanView({
                 value={plan.base.profile}
                 onChange={(e) => void commitPlan({ base: { profile: e.target.value as LabProfileId } })}
               >
-                <option value="isolated">Isolated (recommended)</option>
+                <option value="isolated">Isolated (auto-starts headless if offline)</option>
                 <option value="daily">Daily</option>
               </select>
             </div>
@@ -357,6 +563,17 @@ export function LabPlanView({
               }}
             />
           </div>
+          <details open={hasAdvancedOverrides(plan.base)} style={{ marginTop: 10 }}>
+            <summary style={{ cursor: "pointer", fontSize: 12, color: "#55575c", fontWeight: 500 }}>
+              ALTTHEORY.md (E1), Skill Isolation (E2) &amp; Workspace Scope
+            </summary>
+            <AdvancedConditionFields
+              idPrefix={`${meta.id}-base`}
+              revision={plan.revision}
+              values={plan.base}
+              onChange={(patch) => void commitPlan({ base: patch })}
+            />
+          </details>
         </div>
 
         {/* Add Condition Bar */}
@@ -412,7 +629,11 @@ export function LabPlanView({
                   />
                   {item.derivedContext ? (
                     <span className="lab-badge">
-                      {item.derivedContext.kind === "edited_context" ? "Edited context" : item.derivedContext.kind}
+                      {item.derivedContext.nativeEdits?.length
+                        ? `Native fork (${item.derivedContext.nativeEdits.length} edits)`
+                        : item.derivedContext.kind === "edited_context"
+                          ? "Edited context"
+                          : item.derivedContext.kind}
                     </span>
                   ) : item.materialId ? (
                     <span className="lab-badge">Fork</span>
@@ -518,15 +739,33 @@ export function LabPlanView({
                   }
                 }}
               />
+
+              <details open={hasAdvancedOverrides(item.overrides)} style={{ marginTop: 8 }}>
+                <summary style={{ cursor: "pointer", fontSize: 11.5, color: "#55575c" }}>
+                  Condition E1 / E2 &amp; Scope Overrides
+                  {hasAdvancedOverrides(item.overrides) ? " (active)" : ""}
+                </summary>
+                <AdvancedConditionFields
+                  idPrefix={item.id}
+                  revision={plan.revision}
+                  values={item.overrides ?? {}}
+                  onChange={(patch) =>
+                    handleUpdateItem(item.id, (it) => ({
+                      ...it,
+                      overrides: { ...it.overrides, ...patch },
+                    }))
+                  }
+                />
+              </details>
             </div>
           ))
         )}
       </div>
 
-      {/* Derived Context Editor Modal */}
+      {/* Non-Destructive Derived Context Editor Modal */}
       {editingDerivedItemId && derivedDraft ? (
         <div className="lab-modal-backdrop" onClick={() => setEditingDerivedItemId(null)}>
-          <div className="lab-modal" style={{ width: "min(780px, 94vw)" }} onClick={(e) => e.stopPropagation()}>
+          <div className="lab-modal" style={{ width: "min(820px, 94vw)" }} onClick={(e) => e.stopPropagation()}>
             <div className="lab-modal-head">
               <span>Edit Derived Context</span>
               <button type="button" className="lab-btn ghost sm" onClick={() => setEditingDerivedItemId(null)}>
@@ -535,16 +774,117 @@ export function LabPlanView({
             </div>
             <div className="lab-modal-body">
               {derivedDraft.inspirationNote ? (
-                <div style={{ fontSize: 12, color: "#55575c", marginBottom: 10 }}>
-                  {derivedDraft.inspirationNote}
-                </div>
+                <div style={{ fontSize: 12, color: "#55575c", marginBottom: 10 }}>{derivedDraft.inspirationNote}</div>
               ) : null}
               {loadingSourceForEdit ? (
-                <div className="lab-empty">Loading source turns…</div>
+                <div className="lab-empty">Loading full native branch history…</div>
               ) : (
                 <>
+                  {/* Native Branch History (Non-Destructive) */}
+                  {nativeEntries.length > 0 && Array.isArray(derivedDraft.nativeEdits) ? (
+                    <div style={{ marginBottom: 14 }}>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+                        <strong style={{ fontSize: 12.5 }}>
+                          Native Branch History ({nativeEntries.length} entries — untouched tool calls, attachments &amp; compactions are preserved verbatim)
+                        </strong>
+                        {toolEntryCount > 0 ? (
+                          <button
+                            type="button"
+                            className="lab-btn ghost sm"
+                            onClick={() => setShowToolEntries((v) => !v)}
+                          >
+                            {showToolEntries ? "Hide" : "Show"} tool calls &amp; compactions ({toolEntryCount})
+                          </button>
+                        ) : null}
+                      </div>
+                      {nativeEntries
+                        .filter((e) =>
+                          showToolEntries ? true : e.kind === "user" || e.kind === "assistant",
+                        )
+                        .map((entry) => {
+                          const editOp = (derivedDraft.nativeEdits ?? []).find((op) => op.entryId === entry.entryId);
+                          const isDeleted = editOp?.op === "delete";
+                          const currentText = editOp?.op === "replace_text" ? editOp.text : entry.text;
+                          return (
+                            <div
+                              key={entry.entryId}
+                              className="lab-card"
+                              style={{
+                                padding: 10,
+                                opacity: isDeleted ? 0.45 : 1,
+                                background: entry.kind === "tool_call" || entry.kind === "tool_result" ? "#fafafa" : "#fff",
+                              }}
+                            >
+                              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
+                                <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
+                                  <strong>{entry.role}</strong>
+                                  {entry.toolName ? <span className="lab-badge">{entry.toolName}</span> : null}
+                                  {entry.toolNames?.length ? (
+                                    <span className="lab-badge">tools: {entry.toolNames.join(", ")}</span>
+                                  ) : null}
+                                  {entry.hasAttachments ? (
+                                    <span className="lab-badge">
+                                      {entry.attachmentPaths.length + entry.imageCount} attachment(s) preserved
+                                    </span>
+                                  ) : null}
+                                  {editOp ? (
+                                    <span className="lab-badge" style={{ background: "#fef3c7", color: "#92400e" }}>
+                                      {editOp.op === "delete" ? "deleted" : "edited"}
+                                    </span>
+                                  ) : null}
+                                </div>
+                                <div style={{ display: "flex", gap: 6 }}>
+                                  {editOp ? (
+                                    <button
+                                      type="button"
+                                      className="lab-btn ghost sm"
+                                      onClick={() => clearNativeEdit(entry.entryId)}
+                                    >
+                                      Revert
+                                    </button>
+                                  ) : null}
+                                  {!isDeleted ? (
+                                    <button
+                                      type="button"
+                                      className="lab-btn ghost sm"
+                                      onClick={() => setNativeEdit({ entryId: entry.entryId, op: "delete" })}
+                                    >
+                                      Delete
+                                    </button>
+                                  ) : null}
+                                </div>
+                              </div>
+                              {!isDeleted ? (
+                                entry.editable ? (
+                                  <textarea
+                                    className="lab-textarea"
+                                    rows={3}
+                                    value={currentText}
+                                    onChange={(e) =>
+                                      setNativeEdit({
+                                        entryId: entry.entryId,
+                                        op: "replace_text",
+                                        text: e.target.value,
+                                      })
+                                    }
+                                  />
+                                ) : (
+                                  <div style={{ fontSize: 12, color: "#55575c", whiteSpace: "pre-wrap" }}>
+                                    {entry.text.slice(0, 260) || `[${entry.kind}]`}
+                                  </div>
+                                )
+                              ) : null}
+                            </div>
+                          );
+                        })}
+                    </div>
+                  ) : null}
+
+                  {/* Scratch / Appended Prior Turns */}
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
-                    <strong style={{ fontSize: 12.5 }}>Prior Turns ({derivedDraft.priorMessages?.length ?? 0})</strong>
+                    <strong style={{ fontSize: 12.5 }}>
+                      {nativeEntries.length > 0 ? "Appended Turns" : "Prior Turns"} ({derivedDraft.priorMessages?.length ?? 0})
+                    </strong>
                     <button
                       type="button"
                       className="lab-btn sm"
@@ -620,7 +960,14 @@ export function LabPlanView({
                     </div>
                   ))}
                   <div style={{ marginTop: 12 }}>
-                    <strong style={{ display: "block", fontSize: 12.5, marginBottom: 4 }}>Triggering User Prompt</strong>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
+                      <strong style={{ fontSize: 12.5 }}>Triggering User Prompt</strong>
+                      {nativeAttachmentCount > 0 ? (
+                        <span className="lab-badge" style={{ background: "#eff6ff", color: "#1d4ed8" }}>
+                          +{nativeAttachmentCount} original attachment(s) will be replayed
+                        </span>
+                      ) : null}
+                    </div>
                     <textarea
                       className="lab-textarea"
                       rows={4}
@@ -628,16 +975,16 @@ export function LabPlanView({
                       onChange={(e) => setDerivedDraft((d) => (d ? { ...d, prompt: e.target.value } : d))}
                     />
                   </div>
-                  <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 14 }}>
-                    <button type="button" className="lab-btn ghost" onClick={() => setEditingDerivedItemId(null)}>
-                      Cancel
-                    </button>
-                    <button type="button" className="lab-btn primary" onClick={saveDerivedDraft}>
-                      Save Derived Context
-                    </button>
-                  </div>
                 </>
               )}
+            </div>
+            <div className="lab-modal-foot">
+              <button type="button" className="lab-btn" onClick={() => setEditingDerivedItemId(null)}>
+                Cancel
+              </button>
+              <button type="button" className="lab-btn primary" onClick={saveDerivedDraft}>
+                Save Derived Context
+              </button>
             </div>
           </div>
         </div>

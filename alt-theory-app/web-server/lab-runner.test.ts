@@ -7,14 +7,18 @@ import { CURRENT_SESSION_VERSION, SessionManager } from "@earendil-works/pi-codi
 import { createSessionDirs } from "../core/data-dir.js";
 import {
   buildDraftSettings,
+  buildNeutralSessionTitle,
   discoverWorkspaceArtifacts,
   materializeExecutionForItem,
+  snapshotWorkspaceFiles,
 } from "./lab-runner.js";
+import { ExperimentService } from "./lab-store.js";
 import { ProfileBridge } from "./profile-bridge.js";
 import {
-  readSessionBoundaryEvents,
+  inspectNativeBranchHistory,
   writeSeededPiSessionFile,
 } from "./session-history-seed.js";
+import { readScopedAutoAuditEvents } from "./session-security-audit.js";
 import type { LabPlanItem } from "./lab-types.js";
 
 function withTempDir<T>(fn: (dir: string) => T | Promise<T>): Promise<T> {
@@ -278,6 +282,125 @@ describe("LabRunner unified execution, real forking & E1/E2/scoped-auto", () => 
     assert.equal(settings.workspacePrimaryDir, "D:\\attempt\\workspace");
   });
 
+  it("applies non-destructive nativeEdits without dropping untouched tool calls or tool results", async () => {
+    await withTempDir((dir) => {
+      const dailyDir = join(dir, "daily");
+      mkdirSync(dailyDir, { recursive: true });
+      createFakePersistedSession(dailyDir, "sess-native-edit");
+      const bridge = new ProfileBridge({ daily: dailyDir, isolated: join(dir, "iso") });
+
+      const inspected = inspectNativeBranchHistory({
+        sourceDataDir: dailyDir,
+        sourceSessionId: "sess-native-edit",
+        rowId: "e5",
+        mode: "before_user",
+      });
+      assert.equal(inspected.entries.length, 4);
+      assert.equal(inspected.entries[2].kind, "tool_result");
+
+      const item: LabPlanItem = {
+        id: "edit-1",
+        label: "Light edit",
+        enabled: true,
+        overrides: {},
+        derivedContext: {
+          kind: "edited_context",
+          nativeEdits: [{ entryId: "e1", op: "replace_text", text: "Read notes.md and list 3 bullets." }],
+          prompt: "Now draft a 50-word abstract.",
+        },
+        createdAt: "",
+        updatedAt: "",
+      };
+      const res = materializeExecutionForItem({
+        item,
+        material: { profile: "daily", sessionId: "sess-native-edit" },
+        startPoint: { rowId: "e5", mode: "before_user" },
+        profiles: bridge,
+      });
+      assert.ok(res.seedHistory);
+      assert.equal(res.seedHistory.entries.length, 4);
+      const seeded = writeSeededPiSessionFile({
+        piSessionDir: join(dir, "out-pi"),
+        cwd: dir,
+        seedHistory: res.seedHistory,
+      });
+      const ctx = SessionManager.open(seeded.sessionFile).buildSessionContext();
+      assert.equal(ctx.messages.length, 4);
+      // Edited first user message, but untouched toolCall (e2) and toolResult (e3) survived verbatim!
+      assert.equal(ctx.messages[1].role, "assistant");
+      assert.equal(ctx.messages[2].role, "toolResult");
+    });
+  });
+
+  it("preserves original attachments and inline images on before_user retry and fails loudly on missing rowId", async () => {
+    await withTempDir((dir) => {
+      const dailyDir = join(dir, "daily");
+      const dirs = createSessionDirs(dailyDir, "sess-attach");
+      const ts = "2026-12-22T01:00:00.000Z";
+      const piFile = join(dirs.piSessionDir, "2026-12-22T01-00-00-000Z_att.jsonl");
+      const entries = [
+        { type: "session", version: CURRENT_SESSION_VERSION, id: "att", timestamp: ts, cwd: dirs.sessionCwd },
+        {
+          type: "message",
+          id: "u1",
+          parentId: null,
+          timestamp: ts,
+          message: {
+            role: "user",
+            content: [
+              { type: "text", text: "Review this draft.\n\n(Attachments: D:\\docs\\paper.pdf, D:\\docs\\data.csv)" },
+              { type: "image", mimeType: "image/png", data: "iVBORw0KGgo=" },
+            ],
+            timestamp: 1000,
+          },
+        },
+      ];
+      writeFileSync(piFile, entries.map((e) => JSON.stringify(e)).join("\n") + "\n", "utf-8");
+      writeFileSync(
+        join(dirs.recordsDir, "session.json"),
+        JSON.stringify({ schemaVersion: 1, recordType: "session", recordModel: "v0.4", sessionId: "sess-attach", createdAt: ts, mode: "work" }),
+      );
+      writeFileSync(
+        join(dirs.recordsDir, "assembly-manifest.json"),
+        JSON.stringify({ sessionId: "sess-attach", createdAt: ts, openedFrom: "new", piSessionFile: piFile, recordsDir: dirs.recordsDir, sessionRoot: dirs.sessionRoot, workspace: { primaryDir: dirs.sessionCwd } }),
+      );
+
+      const bridge = new ProfileBridge({ daily: dailyDir, isolated: join(dir, "iso") });
+      const res = materializeExecutionForItem({
+        item: { id: "i-att", label: "Retry", enabled: true, overrides: {}, createdAt: "", updatedAt: "" },
+        material: { profile: "daily", sessionId: "sess-attach" },
+        startPoint: { rowId: "u1", mode: "before_user" },
+        profiles: bridge,
+      });
+      assert.equal(res.prompt, "Review this draft.");
+      assert.deepEqual(res.attachmentPaths, ["D:\\docs\\paper.pdf", "D:\\docs\\data.csv"]);
+      assert.equal(res.inlineImages.length, 1);
+      assert.equal(res.inlineImages[0].mimeType, "image/png");
+
+      // Missing rowId must throw loudly — never silent blank fallback
+      assert.throws(() => {
+        materializeExecutionForItem({
+          item: { id: "i-miss", label: "Missing", enabled: true, overrides: {}, createdAt: "", updatedAt: "" },
+          material: { profile: "daily", sessionId: "sess-attach" },
+          startPoint: { rowId: "nonexistent-row", mode: "before_user" },
+          profiles: bridge,
+        });
+      }, /not found/i);
+    });
+  });
+
+  it("uses neutral workspace paths and neutral session titles (zero eval leakage)", async () => {
+    await withTempDir((dir) => {
+      const store = new ExperimentService(join(dir, "experiments"), join(dir, "workspaces"));
+      const ws = store.attemptWorkspaceDir("exp-test", "att-12345678");
+      const relWs = ws.slice(dir.length);
+      assert.doesNotMatch(relWs, /experiment|attempt|eval|lab/i);
+      const title = buildNeutralSessionTitle("Summarize the housing policy draft");
+      assert.equal(title, "Summarize the housing policy draft");
+      assert.doesNotMatch(title, /experiment|condition|baseline/i);
+    });
+  });
+
   it("reads quiet scoped-auto boundary events from session security-audit.jsonl", async () => {
     await withTempDir((dir) => {
       const dirs = createSessionDirs(dir, "sess-audit-1");
@@ -290,28 +413,36 @@ describe("LabRunner unified execution, real forking & E1/E2/scoped-auto", () => 
         ].join("\n") + "\n",
         "utf-8",
       );
-      const events = readSessionBoundaryEvents(dir, "sess-audit-1");
+      const events = readScopedAutoAuditEvents(dir, "sess-audit-1");
       assert.equal(events.length, 2);
       assert.equal(events[0].rule, "scoped-auto-install");
       assert.equal(events[1].rule, "scoped-auto-out-of-scope");
     });
   });
 
-  it("discovers and ranks deliverable artifacts (html > svg > markdown > text)", async () => {
+  it("excludes pre-copied input files from output artifacts via baseline diff", async () => {
     await withTempDir((dir) => {
       mkdirSync(join(dir, ".hidden"), { recursive: true });
       writeFileSync(join(dir, ".hidden", "secret.txt"), "skip", "utf-8");
+      writeFileSync(join(dir, "input-brief.md"), "# Input", "utf-8");
+
+      const { baseline, records } = snapshotWorkspaceFiles(dir);
+      assert.equal(records.length, 1);
+      assert.equal(records[0].relativePath, "input-brief.md");
+
+      // Agent writes new deliverables after baseline snapshot
       writeFileSync(join(dir, "notes.txt"), "hello", "utf-8");
       writeFileSync(join(dir, "report.md"), "# Report", "utf-8");
       writeFileSync(join(dir, "diagram.svg"), "<svg/>", "utf-8");
       writeFileSync(join(dir, "index.html"), "<html></html>", "utf-8");
 
-      const artifacts = discoverWorkspaceArtifacts(dir);
+      const artifacts = discoverWorkspaceArtifacts(dir, baseline);
       assert.equal(artifacts.length, 4);
       assert.equal(artifacts[0].relativePath, "index.html");
       assert.equal(artifacts[1].relativePath, "diagram.svg");
       assert.equal(artifacts[2].relativePath, "report.md");
       assert.equal(artifacts[3].relativePath, "notes.txt");
+      assert.ok(!artifacts.some((a) => a.relativePath === "input-brief.md"));
     });
   });
 });

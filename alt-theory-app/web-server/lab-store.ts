@@ -5,7 +5,10 @@
  *   - experiment.json : title, description, curated materials & candidate start points
  *   - plan.json       : co-edited run arrangement with monotonic `revision` CAS lock
  *   - runs.jsonl      : append-only attempt lifecycle & boundary event log
- *   - runs/<attemptId>/workspace/ : isolated per-attempt output workspace
+ *
+ * Isolated attempt workspaces live in a separate neutral directory
+ * (~/.alt-theory/workspaces/work-<id>/) so tested agents never see
+ * "experiments", "runs", or "attempt" in their working path.
  */
 
 import { randomBytes } from "node:crypto";
@@ -20,7 +23,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import type {
   LabAttempt,
   LabBoundaryEvent,
@@ -113,9 +116,18 @@ export class ExperimentService {
     return join(this.rootDir, this.assertExpId(expId));
   }
 
-  attemptWorkspaceDir(expId: string, attemptId: string): string {
+  /**
+   * Neutral per-run working directory outside ~/.alt-theory/experiments/ so
+   * the tested agent never encounters "experiments", "runs", or "attempt" in
+   * its cwd or file paths.
+   */
+  attemptWorkspaceDir(_expId: string, attemptId: string): string {
     if (!VALID_EXP_ID.test(attemptId)) throw new Error(`Invalid attempt ID: ${attemptId}`);
-    return join(this.expDir(expId), "runs", attemptId, "workspace");
+    const suffix = attemptId.replace(/^att-/, "");
+    const neutralRoot = resolve(
+      process.env.ALT_THEORY_WORKSPACES_DIR || join(dirname(this.rootDir), "workspaces"),
+    );
+    return join(neutralRoot, `work-${suffix}`);
   }
 
   /** Serialize mutations per experiment to avoid intra-process races. */
