@@ -3673,7 +3673,7 @@ function assembleAltTheoryServer(
     wss,
     flushPendingAgentMailOnExit: () => sessionService.flushPendingAgentMailOnExit(),
     shutdown,
-    refreshLocalHistory: () => history.refresh(),
+    refreshLocalHistory: () => history.refresh(true),
     // Called in-process by the desktop shell. The HTTP API uses session-scoped addresses.
     desktopFiles: {
       locate(paths: string[]) {

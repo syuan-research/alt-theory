@@ -81,7 +81,8 @@ export async function sessions(dataDir: string, flags: Flags, query = "") {
     const found = client
       ? await client.request<HistorySearchResult>("/history/search", "POST", { ...input, wait },
         AbortSignal.timeout(wait ? 120_000 : 10_000))
-      : await withOfflineHistory(dataDir, (history) => history.search(input, { wait: true, signal: AbortSignal.timeout(120_000) }));
+      : await withOfflineHistory(dataDir, (history) => history.search(input, { wait, offline: true,
+        signal: AbortSignal.timeout(wait ? 120_000 : 10_000) }));
     const prefix = commandPrefix(flags);
     const hits = found.matches.flatMap((group) => group.hits.map((hit) => ({
       ...hit, read: prefix + " read " + quote(hit.reference),

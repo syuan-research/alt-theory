@@ -141,10 +141,15 @@ manual import stays available.
 The disposable index under `<dataDir>/cache` contains message bodies, titles
 and native collection text. It uses FTS5 trigram with literal verification,
 including a scan of cached text for terms shorter than three characters.
-The worker processes changed conversations, excluding tool output and
-thinking from search. A separate SQLite lease gives each profile one index
-writer. Known references read original records. The worker refreshes on
-search, desktop resume, and a background interval while the desktop is open.
+The worker compares searchable rows with the cached version and writes content
+changes only. Tool output and thinking stay outside search. A separate SQLite
+lease gives each profile one index writer. Scope filters select conversations
+in SQLite before body matching. Known references read original records.
+Desktop indexing uses conversation notifications and filesystem events, checks
+for newly available roots, and periodically reconciles against disk. Searches
+prioritize the requested sources while the index is building. Offline searches
+commit the work completed so far and report coverage. Use `--wait-index` when
+the current search needs full coverage.
 Use `alt-theory wait <sessionId> --run-id <runId>` after a timeout. A successful
 run with final text can write `--out` atomically, after the run settles.
 

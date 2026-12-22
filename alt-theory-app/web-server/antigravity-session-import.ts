@@ -356,11 +356,20 @@ function previewTranscript(path: string): TranscriptRow[] {
   }
 }
 
-export function discoverAntigravitySessions(
-  roots = process.env.ANTIGRAVITY_DATA_DIR?.trim()
+export function defaultAntigravityDataDirs() {
+  return process.env.ANTIGRAVITY_DATA_DIR?.trim()
     ? [resolve(process.env.ANTIGRAVITY_DATA_DIR.trim())]
-    : ["antigravity-cli", "antigravity", "antigravity-acp"].map((dir) => join(homedir(), ".gemini", dir)),
-): ImportDiscoveredSession[] {
+    : ["antigravity-cli", "antigravity", "antigravity-acp"].map((dir) => join(homedir(), ".gemini", dir));
+}
+
+const trajectoryListings = new Map<string, { revision: string; title: string; workspace?: string; projectId: string; preview: string; createdAt: number }>();
+
+export function discoverAntigravitySessions(roots = defaultAntigravityDataDirs()): ImportDiscoveredSession[] {
+  return [...new Map([...iterateAntigravitySessions(roots)].map((item) => [item.sourceSessionId, item])).values()]
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+export function* iterateAntigravitySessions(roots = defaultAntigravityDataDirs()): Iterable<ImportDiscoveredSession> {
   const found = new Map<string, ImportDiscoveredSession>();
   for (const root of roots) {
     const conversations = join(root, "conversations");
@@ -387,23 +396,33 @@ export function discoverAntigravitySessions(
         let title = readText(summary?.Title);
         let preview = readText(summary?.Preview);
         if (native) {
-          const db = new DatabaseSync(sourceStore, { readOnly: true });
-          try {
-            const meta = proto(databaseMetadata(db));
-            if (fieldText(meta, 5) || blobs(meta, 8).length) continue;
-            workspace = blobs(meta, 7).map((uri) => workspacePath(uri.toString("utf8"))).find(Boolean) ??
-              blobs(meta, 1).map((value) => workspacePath(fieldText(proto(value), 1))).find(Boolean) ?? workspace;
-            projectId = fieldText(meta, 18) || projectId;
-            createdAt = protoTime(nested(meta, 2)) ?? createdAt;
-            const firstUser = db.prepare("SELECT * FROM steps WHERE step_type = 14 ORDER BY idx LIMIT 1").get();
-            const firstReply = db.prepare("SELECT 1 FROM steps WHERE step_type IN (2, 15) LIMIT 1").get();
-            if (!firstUser || !firstReply) continue;
-            if (!preview) preview = nativeUserText(nested(proto(firstUser.step_payload as Uint8Array), 19));
-            if (!title) {
+          let saved = trajectoryListings.get(sourceStore);
+          if (saved?.revision !== stat.version) {
+            const db = new DatabaseSync(sourceStore, { readOnly: true });
+            try {
+              const meta = proto(databaseMetadata(db));
+              if (fieldText(meta, 5) || blobs(meta, 8).length) continue;
+              const firstUser = db.prepare("SELECT * FROM steps WHERE step_type = 14 ORDER BY idx LIMIT 1").get();
+              const firstReply = db.prepare("SELECT 1 FROM steps WHERE step_type IN (2, 15) LIMIT 1").get();
+              if (!firstUser || !firstReply) continue;
               const checkpoint = db.prepare("SELECT step_payload FROM steps WHERE step_type = 23 ORDER BY idx DESC LIMIT 1").get();
-              title = fieldText(nested(proto(checkpoint?.step_payload as Uint8Array | undefined), 30), 10);
-            }
-          } finally { db.close(); }
+              saved = {
+                revision: stat.version,
+                workspace: blobs(meta, 7).map((uri) => workspacePath(uri.toString("utf8"))).find(Boolean) ??
+                  blobs(meta, 1).map((value) => workspacePath(fieldText(proto(value), 1))).find(Boolean),
+                projectId: fieldText(meta, 18), createdAt: protoTime(nested(meta, 2)) ?? createdAt,
+                title: fieldText(nested(proto(checkpoint?.step_payload as Uint8Array | undefined), 30), 10),
+                preview: nativeUserText(nested(proto(firstUser.step_payload as Uint8Array), 19)).slice(0, 240),
+              };
+              if (trajectoryListings.size >= 4096) trajectoryListings.delete(trajectoryListings.keys().next().value!);
+              trajectoryListings.set(sourceStore, saved);
+            } finally { db.close(); }
+          }
+          workspace = saved.workspace ?? workspace;
+          projectId = saved.projectId || projectId;
+          createdAt = saved.createdAt;
+          preview ||= saved.preview;
+          title ||= saved.title;
         } else if (!preview) {
           const rows = previewTranscript(sourceStore);
           if (!rows.some((row) => row.type === "USER_INPUT")) continue;
@@ -425,12 +444,12 @@ export function discoverAntigravitySessions(
           createdAt: new Date(createdAt).toISOString(), updatedAt: new Date(updatedAt).toISOString(),
           messageCount: null, preview: preview.trim().slice(0, 240),
         });
+        yield found.get(id)!;
       } catch {
         // The saved catalog, database, and logs are updated independently.
       }
     }
   }
-  return [...found.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
 function refused(record: string, reason: string): ImportRefusalError {

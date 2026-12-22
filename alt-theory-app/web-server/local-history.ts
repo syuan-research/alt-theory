@@ -12,14 +12,14 @@ export interface HistoryWorkerConfig {
 }
 
 type Operation =
-  | { type: "query"; query: HistoryQuery; wait: boolean }
+  | { type: "query"; query: HistoryQuery; wait: boolean; offline: boolean }
   | { type: "read"; ref: HistoryRef; options: ReadOptions };
 
 export type HistoryWorkerRequest =
   | (Operation & { id: number; cancel?: SharedArrayBuffer })
   | { type: "configure"; external: boolean; background: boolean }
-  | { type: "refresh"; sources: readonly HistorySource[] }
-  | { type: "dirty"; sessionId: string };
+  | { type: "refresh"; sources: readonly HistorySource[]; resume: boolean }
+  | { type: "dirty"; sessionIds: string[] };
 
 export interface HistoryReadResult {
   session: HistorySession;
@@ -37,6 +37,8 @@ export class LocalHistory {
   private stopObserving?: () => void;
   private background = false;
   private closing?: Promise<number>;
+  private dirty = new Set<string>();
+  private dirtyTimer?: NodeJS.Timeout;
 
   constructor(private readonly config: HistoryWorkerConfig) {}
 
@@ -90,8 +92,10 @@ export class LocalHistory {
     }
   }
 
-  search(query: HistoryQuery, options: { signal?: AbortSignal; wait?: boolean } = {}) {
-    return this.call<HistorySearchResult>({ type: "query", query, wait: options.wait ?? false }, options.signal);
+  search(query: HistoryQuery, options: { signal?: AbortSignal; wait?: boolean; offline?: boolean } = {}) {
+    return this.call<HistorySearchResult>({
+      type: "query", query, wait: options.wait ?? false, offline: options.offline ?? false,
+    }, options.signal);
   }
 
   read(ref: HistoryRef, options: ReadOptions, signal?: AbortSignal) {
@@ -104,10 +108,10 @@ export class LocalHistory {
     return external;
   }
 
-  refresh() {
+  refresh(resume = false) {
     if (!this.background) return;
     const worker = this.getWorker();
-    worker.postMessage({ type: "refresh", sources: this.configure() ? HISTORY_SOURCES : ["alt-theory"] });
+    worker.postMessage({ type: "refresh", sources: this.configure() ? HISTORY_SOURCES : ["alt-theory"], resume });
   }
 
   startBackground() {
@@ -118,13 +122,21 @@ export class LocalHistory {
     this.poll = setInterval(() => this.refresh(), 45_000);
     this.poll.unref();
     this.stopObserving = observeSessionCatalogChanges(this.config.dataDir, (sessionId) => {
-      this.worker?.postMessage({ type: "dirty", sessionId });
+      this.dirty.add(sessionId);
+      if (this.dirtyTimer) return;
+      this.dirtyTimer = setTimeout(() => {
+        this.dirtyTimer = undefined;
+        this.worker?.postMessage({ type: "dirty", sessionIds: [...this.dirty] });
+        this.dirty.clear();
+      }, 350);
+      this.dirtyTimer.unref();
     });
   }
 
   async close() {
     clearTimeout(this.startTimer);
     clearInterval(this.poll);
+    clearTimeout(this.dirtyTimer);
     this.stopObserving?.();
     this.background = false;
     if (this.worker && !this.closing) this.closing = this.worker.terminate();

@@ -54,7 +54,8 @@ export function defaultOpenCodeDbPath(): string {
 }
 
 export function discoverOpenCodeSessions(
-  dbPath = defaultOpenCodeDbPath()
+  dbPath = defaultOpenCodeDbPath(),
+  metadataOnly = false,
 ): OpenCodeDiscoveredSession[] {
   const path = resolve(dbPath);
   if (!existsSync(path)) return [];
@@ -62,7 +63,7 @@ export function discoverOpenCodeSessions(
   try {
     const sessionColumns = tableColumns(db, "session");
     const hasV2 = tableColumns(db, "session_v2").size > 0;
-    const v2 = hasV2 ? discoverOpenCodeV2Sessions(db, path, sessionColumns.size > 0) : [];
+    const v2 = hasV2 ? discoverOpenCodeV2Sessions(db, path, sessionColumns.size > 0, metadataOnly) : [];
     if (!sessionColumns.size && hasV2) return v2;
     const filters = [
       sessionColumns.has("parent_id") ? "s.parent_id IS NULL" : "",
@@ -78,6 +79,7 @@ export function discoverOpenCodeSessions(
         s.directory,
         s.time_created,
         s.time_updated,
+        ${metadataOnly ? "0 AS message_count, '' AS preview" : `
         (SELECT COUNT(*) FROM message m WHERE m.session_id = s.id) AS message_count,
         -- ponytail: six text parts approximate three exchanges in one discovery query.
         COALESCE((
@@ -98,7 +100,7 @@ export function discoverOpenCodeSessions(
             ORDER BY m.time_created, m.id, p.id
             LIMIT 6
           )
-        ), '') AS preview
+        ), '') AS preview`}
       FROM session s
       ${filters.length ? `WHERE ${filters.join(" AND ")}` : ""}
       ORDER BY s.time_updated DESC, s.id DESC

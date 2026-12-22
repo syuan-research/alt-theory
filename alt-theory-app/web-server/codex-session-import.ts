@@ -89,7 +89,9 @@ async function discoveryHead(path: string, version: string): Promise<CodexHead> 
 }
 
 export async function discoverCodexSessions(
-  sessionsDir = defaultCodexSessionsDir()
+  sessionsDir = defaultCodexSessionsDir(),
+  onSession?: (session: CodexDiscoveredSession) => void,
+  savedSessions?: readonly { sourceStore?: string; sourceVersion?: string; sourceSessionId: string; cwd: string; createdAt: string; messageCount: number | null; preview: string }[],
 ): Promise<CodexDiscoveredSession[]> {
   const root = resolve(sessionsDir);
   const home = dirname(root);
@@ -108,17 +110,29 @@ export async function discoverCodexSessions(
       basename(a).replace(/\.jsonl(?:\.zst)?$/, "")
     ) || Number(a.endsWith(".zst")) - Number(b.endsWith(".zst"))
   );
+  const stats = new Map<string, import("node:fs").Stats>();
+  if (onSession || savedSessions) {
+    for (const path of sortedPaths) {
+      try { stats.set(path, statSync(path)); } catch { /* rotated during discovery */ }
+    }
+    sortedPaths.sort((a, b) => (stats.get(b)?.mtimeMs ?? 0) - (stats.get(a)?.mtimeMs ?? 0));
+  }
 
   const sessions = new Map<string, CodexDiscoveredSession>();
+  const prior = new Map(savedSessions?.map((session) => [session.sourceStore, session]));
   for (const path of sortedPaths) {
     const indexedId = indexedPaths.get(path);
     try {
-      const stat = statSync(path);
+      const stat = stats.get(path) ?? statSync(path);
       if (!stat.isFile()) continue;
       const version = `${stat.size}:${stat.mtimeMs}`;
       let head: CodexHead;
       try {
-        head = await discoveryHead(path, version);
+        const saved = prior.get(path);
+        head = saved?.sourceVersion === version ? {
+          version, meta: { id: saved.sourceSessionId, cwd: saved.cwd, timestamp: saved.createdAt },
+          messageCount: saved.messageCount, preview: saved.preview,
+        } : await discoveryHead(path, version);
       } catch (error) {
         // An indexed compressed file can still be opened by preflight's full reader.
         if (!indexedId || !path.endsWith(".zst")) throw error;
@@ -148,6 +162,7 @@ export async function discoverCodexSessions(
         messageCount: head.messageCount,
         preview: head.preview || String(row?.preview ?? "").slice(0, 240),
       });
+      onSession?.(sessions.get(id)!);
     } catch {
       // A missing or unreadable file does not prevent discovering other conversations.
     }
@@ -155,7 +170,7 @@ export async function discoverCodexSessions(
   return [...sessions.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
-function codexStateDbPath(home: string): string {
+export function codexStateDbPath(home: string): string {
   const override = process.env.CODEX_STATE_DB_PATH?.trim();
   if (override) return resolve(override);
   try {

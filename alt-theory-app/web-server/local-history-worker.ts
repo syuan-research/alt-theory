@@ -1,8 +1,9 @@
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setImmediate as yieldTurn, setTimeout as delay } from "node:timers/promises";
 import { parentPort, workerData } from "node:worker_threads";
+import { resolveSessionsRoot } from "../core/data-dir.js";
 import { listSessionDirIds } from "./session-store.js";
 import { historyKey, LocalHistoryIndex, type HistoryQuery } from "./local-history-index.js";
 import {
@@ -10,16 +11,16 @@ import {
   readExternalHistory, readNativeHistory,
 } from "./local-history-sources.js";
 import type { HistorySource } from "./history-ref.js";
-import type { ImportDiscoveredSession } from "./session-import.js";
+import { historyWatchTargets, type ImportDiscoveredSession } from "./session-import.js";
 import type { HistoryWorkerConfig, HistoryWorkerRequest } from "./local-history.js";
+import { HistoryWatch } from "./local-history-watch.js";
 import { readConversationRows, sourceReadParts } from "./history-reading.js";
 
 const { dataDir, locations } = workerData as HistoryWorkerConfig;
 const root = join(dataDir, "cache");
 mkdirSync(root, { recursive: true });
 const path = join(root, "local-history-v1.sqlite");
-// Another offline CLI can query a growing cache. Only its current owner may
-// index, prune, or rebuild it. SQLite releases the lease on process exit.
+// Only the owner reconciles sources or writes the derived index.
 const lease = new DatabaseSync(join(root, "local-history-writer.sqlite"));
 function acquire() {
   try { lease.exec("BEGIN IMMEDIATE"); return true; } catch { return false; }
@@ -35,30 +36,68 @@ try {
   index = new LocalHistoryIndex(path);
 }
 let versions = index.versions();
-const catalogs = new Map<HistorySource, Map<string, ImportDiscoveredSession> | Set<string>>();
-const refreshed = new Map<HistorySource, number>();
-const refreshing = new Map<HistorySource, Promise<void>>();
-const unavailable = new Set<HistorySource>();
-const failures = new Map<HistorySource, Set<string>>();
+
+function takeWriter() {
+  if (!ownsWriter && acquire()) {
+    ownsWriter = true;
+    versions = index.versions();
+  }
+  return ownsWriter;
+}
+
+type IndexJob = { id: string; version: string; item?: ImportDiscoveredSession };
+type SourceState = {
+  jobs: Map<string, IndexJob>;
+  urgent: Set<string>;
+  broken: Set<string>;
+  catalog?: Map<string, ImportDiscoveredSession> | Set<string>;
+  checkedAt: number;
+  changed: boolean;
+  unavailable: boolean;
+  refresh?: Promise<void>;
+  watch?: HistoryWatch;
+};
+
+const states = new Map<HistorySource, SourceState>();
+const native = "alt-theory";
 const dirty = new Set<string>();
-const queued = new Map<string, { source: HistorySource; id: string; version: string; item?: ImportDiscoveredSession }>();
+const inForeground = new Map<number, readonly HistorySource[]>();
+let lastRequested: readonly HistorySource[] = [];
 let external = true;
 let background = false;
 let pumping = false;
+let nativeRootTime: number | undefined;
+let watchTimer: NodeJS.Timeout | undefined;
+const RECONCILE_MS = 10 * 60_000;
+const HOT_MS = 24 * 60 * 60_000;
 
-type IndexJob = { source: HistorySource; id: string; version: string; item?: ImportDiscoveredSession };
-
-function enqueue(source: HistorySource, id: string, version: string, item?: ImportDiscoveredSession) {
-  const key = historyKey(source, id);
-  if (versions.get(key) !== version) queued.set(key, { source, id, version, item });
+function stateFor(source: HistorySource): SourceState {
+  let state = states.get(source);
+  if (!state) states.set(source, state = {
+    jobs: new Map(), urgent: new Set(), broken: new Set(), checkedAt: 0, changed: true, unavailable: false,
+  });
+  return state;
 }
 
-function indexOne(key: string, job: IndexJob) {
-  const broken = failures.get(job.source) ?? new Set<string>();
-  failures.set(job.source, broken);
+function enqueue(source: HistorySource, id: string, version: string, item?: ImportDiscoveredSession, hot = false) {
+  const current = versions.get(historyKey(source, id));
+  const state = stateFor(source);
+  if (current === version && !state.broken.has(id)) {
+    state.jobs.delete(id);
+    state.urgent.delete(id);
+    return;
+  }
+  hot ||= current !== undefined || Boolean(item && Date.now() - Date.parse(item.updatedAt) < HOT_MS);
+  state.jobs.set(id, { id, version, item });
+  if (hot) state.urgent.add(id);
+}
+
+function indexOne(source: HistorySource, job: IndexJob) {
+  const state = stateFor(source);
+  const key = historyKey(source, job.id);
   try {
-    const history = job.source === "alt-theory" ? readNativeHistory(dataDir, job.id, true)
-      : readExternalHistory(job.source, job.item!, { searchOnly: true });
+    const history = source === native ? readNativeHistory(dataDir, job.id, true)
+      : readExternalHistory(source, job.item!, { searchOnly: true });
     if (history) {
       const { session, rows, notes } = history;
       const documents = [
@@ -68,149 +107,242 @@ function indexOne(key: string, job: IndexJob) {
           text: [note.note, note.kind === "bookmark" ? undefined : note.text, ...(note.tags ?? [])].filter(Boolean).join(" "),
         })),
       ];
-      index.replace(key, job.version, session, documents, job.item);
+      index.update(key, job.version, session, documents, job.item);
     } else if (versions.has(key)) index.remove([key]);
     versions.set(key, job.version);
-    broken.delete(job.id);
+    state.broken.delete(job.id);
   } catch {
-    if (versions.has(key)) index.remove([key]);
-    versions.delete(key);
-    broken.add(job.id);
+    // SQLite stores can be between writes. Hide old hits and retry the source;
+    // keep the last successful version so a retry can still apply a delta.
+    state.broken.add(job.id);
   }
 }
 
-async function refresh(source: HistorySource) {
-  const ongoing = refreshing.get(source);
-  if (ongoing) return ongoing;
-  if (Date.now() - (refreshed.get(source) ?? 0) < 2000) return;
-  const task = (async () => {
-    if (!ownsWriter) return;
-    try {
-      const active = new Set<string>();
-      const broken = new Set<string>();
-      if (source === "alt-theory") {
-        const ids = listSessionDirIds(dataDir);
-        catalogs.set(source, new Set(ids));
-        for (let start = 0; start < ids.length; start += 32) {
-          for (const id of ids.slice(start, start + 32)) {
-            active.add(historyKey(source, id));
-            try { enqueue(source, id, nativeHistoryVersion(dataDir, id)); }
-            catch { broken.add(id); }
-          }
-          await yieldTurn();
-        }
-      } else {
-        const sessions = await discoverHistorySource(dataDir, source, locations);
-        if (!external) return;
-        catalogs.set(source, sessions);
-        for (const [id, item] of sessions) {
-          active.add(historyKey(source, id));
-          enqueue(source, id, externalHistoryVersion(item), item);
-        }
-      }
-      const gone = [...new Set([...versions.keys(), ...queued.keys()])].filter((key) =>
-        (JSON.parse(key) as string[])[0] === source && !active.has(key));
-      index.remove(gone);
-      for (const key of gone) { versions.delete(key); queued.delete(key); }
-      failures.set(source, broken);
-      unavailable.delete(source);
-    } catch {
-      unavailable.add(source);
-    } finally {
-      refreshed.set(source, Date.now());
+function queueChangedSources() {
+  if (!background || watchTimer) return;
+  watchTimer = setTimeout(() => {
+    watchTimer = undefined;
+    for (const [source, state] of states) {
+      if (source !== native && external && state.changed) void refresh(source);
     }
-  })();
-  refreshing.set(source, task);
-  try { await task; } finally { refreshing.delete(source); }
+  }, 2500);
+  watchTimer.unref();
 }
 
-async function pump(sources: readonly HistorySource[]) {
+function checkSource(source: HistorySource, state: SourceState) {
+  if (source === native) {
+    const stamp = statSync(resolveSessionsRoot(dataDir), { throwIfNoEntry: false })?.mtimeMs;
+    if (stamp !== nativeRootTime) state.changed = true;
+    nativeRootTime = stamp;
+  } else if (background) {
+    state.watch ??= new HistoryWatch(historyWatchTargets(source, locations), () => {
+      state.changed = true;
+      queueChangedSources();
+    });
+    state.watch.connect();
+  }
+}
+
+async function refresh(source: HistorySource, resume = false) {
+  if (source !== native && !external || !takeWriter()) return;
+  const state = stateFor(source);
+  if (state.refresh) return state.refresh;
+  const age = Date.now() - state.checkedAt;
+  try { checkSource(source, state); } catch {
+    state.checkedAt = Date.now();
+    state.changed = false;
+    state.unavailable = true;
+    return;
+  }
+  const interval = !background || resume ? 2000 : state.watch?.unreliable ? 45_000 : RECONCILE_MS;
+  if (!state.changed && age < interval) return;
+  if (age < 600) { queueChangedSources(); return; }
+  state.changed = false;
+  state.refresh = (async () => {
+    await yieldTurn();
+    try {
+      if (source === native) {
+        const ids = listSessionDirIds(dataDir);
+        state.catalog = new Set(ids);
+        for (let start = 0; start < ids.length; start += 32) {
+          for (const id of ids.slice(start, start + 32)) {
+            try { enqueue(source, id, nativeHistoryVersion(dataDir, id)); }
+            catch { state.broken.add(id); }
+          }
+          await yieldTurn();
+          void pump();
+        }
+      } else {
+        const previous = state.catalog instanceof Map ? [...state.catalog.values()] : index.locators(source);
+        const discovered = new Map(previous.map((item) => [item.sourceSessionId, item]));
+        state.catalog = discovered;
+        const seen = new Map<string, ImportDiscoveredSession>();
+        const accept = (item: ImportDiscoveredSession) => {
+          if (!external) return;
+          const id = item.sourceSessionId;
+          const previous = seen.get(id);
+          if (!previous || item.updatedAt >= previous.updatedAt) {
+            seen.set(id, item);
+            discovered.set(id, item);
+            enqueue(source, id, externalHistoryVersion(item), item);
+            void pump();
+          }
+        };
+        const sessions = await discoverHistorySource(dataDir, source, {
+          ...locations, previousHistory: previous, onHistorySession: accept,
+        });
+        if (!external) return;
+        state.catalog = sessions;
+        for (const item of sessions.values()) accept(item);
+      }
+      const current = state.catalog;
+      const gone: string[] = [];
+      for (const key of versions.keys()) {
+        const [owner, id] = JSON.parse(key) as [HistorySource, string];
+        if (owner === source && !current?.has(id)) gone.push(key);
+      }
+      index.remove(gone);
+      for (const key of gone) versions.delete(key);
+      for (const id of state.jobs.keys()) if (!current?.has(id)) {
+        state.jobs.delete(id);
+        state.urgent.delete(id);
+      }
+      for (const id of state.broken) if (!current?.has(id)) state.broken.delete(id);
+      state.unavailable = false;
+    } catch {
+      state.unavailable = true;
+    } finally {
+      state.checkedAt = Date.now();
+    }
+  })();
+  try { await state.refresh; } finally { state.refresh = undefined; }
+}
+
+function nextJob(): [HistorySource, IndexJob] | undefined {
+  const preferred = [...new Set([...Array.from(inForeground.values()).reverse().flat(), ...lastRequested])];
+  const allowed = (source: HistorySource) => external || source === native;
+  // Look for newly changed conversations before an older backlog, with the
+  // current front-end or CLI scope first on every iteration.
+  for (const sources of [preferred.filter(allowed), [...states.keys()].filter(allowed)]) {
+    for (const hot of [true, false]) {
+      for (const source of sources) {
+        const state = stateFor(source);
+        const first = hot ? state.urgent.values().next().value : state.jobs.keys().next().value;
+        if (first !== undefined) return [source, state.jobs.get(first)!];
+      }
+    }
+  }
+}
+
+async function pump() {
   if (pumping || !ownsWriter) return;
   pumping = true;
   try {
-    // Let foreground requests run between conversations, including on a cold cache.
-    while (dirty.size || queued.size) {
+    for (;;) {
       await yieldTurn();
       for (const id of dirty) {
         dirty.delete(id);
-        try { enqueue("alt-theory", id, nativeHistoryVersion(dataDir, id)); }
-        catch { /* a transient filesystem failure is retried on discovery */ }
+        try {
+          enqueue(native, id, nativeHistoryVersion(dataDir, id), undefined, true);
+          const catalog = stateFor(native).catalog;
+          if (catalog instanceof Set) catalog.add(id);
+        } catch { stateFor(native).broken.add(id); }
       }
-      let next = queued.entries().next().value;
-      for (const entry of queued) {
-        if (sources.includes(entry[1].source)) { next = entry; break; }
-      }
+      const next = nextJob();
       if (!next) break;
-      const [key, job] = next;
-      queued.delete(key);
-      if (job.source !== "alt-theory" && !external) continue;
-      indexOne(key, job);
-      // An initial build is background work so queries and the rest of the
-      // application also get CPU time on smaller machines.
+      const [source, job] = next;
+      const state = stateFor(source);
+      state.jobs.delete(job.id);
+      state.urgent.delete(job.id);
+      indexOne(source, job);
+      worked.set(source, (worked.get(source) ?? 0) + 1);
       await delay(4);
     }
   } finally { pumping = false; }
 }
+const worked = new Map<HistorySource, number>();
 
 function coverage(sources: readonly HistorySource[]) {
-  const discovered = sources.reduce((sum, source) => sum + (catalogs.get(source)?.size ?? 0), 0);
-  const unreadable = sources.reduce((sum, source) => sum + (failures.get(source)?.size ?? 0), 0);
-  const pendingCount = [...queued.values()].filter((job) => sources.includes(job.source)).length;
-  const unavailableSources = sources.filter((source) => unavailable.has(source));
-  return {
-    discovered, unreadable, indexed: Math.max(0, discovered - pendingCount - unreadable),
-    pending: !ownsWriter || pendingCount > 0 || sources.some((source) => refreshing.has(source) || !refreshed.has(source)),
-    unavailableSources,
-  };
+  let discovered = 0;
+  let unreadable = 0;
+  let pending = Boolean(sources.length && !ownsWriter);
+  const unavailableSources: HistorySource[] = [];
+  for (const source of sources) {
+    const state = stateFor(source);
+    discovered += state.catalog?.size ?? 0;
+    unreadable += state.broken.size;
+    pending ||= Boolean(state.refresh || state.changed || !state.checkedAt || state.jobs.size || source === native && dirty.size);
+    if (state.unavailable) unavailableSources.push(source);
+  }
+  return { discovered, unreadable, pending, unavailableSources };
 }
 
-async function query(input: HistoryQuery, cancelled: () => boolean, wait: boolean) {
-  const sources = input.sources.filter((source) => source === "alt-theory" || external);
-  if (!ownsWriter && acquire()) { ownsWriter = true; versions = index.versions(); }
-  if (ownsWriter && sources.length === 1 && sources[0] === "alt-theory" && input.sessionIds) {
-    const ids = [...new Set(input.sessionIds)].filter((id) => !input.nativeIds || input.nativeIds.includes(id));
-    const unavailable = new Set<string>();
-    let processed = 0;
-    for (const id of ids) {
-      if (cancelled()) break;
-      const key = historyKey("alt-theory", id);
-      try {
-        const version = nativeHistoryVersion(dataDir, id);
-        if (versions.get(key) !== version) indexOne(key, { source: "alt-theory", id, version });
-        queued.delete(key);
-        dirty.delete(id);
-        if (!versions.has(key)) unavailable.add(key);
-      } catch { unavailable.add(key); }
-      processed++;
-      await yieldTurn();
-    }
-    return {
-      ...index.search(input, unavailable, cancelled),
-      coverage: { discovered: ids.length, indexed: processed - unavailable.size, unreadable: unavailable.size,
-        pending: processed < ids.length, unavailableSources: [] },
+function staleWithin(sources: readonly HistorySource[]) {
+  const stale = new Set<string>();
+  for (const source of sources) {
+    const state = stateFor(source);
+    for (const id of state.jobs.keys()) stale.add(historyKey(source, id));
+    for (const id of state.broken) stale.add(historyKey(source, id));
+    if (source === native) for (const id of dirty) stale.add(historyKey(source, id));
+  }
+  return stale;
+}
+
+async function query(request: Extract<HistoryWorkerRequest, { type: "query" }>, cancelled: () => boolean) {
+  const input = request.query;
+  const sources = input.sources.filter((source) => source === native || external);
+  while (!ownsWriter && sources.length && !cancelled()) {
+    if (takeWriter()) break;
+    if (!request.wait) break;
+    await delay(100);
+  }
+  inForeground.set(request.id, sources);
+  lastRequested = sources;
+  try {
+    const allowed = input.nativeIds && new Set(input.nativeIds);
+    const focused = sources.length === 1 && sources[0] === native && input.sessionIds
+      ? [...new Set(input.sessionIds)].filter((id) => !allowed || allowed.has(id)) : undefined;
+    const snapshot = (selected: readonly HistorySource[]) => {
+      if (!focused || !ownsWriter) return coverage(selected);
+      const state = stateFor(native);
+      const unreadable = focused.filter((id) => state.broken.has(id)).length;
+      const pending = focused.filter((id) => state.jobs.has(id) || dirty.has(id)).length;
+      return { discovered: focused.length, unreadable, pending: pending > 0, unavailableSources: [] };
     };
-  }
-  if (ownsWriter && sources.length && !cancelled()) {
-    const update = Promise.all(sources.map(async (source) => {
-      await refresh(source);
-      void pump(sources);
-    }));
-    // Giving discovery a bounded head start makes fresh conversations
-    // searchable without requiring the rest of a cold index to finish.
-    const deadline = Date.now() + 240;
-    while (!cancelled() && coverage(sources).pending && (wait || Date.now() < deadline)) {
-      await delay(12);
+    if (ownsWriter && !cancelled()) {
+      if (focused) {
+        for (const id of focused) {
+          try { enqueue(native, id, nativeHistoryVersion(dataDir, id), undefined, true); }
+          catch { stateFor(native).broken.add(id); }
+        }
+      } else {
+        for (const source of sources) void refresh(source);
+      }
+      const workCount = () => sources.reduce((count, source) => count + (worked.get(source) ?? 0), 0);
+      const before = workCount();
+      const deadline = Date.now() + (request.offline ? 450 : 240);
+      void pump();
+      while (!cancelled() && snapshot(sources.filter((source) => source === native || external)).pending &&
+          (request.wait || Date.now() < deadline ||
+            request.offline && workCount() === before && sources.some((source) => stateFor(source).jobs.size))) {
+        await delay(12);
+        if (!focused) for (const source of sources) {
+          const state = stateFor(source);
+          if (state.changed && !state.refresh && Date.now() - state.checkedAt >= 600) void refresh(source);
+        }
+      }
     }
-    if (wait && !cancelled()) await update;
-  }
-  const enabledSources = sources.filter((source) => source === "alt-theory" || external);
-  const stale = new Set(queued.keys());
-  for (const id of dirty) stale.add(historyKey("alt-theory", id));
-  const disabledSources = input.sources.filter((source) => !enabledSources.includes(source));
-  return {
-    ...index.search({ ...input, sources: enabledSources }, stale, cancelled),
-    coverage: { ...coverage(enabledSources), ...(disabledSources.length ? { disabledSources } : {}) },
-  };
+    const enabled = sources.filter((source) => source === native || external);
+    const disabledSources = input.sources.filter((source) => !enabled.includes(source));
+    const stale = staleWithin(enabled);
+    const status = snapshot(enabled);
+    const indexed = index.indexedCount(enabled, stale, focused);
+    return {
+      ...index.search({ ...input, sources: enabled }, stale, cancelled),
+      coverage: { ...status, indexed, discovered: Math.max(status.discovered, indexed),
+        ...(disabledSources.length ? { disabledSources } : {}) },
+    };
+  } finally { inForeground.delete(request.id); }
 }
 
 async function read(request: Extract<HistoryWorkerRequest, { type: "read" }>) {
@@ -221,7 +353,7 @@ async function read(request: Extract<HistoryWorkerRequest, { type: "read" }>) {
     return { session: history.session, view: readConversationRows(dataDir, sessionId, request.options, history.rows) };
   }
   if (!external) throw new Error("Search other apps' local conversations is turned off in Settings.");
-  const fromCatalog = catalogs.get(source);
+  const fromCatalog = stateFor(source).catalog;
   const detail = sourceReadParts(request.options);
   let item = fromCatalog instanceof Map ? fromCatalog.get(sessionId) : index.locator(source, sessionId);
   let history;
@@ -242,27 +374,35 @@ parentPort!.on("message", async (request: HistoryWorkerRequest) => {
     external = request.external;
     background = request.background;
     if (!external) {
-      for (const [key, job] of queued) if (job.source !== "alt-theory") queued.delete(key);
-      for (const source of refreshed.keys()) if (source !== "alt-theory") refreshed.delete(source);
+      clearTimeout(watchTimer);
+      watchTimer = undefined;
+      for (const [source, state] of states) {
+        if (source === native) continue;
+        state.jobs.clear();
+        state.urgent.clear();
+        state.watch?.close();
+        state.watch = undefined;
+        state.changed = true;
+      }
     }
     return;
   }
   if (request.type === "refresh") {
     for (const source of request.sources) {
       if (source !== "alt-theory" && !external) continue;
-      await refresh(source);
-      if (background) void pump(request.sources);
+      await refresh(source, request.resume);
+      if (background) void pump();
     }
     return;
   }
   if (request.type === "dirty") {
-    dirty.add(request.sessionId);
-    if (background) void pump(["alt-theory"]);
+    for (const id of request.sessionIds) dirty.add(id);
+    if (background) void pump();
     return;
   }
   try {
     const cancelled = () => request.cancel ? Atomics.load(new Int32Array(request.cancel), 0) !== 0 : false;
-    const value = request.type === "query" ? await query(request.query, cancelled, request.wait) : await read(request);
+    const value = request.type === "query" ? await query(request, cancelled) : await read(request);
     if (!cancelled()) parentPort!.postMessage({ id: request.id, value });
   } catch (error) {
     parentPort!.postMessage({ id: request.id, error: error instanceof Error ? error.message : String(error) });

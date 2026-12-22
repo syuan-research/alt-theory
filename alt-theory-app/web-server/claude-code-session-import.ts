@@ -20,6 +20,7 @@ import {
   parseJsonl as sharedParseJsonl,
 } from "./session-import-shared.js";
 import { openingPreview } from "./import-preview.js";
+import type { ImportDiscoveredSession } from "./session-import.js";
 
 type Row = Record<string, any>;
 type IndexedRow = Row & { sourceIndex: number };
@@ -116,9 +117,17 @@ export function discoverClaudeCodeSessions(
   projectsDir = defaultClaudeCodeProjectsDir(),
   selectedPaths?: readonly string[],
 ): ClaudeCodeDiscoveredSession[] {
+  return [...iterateClaudeCodeSessions(projectsDir, selectedPaths)].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+export function* iterateClaudeCodeSessions(
+  projectsDir = defaultClaudeCodeProjectsDir(),
+  selectedPaths?: readonly string[],
+  previous?: readonly ImportDiscoveredSession[],
+) {
   const root = resolve(projectsDir);
-  if (!existsSync(root)) return [];
-  const result: ClaudeCodeDiscoveredSession[] = [];
+  if (!existsSync(root)) return;
+  const savedByPath = new Map(previous?.map((item) => [item.sourceStore, item]));
   for (const project of readdirSync(root, { withFileTypes: true })) {
     if (!project.isDirectory()) continue;
     const projectDir = join(root, project.name);
@@ -132,10 +141,12 @@ export function discoverClaudeCodeSessions(
       try {
         const stat = lstatSync(path);
         if (!stat.isFile()) continue;
-        const version = claudeSourceVersion(path);
-        const saved = claudeListings.get(path);
+        // Search reads the main thread. A subagent's append alone does not
+        // change its parent's searchable transcript.
+        const version = previous ? `${stat.size}:${stat.mtimeMs}` : claudeSourceVersion(path);
+        const saved = savedByPath.get(path) ?? claudeListings.get(path);
         if (saved?.sourceVersion === version) {
-          result.push(saved);
+          yield { ...saved, sourceStore: path, sourceVersion: version, messageCount: saved.messageCount ?? 0 };
           continue;
         }
         const source = readFileSync(path, "utf-8");
@@ -196,14 +207,13 @@ export function discoverClaudeCodeSessions(
         };
         if (claudeListings.size >= 8192) claudeListings.delete(claudeListings.keys().next().value!);
         claudeListings.set(path, listing);
-        result.push(listing);
+        yield listing;
       } catch {
         // Discovery is best-effort. Strict diagnostics belong to selected
         // session preflight rather than making every other session disappear.
       }
     }
   }
-  return result.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
 export function readClaudeCodeHistory(source: { sourceStore?: string; sourceSessionId: string }, parts: SourceReadParts) {

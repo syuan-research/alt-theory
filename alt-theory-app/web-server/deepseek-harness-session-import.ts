@@ -125,7 +125,8 @@ async function directories(path: string): Promise<string[]> {
 }
 
 export async function discoverDeepSeekHarnessSessions(
-  root = join(dshHome(), "sessions"),
+  root = defaultDeepSeekSessionsDir(),
+  onSession?: (session: ImportDiscoveredSession) => void,
 ): Promise<ImportDiscoveredSession[]> {
   const nextListings = new Map<string, { revision: string; session: ImportDiscoveredSession | null }>();
   const sessions = new Map<string, ImportDiscoveredSession>();
@@ -163,6 +164,7 @@ export async function discoverDeepSeekHarnessSessions(
           nextListings.set(path, { revision, session });
           if (session && (sessions.get(session.sourceId)?.updatedAt ?? "") <= session.updatedAt) {
             sessions.set(session.sourceId, session);
+            onSession?.(session);
           }
           break;
         } catch {
@@ -173,6 +175,10 @@ export async function discoverDeepSeekHarnessSessions(
   }
   previousListings = nextListings;
   return [...sessions.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+export function defaultDeepSeekSessionsDir() {
+  return join(dshHome(), "sessions");
 }
 
 function replaySurface(events: DshEvent[]): SurfaceNode[] {

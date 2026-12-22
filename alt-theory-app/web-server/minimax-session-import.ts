@@ -59,7 +59,7 @@ interface HistoryRecord {
   };
 }
 
-function dataDirs(): string[] {
+export function defaultMiniMaxDataDirs(): string[] {
   const home = homedir();
   const defaults = [join(home, ".minimax")];
   try {
@@ -143,7 +143,7 @@ function legacyHistory(db: DatabaseSync, id: string): Message[] {
 }
 
 function catalogSession(
-  db: DatabaseSync, path: string, dir: string, row: SessionRow, fallback: () => Map<string, string>,
+  db: DatabaseSync, path: string, dir: string, row: SessionRow, fallback: () => Map<string, string>, metadataOnly: boolean,
 ) {
   const record = JSON.parse(row.record_json) as SessionRecord;
   const kind = row.session_kind ?? record.sessionKind;
@@ -168,12 +168,12 @@ function catalogSession(
     projectDir: projectDir && isAbsolute(projectDir) ? projectDir : undefined,
     createdAt: new Date(row.created_at_ms ?? record.createdAtMs ?? updated).toISOString(),
     updatedAt: new Date(updated).toISOString(),
-    messageCount: null, preview: pathToMessages && file?.size
+    messageCount: null, preview: metadataOnly ? "" : pathToMessages && file?.size
       ? previewHistory(pathToMessages) : messageText(legacy ?? []),
   } satisfies SourceSession;
 }
 
-export function discoverMiniMaxSessions(roots = dataDirs()): ImportDiscoveredSession[] {
+export function discoverMiniMaxSessions(roots = defaultMiniMaxDataDirs(), metadataOnly = false): ImportDiscoveredSession[] {
   const sessions = new Map<string, ImportDiscoveredSession>();
   for (const dir of roots) {
     const known = new Set<string>();
@@ -191,7 +191,7 @@ export function discoverMiniMaxSessions(roots = dataDirs()): ImportDiscoveredSes
           if (known.has(id) || !/^[\w-]+$/.test(id)) continue;
           known.add(id);
           try {
-            const item = catalogSession(db, path, dir, meta, fallback);
+            const item = catalogSession(db, path, dir, meta, fallback, metadataOnly);
             if (item && (!sessions.has(id) || item.updatedAt > sessions.get(id)!.updatedAt)) sessions.set(id, item);
           } catch { /* A single unavailable history cannot hide the rest of the catalog. */ }
         }

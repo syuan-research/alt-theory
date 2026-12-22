@@ -34,15 +34,17 @@ export function discoverOpenCodeV2Sessions(
   db: DatabaseSync,
   sourceStore: string,
   hasLegacy: boolean,
+  metadataOnly = false,
 ): OpenCodeDiscoveredSession[] {
   const sessions = db.prepare(`
     SELECT s.*,
+      ${metadataOnly ? "0 AS message_count, '' AS preview" : `
       (SELECT COUNT(*) FROM session_message m WHERE m.session_id = s.id AND m.type IN ('user', 'assistant')) AS message_count,
       COALESCE((SELECT group_concat(text, ' ') FROM (
         SELECT substr(json_extract(m.data, '$.text'), 1, 240) AS text
         FROM session_message m WHERE m.session_id = s.id AND m.type = 'user'
         ORDER BY m.seq LIMIT 4
-      )), '') AS preview
+      )), '') AS preview`}
     FROM session_v2 s
     WHERE s.parent_id IS NULL AND s.time_archived IS NULL AND ${preferV2(hasLegacy)}
     ORDER BY s.time_updated DESC, s.id DESC

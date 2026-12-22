@@ -1,11 +1,51 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { DatabaseSync } from "node:sqlite";
 import { readAgentHistory, readVisibleTranscript } from "./session-store.js";
 import { historyKey, LocalHistoryIndex, type HistoryQuery } from "./local-history-index.js";
 import { documentRows } from "./local-history-sources.js";
+
+test("long conversation updates only write new evidence and remove superseded rows", () => {
+  const root = mkdtempSync(join(tmpdir(), "at-history-delta-"));
+  const path = join(root, "index.sqlite");
+  const index = new LocalHistoryIndex(path);
+  const probe = new DatabaseSync(path);
+  try {
+    probe.exec(`CREATE TABLE writes(kind TEXT);
+      CREATE TRIGGER probe_insert AFTER INSERT ON docs BEGIN INSERT INTO writes VALUES('insert'); END;
+      CREATE TRIGGER probe_delete AFTER DELETE ON docs BEGIN INSERT INTO writes VALUES('delete'); END;`);
+    const source = "alt-theory";
+    const session = { source, sessionId: "long", title: "Long", cwd: "", updatedAt: "", createdAt: "" } as const;
+    const key = historyKey(source, session.sessionId);
+    const body = Array.from({ length: 1024 }, (_, i) => ({ row: "message:" + i, kind: "user", text: "Message " + i }));
+    const title = { kind: "title", text: session.title };
+    const writes = () => probe.prepare("SELECT kind FROM writes ORDER BY rowid").all().map((row) => row.kind);
+    index.update(key, "original", session, [title, ...body]);
+    probe.exec("DELETE FROM writes");
+    for (let step = 0; step < 8; step++) index.update(key, "tool-" + step, session, [title, ...body]);
+    assert.deepEqual(writes(), []);
+    const reply = { row: "answer:0", kind: "assistant", text: "First answer" };
+    index.update(key, "append", session, [title, ...body, reply]);
+    assert.deepEqual(writes(), ["insert"]);
+    probe.exec("DELETE FROM writes");
+    index.update(key, "rename", { ...session, title: "Renamed" }, [
+      { ...title, text: "Renamed" }, ...body, reply, { row: body[0]!.row, kind: "bookmark", text: "Mark" },
+    ]);
+    assert.deepEqual(writes(), ["delete", "insert", "insert"]);
+    probe.exec("DELETE FROM writes");
+    index.update(key, "retry", { ...session, title: "Renamed" }, [
+      { ...title, text: "Renamed" }, ...body, { ...reply, text: "Replacement answer" },
+      { row: body[0]!.row, kind: "bookmark", text: "Mark" },
+    ]);
+    assert.deepEqual(writes(), ["delete", "insert"]);
+    const search = (query: string) => index.search({ query, sources: [source] }, new Set(), () => false).matches;
+    assert.equal(search("First answer").length, 0);
+    assert.equal(search("Replacement")[0]?.hits[0]?.row, "answer:0");
+  } finally { probe.close(); index.close(); rmSync(root, { recursive: true, force: true }); }
+});
 
 test("the shared index matches across rows for the sidebar and within one row for find", () => {
   const transcript = [
@@ -17,7 +57,7 @@ test("the shared index matches across rows for the sidebar and within one row fo
   const index = new LocalHistoryIndex(":memory:");
   try {
     const source = "alt-theory";
-    index.replace(historyKey(source, "sample"), "v1", {
+    index.update(historyKey(source, "sample"), "v1", {
       sessionId: "sample", source, title: "Test", cwd: "", updatedAt: "", createdAt: "",
     }, documentRows(transcript));
     const search = (query: string, options?: Partial<HistoryQuery>) =>

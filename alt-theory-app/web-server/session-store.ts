@@ -1351,7 +1351,8 @@ export function retainSessionCatalog(dataDir: string): () => void {
     const loaded = readDiskCatalogFile(root);
     const created: SessionCatalog = {
       users: 0,
-      stopObserving: observeSessionCatalogChanges(root, (id) => {
+      stopObserving: observeSessionCatalogChanges(root, (id, marksOnly) => {
+        if (marksOnly) return;
         loaded.entries.delete(id);
         dirty.add(id);
       }),
