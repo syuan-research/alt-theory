@@ -675,6 +675,7 @@ const catalog: Record<string, string> = {
   "No roles found.": "未找到角色。",
   "Role file: {name}": "角色文件：{name}",
   "View role file": "查看角色文件",
+  "View saved role file: {name}": "查看已保存的角色文件：{name}",
   "Restore saved role file: {name}": "恢复已保存的角色文件：{name}",
   "No results": "无结果",
   "No types": "不显示任何类型",

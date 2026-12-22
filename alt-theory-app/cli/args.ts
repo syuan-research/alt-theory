@@ -18,6 +18,7 @@ const commands: Record<string, { args: string; options: Record<string, Mode> }> 
   link: { args: "<sessionId>", options: { row: "value" } },
   list: { args: "<projects|models|roles|kb|souls|skills>", options: { project: "value", filter: "value" } },
   headless: { args: "<start|stop|status>", options: { "pi-dir": "value" } },
+  "sync-config": { args: "[all|models|settings|subagents|kb|roles|projects ...]", options: {} },
 };
 
 export function help(command?: string) {

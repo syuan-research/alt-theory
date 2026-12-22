@@ -56,7 +56,7 @@ if (profile.userDataDir) {
   fs.mkdirSync(profile.userDataDir, { recursive: true });
   app.setPath("userData", profile.userDataDir);
 }
-const seededProfileConfig = seedProfileConfig({ profile, home: HOME });
+let seededProfileConfig = [];
 const LOCAL_STATE_ROOT = profile.isDefault ? path.join(HOME, ".alt-theory") : profile.profileRoot;
 const LOCAL_DATA_DIR = profile.dataDir;
 const LOCAL_PI_AGENT_DIR = profile.piDir;
@@ -71,6 +71,14 @@ if (!gotSingleInstanceLock) {
   // Exit synchronously before touching electron-gpu.json or booting backend.
   app.exit(0);
 } else {
+  // Refresh the isolated profile's model config only in the instance that owns
+  // the profile: a second launch (shortcut click / protocol link) must not
+  // overwrite files underneath the running Lab backend.
+  try {
+    seededProfileConfig = seedProfileConfig({ profile, home: HOME });
+  } catch (error) {
+    log("Could not sync profile model config from daily: " + (error instanceof Error ? error.message : String(error)));
+  }
   app.on("second-instance", (_event, argv) => {
     const target = parseArgvTarget(argv);
     if (target) deliverOpenTarget(target);
@@ -935,7 +943,7 @@ app.whenReady().then(async () => {
   log(`Local Pi config dir: ${process.env.PI_CODING_AGENT_DIR}`);
   log(`Local log: ${LOCAL_LOG_PATH}`);
   if (seededProfileConfig.length) {
-    log(`Seeded profile model config from daily: ${seededProfileConfig.join(", ")}`);
+    log(`Synced profile model config from daily: ${seededProfileConfig.join(", ")}`);
   }
   registerProtocolHandler();
 

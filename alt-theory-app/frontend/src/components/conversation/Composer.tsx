@@ -465,11 +465,11 @@ export function Composer({ variant, placement = "center" }: {
                     disabled={altControlsDisabled}
                     pending={conv.pendingChanges.rolePresetSlug !== undefined || conv.pendingChanges.rolePresetFromFile !== undefined}
                   >
-                    {roleFile ? (
+                    {roleFile || savedRoleFile ? (
                       <button
                         type="button"
                         className="mi"
-                        aria-label={t("View role file")}
+                        aria-current={roleFile ? "true" : undefined}
                         data-tip={t("View role file")}
                         onClick={() => {
                           if (conv.sessionId) {
@@ -483,8 +483,12 @@ export function Composer({ variant, placement = "center" }: {
                           setMenu(null);
                         }}
                       >
-                        <span>{t("Role file: {name}", { name: roleFile.displayName })}</span>
-                        <i className="ph ph-file-text" />
+                        <span>
+                          {roleFile
+                            ? t("Role file: {name}", { name: roleFile.displayName })
+                            : t("View saved role file: {name}", { name: savedRoleFile!.displayName })}
+                        </span>
+                        {roleFile ? <i className="ph ph-check check" /> : <i className="ph ph-file-text" />}
                       </button>
                     ) : null}
                     {!roleFile && savedRoleFile ? (
@@ -497,17 +501,17 @@ export function Composer({ variant, placement = "center" }: {
                         <i className="ph ph-arrow-counter-clockwise" />
                       </button>
                     ) : null}
-                    {roleFile || (!roleFile && savedRoleFile) ? <div className="sep" /> : null}
+                    {roleFile || savedRoleFile ? <div className="sep" /> : null}
                     {(app.discovery?.rolePresets ?? []).map((r) => (
-                      <button type="button" key={r.slug} className="mi" onClick={() => (conv.switchRolePreset(r.slug), setMenu(null))}>
+                      <button type="button" key={r.slug} className="mi" aria-current={roleSlug === r.slug ? "true" : undefined} onClick={() => (conv.switchRolePreset(r.slug), setMenu(null))}>
                         <span>{r.userLabel || r.displayName}</span>
                         {roleSlug === r.slug ? <i className="ph ph-check check" /> : null}
                       </button>
                     ))}
                     {app.discovery?.rolePresets.length ? <div className="sep" /> : null}
-                    <button type="button" className="mi" onClick={() => (conv.switchRolePreset(null), setMenu(null))}>
+                    <button type="button" className="mi" aria-current={!roleSlug && !roleFile ? "true" : undefined} onClick={() => (conv.switchRolePreset(null), setMenu(null))}>
                       <span>{t("No role")}</span>
-                      {!roleSlug ? <i className="ph ph-check check" /> : null}
+                      {!roleSlug && !roleFile ? <i className="ph ph-check check" /> : null}
                     </button>
                   </CtxPicker>
                   <CtxPicker

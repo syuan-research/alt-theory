@@ -137,10 +137,19 @@ that conversation. The link carries the environment; a second launch forwards
 the target to the running window instead of starting another backend.
 Alt Theory clients also hand `alttheory-<profile>://` links to the OS handler
 from Markdown links and HTML previews; a Lab report opened in the daily client
-therefore switches to the Lab conversation. Profile seeding copies the daily
-client's shared config (Pi model files, `subagents.json`, and missing keys of
-`app-settings.json`) into a new or incomplete profile without overwriting
-existing values.
+therefore switches to the Lab conversation. Profile seeding runs the default
+`models` sync scope once in the instance that acquires the isolated-profile
+lock, refreshing Pi `models.json`, `auth.json` and `settings.json` from the
+daily profile (a second launch only wakes the running window). The offline CLI
+command `sync-config [categories]` (`alt-lab sync-config ...`) runs the same
+implementation on demand: bare = `models`; optional scopes are `settings`
+(helper/approval/compaction models, command allowlist and the shared app
+behavior keys present in daily settings), `subagents`, `kb` (`extraKbDirs`),
+`roles` (role-preset files and `extraRolePresetDirs`), `projects` (merges
+daily projects into the Lab, keeping Lab's own projects), or `all`. Only the
+selected scope changes: Lab projects, pins and unselected settings stay, and a
+key absent from the daily settings leaves the Lab value unchanged. Restart the
+Lab window to apply a manual sync made while it is running.
 
 The desktop bundle runs the same CLI via `AltTheory --cli`. Windows also ships
 `alt-theory.cmd` next to the executable. The launcher uses the embedded Node

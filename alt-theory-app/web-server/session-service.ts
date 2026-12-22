@@ -279,6 +279,9 @@ export interface SessionCreationMetadata {
   /** Path to a temporary role file (external creation): snapshotted into the
    *  session records at birth and used in the real Role prompt layer. */
   roleFile?: string;
+  /** Records folder whose saved role-file snapshot a child inherits when the
+   *  parent conversation uses a temporary role file. */
+  roleFileFromRecordsDir?: string;
   modelOverride?: SessionModelOverride | null;
   subagentExecution?: {
     agentType: string;
@@ -3543,8 +3546,15 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       }
       this.writeRoleFileSnapshot(sessionDirs.recordsDir, metadata.roleFile);
       activeSelectors = { ...selectors, rolePresetSlug: null, rolePresetFromFile: true };
-    } else {
+    } else if (selectors.rolePresetSlug) {
+      // An explicit role preset always wins over an inherited file-role flag.
+      activeSelectors = { ...selectors, rolePresetFromFile: false };
       this.resolveOptionalRolePresetPath(selectors.rolePresetSlug);
+    } else {
+      if (selectors.rolePresetFromFile && metadata.roleFileFromRecordsDir) {
+        this.copyRoleFileSnapshot(metadata.roleFileFromRecordsDir, sessionDirs.recordsDir);
+      }
+      this.resolveOptionalRolePresetPath(null);
     }
     const soulPath = this.resolveOptionalSoulPath(selectors.soulSlug);
     const instruction = this.resolveOptionalInstruction(
@@ -3915,7 +3925,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     const source = this.requireSession(sourceId);
     const header = readV4SessionHeader(source.manifest.recordsDir);
     const mode = source.getAltMode();
-    const advisor = await this.createSession({ ...source.selectors, rolePresetSlug: ADVISOR_ROLE }, {
+    const advisor = await this.createSession({ ...source.selectors, rolePresetSlug: ADVISOR_ROLE, rolePresetFromFile: false }, {
       workspace: header?.workspace ?? null,
       modelOverride: header?.modelOverride ?? null,
       forkedFrom: { sessionId: sourceId, purpose: "advisor" },
@@ -3951,8 +3961,11 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       );
     }
     const selectors = requestedRole
-      ? { ...parent.selectors, rolePresetSlug: requestedRole }
+      ? { ...parent.selectors, rolePresetSlug: requestedRole, rolePresetFromFile: false }
       : parent.selectors;
+    const inheritRoleFileFrom = !requestedRole && parent.selectors.rolePresetFromFile
+      ? parent.manifest.recordsDir
+      : undefined;
 
     // Validate against the parent's assembled snapshot, not the current file:
     // within one open conversation, prompt candidates and spawn validation
@@ -4018,6 +4031,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       forkedFrom: { sessionId: parentSessionId, purpose: "subagent" },
       mode,
       smartApproval: inheritsSmartApproval(parent, mode),
+      ...(inheritRoleFileFrom ? { roleFileFromRecordsDir: inheritRoleFileFrom } : {}),
     }, spawnSignal).finally(() => this.pendingSubagentSpawns.delete(spawn));
     const child = await waitUnlessAborted(creating, spawnSignal);
     const childManaged = this.requireSession(child.sessionId);

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
 import test from "node:test";
@@ -312,6 +312,113 @@ test("spawn with a role writes that role on the child's assembly manifest", asyn
       ),
     ) as { rolePreset?: { slug?: string | null } };
     assert.equal(manifest.rolePreset?.slug, "role-b");
+  } finally {
+    await service.disposeAll();
+  }
+});
+
+test("subagent inherits the parent's temporary role snapshot after the source is removed and on reopen", async () => {
+  const fixture = setupFixture();
+  const roleFile = join(fixture.root, "draft-role.md");
+  writeFileSync(roleFile, "DRAFT-ROLE: v1\nTemporary subagent role.", "utf-8");
+  const service = createTestService(fixture);
+  try {
+    const parent = await service.createSession(
+      { rolePresetSlug: null, kbDomain: "ep-core", soulSlug: "soul-latest" },
+      { roleFile },
+    );
+    stubEchoPrompt(managedOf(service, parent.sessionId), "parent answer");
+    // The original file is edited and then removed before the spawn.
+    writeFileSync(roleFile, "DRAFT-ROLE: edited", "utf-8");
+    rmSync(roleFile);
+    const spawned = await service.spawnSubagent(parent.sessionId, {
+      message: "review the draft",
+      name: "role-reviewer",
+    });
+    const child = managedOf(service, spawned.sessionId);
+    assert.match(child.session.systemPrompt as string, /DRAFT-ROLE: v1/);
+    assert.doesNotMatch(child.session.systemPrompt as string, /DRAFT-ROLE: edited/);
+    const childRecords = child.manifest.recordsDir;
+    assert.equal(
+      readFileSync(join(childRecords, "role-preset.md"), "utf-8"),
+      "DRAFT-ROLE: v1\nTemporary subagent role.",
+    );
+    const snapshot = await service.openSession(spawned.sessionId, {
+      rolePresetSlug: null,
+      kbDomain: "ep-core",
+      soulSlug: "soul-latest",
+    });
+    assert.equal(snapshot.rolePresetFile?.displayName, "draft-role.md");
+    assert.equal(snapshot.savedRolePresetFile?.displayName, "draft-role.md");
+    await service.disposeAll();
+
+    const resumed = createTestService(fixture);
+    try {
+      const opened = await resumed.openSession(spawned.sessionId, {
+        rolePresetSlug: null,
+        kbDomain: "ep-core",
+        soulSlug: "soul-latest",
+      });
+      assert.equal(opened.rolePresetFile?.displayName, "draft-role.md");
+      assert.equal(opened.savedRolePresetFile?.displayName, "draft-role.md");
+      assert.match(
+        managedOf(resumed, spawned.sessionId).session.systemPrompt as string,
+        /DRAFT-ROLE: v1/,
+      );
+    } finally {
+      await resumed.disposeAll();
+    }
+  } finally {
+    await service.disposeAll();
+  }
+});
+
+test("explicitly requesting a subagent role overrides the parent's temporary role file", async () => {
+  const fixture = setupFixture();
+  writeFileSync(join(fixture.rolePresetsDir, "role-b.md"), "Role B override", "utf-8");
+  const roleFile = join(fixture.root, "draft-role.md");
+  writeFileSync(roleFile, "DRAFT-ROLE: parent", "utf-8");
+  const service = createTestService(fixture);
+  try {
+    const parent = await service.createSession(
+      { rolePresetSlug: null, kbDomain: "ep-core", soulSlug: "soul-latest" },
+      { roleFile },
+    );
+    stubEchoPrompt(managedOf(service, parent.sessionId), "parent answer");
+    const spawned = await service.spawnSubagent(parent.sessionId, {
+      message: "review the draft",
+      role: "role-b",
+    });
+    const child = managedOf(service, spawned.sessionId);
+    assert.match(child.session.systemPrompt as string, /Role B override/);
+    assert.doesNotMatch(child.session.systemPrompt as string, /DRAFT-ROLE/);
+    const manifest = JSON.parse(
+      readFileSync(join(child.manifest.recordsDir, "assembly-manifest.json"), "utf-8"),
+    ) as { rolePreset?: { slug?: string | null; source?: string } };
+    assert.equal(manifest.rolePreset?.slug, "role-b");
+    assert.equal(manifest.rolePreset?.source, undefined);
+  } finally {
+    await service.disposeAll();
+  }
+});
+
+test("advisor creation from a temporary-role parent uses the advisor preset", async () => {
+  const fixture = setupFixture();
+  writeFileSync(join(fixture.rolePresetsDir, "role-advisor.md"), "Advisor role", "utf-8");
+  const roleFile = join(fixture.root, "draft-role.md");
+  writeFileSync(roleFile, "DRAFT-ROLE: parent", "utf-8");
+  const service = createTestService(fixture);
+  try {
+    const parent = await service.createSession(
+      { rolePresetSlug: null, kbDomain: "ep-core", soulSlug: "soul-latest" },
+      { roleFile },
+    );
+    const advisor = await service.createAdvisorSession(parent.sessionId);
+    assert.equal(advisor.rolePresetFile, undefined);
+    assert.ok(advisor.rolePresetSlug);
+    const managed = managedOf(service, advisor.sessionId);
+    assert.match(managed.session.systemPrompt as string, /Advisor role/);
+    assert.doesNotMatch(managed.session.systemPrompt as string, /DRAFT-ROLE/);
   } finally {
     await service.disposeAll();
   }

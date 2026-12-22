@@ -6,6 +6,7 @@ import { requireClient, selectProject, sessionPath } from "./client.js";
 import { approve, receipt, send, waitForRun, type Receipt } from "./collaboration.js";
 import { conversationLink, ensureClient, openDesktop } from "./desktop.js";
 import { headless } from "./headless.js";
+import { syncConfig } from "./profile-sync.js";
 import { read, sessions } from "./reading.js";
 
 function positionals(args: string[], min: number, max: number, command: string) {
@@ -75,6 +76,9 @@ export async function runCli(argv: string[]): Promise<Receipt> {
         const linked = conversationLink(dataDir, { sessionId: id!, row: value(flags, "row") });
         return receipt("ok", 0, { ...linked, dataDir, lines: [linked.url] });
       }
+      case "sync-config":
+        positionals(positional, 0, 12, command);
+        return syncConfig(dataDir, positional);
       case "wait":
         positionals(positional, 1, 1, command);
         return await waitForRun(requireClient(dataDir), id, value(flags, "run-id"), flags, undefined, dataDir);

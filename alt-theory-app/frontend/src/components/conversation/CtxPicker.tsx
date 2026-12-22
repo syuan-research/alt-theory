@@ -25,7 +25,10 @@ export function CtxPicker({
   return (
     <span className={`ctx-picker ${className}`}>
       <button
+        type="button"
         className="ctx-item"
+        aria-haspopup="menu"
+        aria-expanded={open}
         data-tip={label}
         disabled={disabled}
         onClick={(event) => {
