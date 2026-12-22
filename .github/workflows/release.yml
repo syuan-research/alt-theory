@@ -1,0 +1,68 @@
+name: Release
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    uses: ./.github/workflows/build-macos.yml
+    with:
+      tag: ${{ github.ref_name }}
+
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npx --yes pnpm@10.34.5 install --frozen-lockfile
+      - run: npm --prefix alt-theory-app/frontend ci
+      - run: npm run build:electron:nsis
+      - run: ./scripts/release/windows.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AltTheory-${{ github.ref_name }}-win
+          path: ${{ runner.temp }}/alt-theory-release/*
+          compression-level: 0
+          if-no-files-found: error
+
+  publish:
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: AltTheory-${{ github.ref_name }}-*
+          path: assets
+          merge-multiple: true
+      - name: Publish both platforms together
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          version="${tag#v}"
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(git ls-remote origin "refs/tags/$tag" | cut -f1)" == "$GITHUB_SHA" ]]
+          node scripts/release/release.cjs "$version" --notes > "$RUNNER_TEMP/page.md"
+          files=(assets/AltTheory-"$version"-{win.zip,win-setup.exe,mac.zip} assets/BUILD-INFO-{win,mac}.txt)
+          for file in "${files[@]}"; do test -s "$file"; done
+          if status=$(gh release view "$tag" --json isDraft --jq .isDraft); then
+            [[ "$status" == true ]] || { echo "Already published"; exit 0; }
+          else
+            gh release create "$tag" --verify-tag --draft --title "Alt Theory $version Beta" --notes-file "$RUNNER_TEMP/page.md"
+          fi
+          gh release upload "$tag" "${files[@]}" --clobber
+          gh release edit "$tag" --draft=false --prerelease=false --latest --notes-file "$RUNNER_TEMP/page.md"

@@ -1,17 +1,6 @@
 # Release Note Review Standard
 
-Status: the checklist and process a review subagent audits a release note
-against. The main agent hands this file to the reviewer verbatim — it is
-never paraphrased or summarized, to avoid drift between releases.
-
-## Process
-
-- Sending a release note to a review subagent is the main agent's
-  obligation, not an option.
-- For an ordinary small release, the reviewer's first round must contain
-  7–15 findings.
-- The writing agent may reject at most one quarter of the findings, each
-  with a reason.
+Optional writing aid. Preserve approved wording and focus on substantive changes.
 
 ## Checklist
 

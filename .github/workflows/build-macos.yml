@@ -1,6 +1,11 @@
 name: Build macOS
 
 on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       tag:
@@ -40,6 +45,9 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.tag }}
         run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          fi
           [[ "$(node -p "require('./package.json').version")" == "${RELEASE_TAG#v}" ]]
           npx pnpm@10.34.5 install --frozen-lockfile
           npm --prefix alt-theory-app/frontend ci
