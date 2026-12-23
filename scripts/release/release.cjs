@@ -55,6 +55,11 @@ if (!existing) {
 }
 const revision = existing || git("rev-parse", "HEAD");
 async function finishRelease() {
+  // A retry may have published the tag from a different workflow run.
+  if (existing) {
+    const releases = JSON.parse(gh("release", "list", "--json", "tagName,isDraft"));
+    if (releases.some(r => r.tagName === tag && !r.isDraft)) return showRelease();
+  }
   for (let i = 0; i < 12; i++) {
     const runs = JSON.parse(gh("run", "list", "--workflow", "release.yml", "--commit", revision,
       "--json", "databaseId,headBranch,url,status,conclusion"));
@@ -69,10 +74,12 @@ async function finishRelease() {
     } else if (run.conclusion !== "success") {
       throw Error("Re-run failed jobs at " + run.url);
     }
-    console.log(gh("release", "view", tag, "--json", "url", "--jq", ".url"));
-    if (process.platform === "win32") console.log(require("./local-windows.cjs").localBundle(tag, revision));
-    return;
+    return showRelease();
   }
   throw Error("Check https://github.com/syuan-research/alt-theory/actions/workflows/release.yml");
+}
+function showRelease() {
+  console.log(gh("release", "view", tag, "--json", "url", "--jq", ".url"));
+  if (process.platform === "win32") console.log(require("./local-windows.cjs").localBundle(tag, revision));
 }
 finishRelease().catch(error => { console.error(error.message); process.exitCode = 1; });

@@ -22,12 +22,14 @@ The command commits the five notes and version fields, pushes main and
 the tag together, then follows [Actions](../../.github/workflows/release.yml).
 A new vX.Y.Z tag triggers publication. Windows and macOS build in parallel,
 check the extracted apps and publish the installer, both ZIPs and checksums
-together. No local build or shutdown is required.
+together. No local build is required.
 
-Windows reuses a matching trial or unpacks the cloud build once under
-`dist/vX.Y.Z/AltTheory/`. Give the owner the printed executable path and
-release link. Repeating the command for an existing tag follows the same
-release. For a transient Actions failure use **Re-run failed jobs**.
+Windows always uses `dist/win-unpacked/AltTheory.exe` for trials and releases.
+Reuse a matching local build. Otherwise the command replaces it with the
+cloud build and removes the temporary files. If Windows locks the app,
+close it and repeat the same command. An already published tag only needs
+local sync. Give the owner the executable path and release link.
+For a transient Actions failure use **Re-run failed jobs**.
 
 Use `--dry-run` for a preview. Keep [writing guidance](release-note-review.md)
 and the [installation template](../../scripts/release/page.md) separate from
