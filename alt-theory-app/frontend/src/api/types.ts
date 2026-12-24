@@ -794,6 +794,8 @@ export type ClientMessageBody =
       deliverAs?: "steer" | "followUp";
       /** From the new-conversation draft: the conversation this creates. */
       create?: NewConversationSettings;
+      /** Whether proactive main-agent guidance is enabled for this turn. */
+      proactiveGuidance?: boolean;
     }
   | { type: "abort" }
   /** Interrupt-and-send: stop the current answer, send this queued message next. */

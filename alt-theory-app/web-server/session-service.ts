@@ -60,6 +60,8 @@ import {
   type ReviewVerdict,
 } from "../core/approval-reviewer.js";
 import { reviewerMessage } from "./reviewer-message.js";
+import type { EphemeralSamplingSnapshot } from "./composer-suggestions.js";
+import { omitIncidentalCwd } from "../core/prompt-cache-continuity.js";
 import {
   APPROVAL_ALLOW_ONCE,
   APPROVAL_ALLOW_SESSION,
@@ -4200,6 +4202,65 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     );
     if ("failure" in result) throw new Error(result.failure);
     return { explanation: result.value, model: result.step.label };
+  }
+
+  /**
+   * Read-only snapshot of an open session's effective LLM context for ephemeral
+   * sampling (e.g. composer suggestions). Never mutates session state, appends
+   * entries, or starts a tool process.
+   */
+  getEphemeralSamplingSnapshot(sessionId: string): EphemeralSamplingSnapshot | null {
+    const managed = this.sessions.get(sessionId);
+    if (!managed) return null;
+    const header = managed.session.sessionManager.getHeader() as
+      | { id?: string; promptCacheFamilyId?: unknown }
+      | undefined;
+    const promptCacheFamilyId =
+      typeof header?.promptCacheFamilyId === "string" && header.promptCacheFamilyId.trim()
+        ? header.promptCacheFamilyId.trim()
+        : (header?.id ?? managed.manifest.sessionId);
+
+    // Find the latest visible assistant reply after the last user turn.
+    let lastAssistantRowId: string | null = null;
+    let lastAssistantStopReason: string | null = null;
+    for (let i = managed.transcript.length - 1; i >= 0; i--) {
+      const row = managed.transcript[i];
+      if (!row) continue;
+      if (row.role === "user") break;
+      if (row.role === "assistant" && row.text.trim().length > 0) {
+        lastAssistantRowId = row.rowId ?? row.entryId ?? null;
+        lastAssistantStopReason = row.stopReason ?? null;
+        break;
+      }
+    }
+
+    const rawSystemPrompt = managed.session.agent.state.systemPrompt ?? "";
+    const systemPrompt =
+      managed.getRuntimeMode() === "alt-theory" &&
+      managed.getAltMode() === "read-only" &&
+      managed.manifest.sessionCwd === managed.manifest.writeDir
+        ? omitIncidentalCwd(rawSystemPrompt)
+        : rawSystemPrompt;
+
+    const tools = (managed.session.agent.state.tools ?? []).map((tool) => ({
+      name: tool.name,
+      description: tool.description,
+      parameters: tool.parameters,
+    }));
+
+    return {
+      sessionId: managed.manifest.sessionId,
+      promptCacheFamilyId,
+      model: managed.session.model ?? null,
+      modelRuntime: managed.session.modelRuntime,
+      systemPrompt,
+      messages: [...managed.session.agent.state.messages],
+      tools,
+      isRunning: !managed.runState.isIdle(),
+      hasPendingApproval: managed.approvalBridge.listPending().length > 0,
+      lastAssistantRowId,
+      lastAssistantStopReason,
+    };
   }
 
   /**

@@ -205,6 +205,7 @@ import { ProfileBridge } from "./profile-bridge.js";
 import { LabRunner } from "./lab-runner.js";
 import { createLabTools } from "./lab-tools.js";
 import { createLabRoutes } from "./lab-routes.js";
+import { sampleComposerSuggestion } from "./composer-suggestions.js";
 
 ensureLocalModeDefaults();
 
@@ -650,6 +651,54 @@ function assembleAltTheoryServer(
       res.json(result);
     } catch (error) {
       res.status(502).json({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+  app.post("/api/sessions/:sessionId/composer-suggestion", async (req, res) => {
+    const sessionId = req.params.sessionId;
+    if (!requireSessionRestContentAccess(req, res, sessionId)) return;
+    const snapshot = sessionService.getEphemeralSamplingSnapshot(sessionId);
+    if (!snapshot) {
+      res.json({ suggestion: null, sourceReplyId: null, usage: null, skippedReason: "not_open" });
+      return;
+    }
+    const body = (req.body ?? {}) as {
+      sourceReplyId?: unknown;
+      preferences?: { critique?: unknown; explore?: unknown; features?: unknown };
+      avoid?: unknown;
+      lang?: unknown;
+    };
+    const abortController = new AbortController();
+    const onClose = () => abortController.abort();
+    req.on("close", onClose);
+    try {
+      const result = await sampleComposerSuggestion(
+        snapshot,
+        {
+          sourceReplyId: typeof body.sourceReplyId === "string" ? body.sourceReplyId : null,
+          preferences: body.preferences && typeof body.preferences === "object"
+            ? {
+                critique: body.preferences.critique === true,
+                explore: body.preferences.explore === true,
+                features: body.preferences.features === true,
+              }
+            : undefined,
+          avoid: Array.isArray(body.avoid) ? body.avoid.filter((v): v is string => typeof v === "string") : undefined,
+          lang: typeof body.lang === "string" ? body.lang : undefined,
+        },
+        { signal: abortController.signal },
+      );
+      if (!res.writableEnded) res.json(result);
+    } catch {
+      if (!res.writableEnded) {
+        res.json({
+          suggestion: null,
+          sourceReplyId: snapshot.lastAssistantRowId,
+          usage: null,
+          skippedReason: abortController.signal.aborted ? "aborted" : "error",
+        });
+      }
+    } finally {
+      req.off("close", onClose);
     }
   });
   // Smart approval's reviewer (2026-09-26): null = auto (also reflects unified helperModel).
