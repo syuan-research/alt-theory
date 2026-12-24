@@ -1583,6 +1583,17 @@ const catalog: Record<string, string> = {
   "This provider may not expose a /models endpoint. Use + Add model to enter a model id manually before testing the connection.": "此供應商可能不提供 /models 端點，請先點「+ 新增模型」手動填入模型 ID，再測試連線。",
   "Feature preview": "功能預覽",
   "Compare how models, prompts, and skills perform on real tasks.": "比較模型、提示詞與技能在實際任務中的表現。",
+  "Checking background command…": "正在查看後台命令…",
+  "Checked background command": "已查看後台命令",
+  "Background command check failed": "查看後台命令失敗",
+  "Background command check did not complete": "未完成查看後台命令",
+  "Running in background": "後台執行中",
+  "View output": "查看輸出",
+  "Hide output": "收合輸出",
+  "(no output)": "（無輸出）",
+  "Background command completed (exit {{code}}).": "後台命令已完成（退出碼 {{code}}）。",
+  "Background command failed (exit {{code}}).": "後台命令執行失敗（退出碼 {{code}}）。",
+  "Background command stopped.": "後台命令已停止。",
 };
 
 export default catalog;

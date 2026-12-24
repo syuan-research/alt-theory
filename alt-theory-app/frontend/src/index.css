@@ -1329,6 +1329,17 @@
   .nested-call-main { min-width: 0; flex: 1 1 auto; }
   .nested-call-args { margin-left: 6px; font-size: var(--fs-micro); color: var(--text-3); word-break: break-all; }
   .nested-call-error { margin-top: 2px; color: var(--color-danger); font-size: var(--fs-micro); white-space: pre-wrap; word-break: break-word; }
+  .bg-cmd-inline { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+  .bg-cmd-badge { color: var(--text-2); }
+  .bg-cmd-badge.bg-cmd-running { color: var(--blue-500); }
+  .bg-cmd-badge.bg-cmd-completed { color: var(--color-success); }
+  .bg-cmd-badge.bg-cmd-failed { color: var(--color-danger); }
+  .bg-cmd-badge.bg-cmd-stopped { color: var(--text-3); }
+  .bg-cmd-last-line { color: var(--text-3); max-width: 36ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bg-cmd-action { padding: 1px 6px; border: 1px solid var(--hairline); border-radius: 4px; background: transparent; color: var(--text-2); font-size: var(--fs-micro); cursor: pointer; }
+  .bg-cmd-action:hover { background: var(--bg-hover); color: var(--text-1); }
+  .bg-cmd-action.danger { color: var(--color-danger); border-color: color-mix(in srgb, var(--color-danger) 35%, transparent); }
+  .bg-cmd-output { flex: 1 0 100%; margin: 4px 0 2px; padding: 6px 8px; max-height: 220px; overflow: auto; border-radius: 6px; background: var(--bg-surface-2, rgba(0, 0, 0, 0.04)); font-family: var(--font-mono); font-size: var(--fs-micro); white-space: pre-wrap; word-break: break-word; color: var(--text-2); }
   .msg .markdown-body { font-size: var(--fs-primary); line-height: 1.48; color: inherit; }
   /* Streaming split: finished blocks keep their DOM; only the tail is rewritten. */
   .markdown-body .md-stream-finished,

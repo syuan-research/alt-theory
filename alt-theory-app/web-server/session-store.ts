@@ -53,6 +53,7 @@ import { isListMember } from "../frontend/src/lib/listMember.js";
 import { subagentActionFromResult } from "./agent-team.js";
 import { requestedAgentReferences } from "../shared/agent-tool-inspection.js";
 import { nestedCallsFromDetails } from "../shared/nested-tool-calls.js";
+import { backgroundCommandIdFromDetails } from "../shared/background-commands.js";
 import { agentReferencesFromResult } from "./agent-team.js";
 import { parseAgentMailFrame } from "../core/agent-mail-frame.js";
 import { t } from "./i18n.js";
@@ -2706,6 +2707,7 @@ export function buildTranscriptFromEntries(
         ? subagentActionFromResult(toolName, value.message.details, full) : undefined;
       const agentRefs = success && !detail?.searchOnly ? agentReferencesFromResult(toolName, value.message.details, full) : [];
       const nestedCalls = !detail?.searchOnly ? nestedCallsFromDetails(value.message.details) : undefined;
+      const backgroundCommandId = !detail?.searchOnly ? backgroundCommandIdFromDetails(value.message.details) : undefined;
       if (callIndex >= 0) {
         transcript[callIndex] = {
           ...transcript[callIndex],
@@ -2717,6 +2719,7 @@ export function buildTranscriptFromEntries(
           ...(subagentAction ? { subagentAction } : {}),
           ...(agentRefs.length ? { agentRefs } : {}),
           ...(nestedCalls?.length ? { nestedCalls } : {}),
+          ...(backgroundCommandId ? { backgroundCommandId } : {}),
         };
         return;
       }
@@ -2733,6 +2736,7 @@ export function buildTranscriptFromEntries(
         ...(subagentAction ? { subagentAction } : {}),
         ...(agentRefs.length ? { agentRefs } : {}),
         ...(nestedCalls?.length ? { nestedCalls } : {}),
+        ...(backgroundCommandId ? { backgroundCommandId } : {}),
         timestamp,
       });
     }

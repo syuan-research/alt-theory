@@ -591,6 +591,7 @@ function onServer(state: ConversationState, message: ServerMessage): Conversatio
             subagentAction: message.payload.subagentAction,
             agentRefs: message.payload.agentRefs ?? current.agentRefs,
             nestedCalls: message.payload.nestedCalls ?? current.nestedCalls,
+            backgroundCommandId: message.payload.backgroundCommandId ?? current.backgroundCommandId,
             result: typeof message.payload.output === "string" ? message.payload.output : undefined,
             progressText: undefined,
           })
@@ -633,6 +634,23 @@ function onServer(state: ConversationState, message: ServerMessage): Conversatio
         ...state,
         approvals: state.approvals.filter((entry) => entry.approvalId !== message.payload.approvalId),
       };
+
+    case "background_command_updated": {
+      if (!state.snapshot || state.snapshot.sessionId !== message.payload.sessionId) return state;
+      const existing = state.snapshot.backgroundCommands ?? [];
+      const cmd = message.payload.command;
+      const idx = existing.findIndex((item) => item.id === cmd.id);
+      const nextCommands = idx >= 0
+        ? existing.map((item, i) => (i === idx ? cmd : item))
+        : [cmd, ...existing];
+      return {
+        ...state,
+        snapshot: {
+          ...state.snapshot,
+          backgroundCommands: nextCommands,
+        },
+      };
+    }
 
     case "extension_notice":
       return withNotice(state, {

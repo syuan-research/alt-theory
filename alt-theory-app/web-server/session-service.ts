@@ -5,6 +5,8 @@ import { addAbortListener } from "node:events";
 import { setTimeout as sleep } from "node:timers/promises";
 import { isAgentTool, requestedAgentReferences, type AgentReference } from "../shared/agent-tool-inspection.js";
 import { nestedCallsFromDetails, type NestedToolCall } from "../shared/nested-tool-calls.js";
+import { backgroundCommandIdFromDetails, type BackgroundCommandSnapshot } from "../shared/background-commands.js";
+import { BackgroundCommandManager } from "../core/background-command-manager.js";
 import {
   ROLE_FILE_META_NAME,
   ROLE_FILE_SNAPSHOT_NAME,
@@ -439,7 +441,8 @@ export type SessionServiceEvent =
       };
     }
   | { type: "tool_updated"; payload: { callId: string; parentToolCallId?: string; text?: string } }
-  | { type: "tool_finished"; payload: { callId: string; parentToolCallId?: string; success: boolean; shellFailure?: ShellFailureKind; output?: string; approval?: TranscriptMessage["approval"]; subagentAction?: TranscriptMessage["subagentAction"]; agentRefs?: AgentReference[]; nestedCalls?: NestedToolCall[] } }
+  | { type: "tool_finished"; payload: { callId: string; parentToolCallId?: string; success: boolean; shellFailure?: ShellFailureKind; output?: string; approval?: TranscriptMessage["approval"]; subagentAction?: TranscriptMessage["subagentAction"]; agentRefs?: AgentReference[]; nestedCalls?: NestedToolCall[]; backgroundCommandId?: string } }
+  | { type: "background_command_updated"; payload: { sessionId: string; command: BackgroundCommandSnapshot } }
   | {
       type: "run_completed";
       payload: { snapshot: SessionSnapshot; runId: string } & TurnRows;
@@ -736,6 +739,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
   }
 
   readonly commandOutputLifecycle: CommandOutputLifecycle;
+  readonly backgroundCommands: BackgroundCommandManager;
 
   private extraLeadToolsProvider?: () => ToolDefinition[];
 
@@ -774,6 +778,32 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
 
   constructor(private readonly config: SessionServiceConfig) {
     this.commandOutputLifecycle = createCommandOutputRegistry({ dataDir: config.dataDir });
+    this.backgroundCommands = new BackgroundCommandManager({
+      outputLifecycle: this.commandOutputLifecycle,
+    });
+    this.backgroundCommands.subscribe((event) => {
+      const managed = this.sessions.get(event.command.sessionId);
+      if (!managed) return;
+      this.emit(managed, {
+        type: "background_command_updated",
+        payload: { sessionId: event.command.sessionId, command: event.command },
+      });
+      if (event.type === "completed") {
+        const statusLabel =
+          event.command.status === "completed"
+            ? t("Background command completed (exit {{code}}).", { code: String(event.command.exitCode ?? 0) })
+            : event.command.status === "stopped"
+              ? t("Background command stopped.")
+              : t("Background command failed (exit {{code}}).", { code: String(event.command.exitCode ?? "?") });
+        this.emit(managed, {
+          type: "extension_notice",
+          payload: {
+            message: statusLabel,
+            level: event.command.status === "failed" ? "warning" : "info",
+          },
+        });
+      }
+    });
   }
 
   private resolveRuntimeModelConfig(): RuntimeModelConfig {
@@ -1339,6 +1369,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         pendingApprovals: managed.approvalBridge.listPending().length,
         queuedSubagent: this.queuedSubagentIds.has(sessionId),
         activeChildren: leadsOfActiveChildren.has(sessionId) || this.mailDelivery.hasPendingWake(sessionId),
+        activeBackgroundCommands: this.backgroundCommands.activeCount(sessionId) > 0,
         idleSince: managed.idleSince,
         onDisk: Boolean(managed.session.sessionFile && existsSync(managed.session.sessionFile)) ||
           canRestoreEmptyExternalSession(readV4SessionHeader(managed.manifest.recordsDir), managed.manifest.recordsDir),
@@ -3685,6 +3716,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       trustedReadRoots: this.config.trustedReadRoots,
       dataDir: this.config.dataDir,
       commandOutputLifecycle: this.commandOutputLifecycle,
+      backgroundCommands: this.backgroundCommands,
       readCommandAllowlist: () =>
         readAppSettings(this.config.dataDir).commandAllowlist ?? [],
       runLabel: this.config.runLabel,
@@ -6199,6 +6231,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
           ? subagentActionFromResult(event.toolName, event.result.details, text) : undefined;
         const agentRefs = !event.isError ? agentReferencesFromResult(event.toolName, event.result.details, text) : [];
         const nestedCalls = nestedCallsFromDetails(event.result.details);
+        const backgroundCommandId = backgroundCommandIdFromDetails(event.result.details);
         const output = isAgentTool(event.toolName)
           ? text
           : parentToolCallId && event.isError && text
@@ -6215,6 +6248,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
             ...(subagentAction ? { subagentAction } : {}),
             ...(agentRefs.length ? { agentRefs } : {}),
             ...(nestedCalls?.length ? { nestedCalls } : {}),
+            ...(backgroundCommandId ? { backgroundCommandId } : {}),
           },
         });
         if (!parentToolCallId && !managed.runState.isIdle()) {
@@ -6429,6 +6463,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       messageCount: managed.counters.messageCount,
       recovery: this.latestRecoveryState(managed),
       lastFailure: header?.lastFailure ?? null,
+      backgroundCommands: this.backgroundCommands.list(managed.manifest.sessionId),
       ...overrides,
     };
   }

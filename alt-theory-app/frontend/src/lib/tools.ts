@@ -73,6 +73,15 @@ export function toolLabel(
     });
   }
 
+  if (name === "command_manage") {
+    return lines({
+      running: t("Checking background command…"),
+      finished: t("Checked background command"),
+      failed: t("Background command check failed"),
+      pending: t("Background command check did not complete"),
+    });
+  }
+
   const kbPath = isKbPath(path);
   const named = fileName(path);
 

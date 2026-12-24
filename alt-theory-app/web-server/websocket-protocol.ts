@@ -70,5 +70,7 @@ export function toServerMessage(event: SessionServiceEvent): ServerMessage {
       return { type: "extension_notice", payload: event.payload };
     case "related_session_created":
       return { type: "related_session_created", payload: event.payload };
+    case "background_command_updated":
+      return { type: "background_command_updated", payload: event.payload };
   }
 }

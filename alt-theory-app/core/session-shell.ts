@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { win32 } from "node:path";
+import { Type } from "typebox";
 import {
   createBashToolDefinition,
   createLocalBashOperations,
@@ -15,6 +16,10 @@ import {
   type BoundedShellOperationsOptions,
   type CommandOutputLifecycle,
 } from "./command-output-lifecycle.js";
+import {
+  DEFAULT_YIELD_MS,
+  type BackgroundCommandManager,
+} from "./background-command-manager.js";
 
 type SessionShell =
   | { tool: "bash"; shellPath?: string; shellName?: string }
@@ -23,7 +28,28 @@ type SessionShell =
 export interface SessionShellToolOptions {
   outputLifecycle?: CommandOutputLifecycle;
   outputBounds?: BoundedShellOperationsOptions;
+  /** Managed background command coordinator (WP 3). */
+  backgroundCommands?: BackgroundCommandManager;
+  /** Owning conversation ID for managed background commands. */
+  sessionId?: string;
+  /** Default wait window before yielding control back to the caller (ms). */
+  defaultYieldMs?: number;
 }
+
+const managedShellParameters = Type.Object({
+  command: Type.String({ description: "Command to execute." }),
+  timeout: Type.Optional(
+    Type.Number({
+      description: "Optional hard timeout in seconds after which the command is terminated.",
+    }),
+  ),
+  yieldMs: Type.Optional(
+    Type.Number({
+      description:
+        "Optional wait window in milliseconds before yielding control while the command continues in the background (default 10000; 0 yields immediately).",
+    }),
+  ),
+});
 
 function isNativeWindowsBash(config: ReturnType<typeof getShellConfig>): boolean {
   return config.commandTransport !== "stdin" &&
@@ -83,6 +109,103 @@ export function createSessionShellTool(
       ? "Windows PowerShell 5.1"
       : "PowerShell"
     : shell.shellName ?? win32.basename(shell.shellPath ?? "Bash").replace(/\.exe$/i, "");
+
+  if (options.backgroundCommands) {
+    const manager = options.backgroundCommands;
+    const sessionId = options.sessionId ?? "default";
+    const defaultYieldMs = options.defaultYieldMs ?? DEFAULT_YIELD_MS;
+    const execute = async (
+      toolCallId: string,
+      params: { command: string; timeout?: number; yieldMs?: number },
+      signal: AbortSignal | undefined,
+      onUpdate: ((partial: any) => void) | undefined,
+    ) => {
+      const effectiveCommand =
+        shell.tool === "bash" && commandPrefix
+          ? `${commandPrefix}\n${params.command}`
+          : params.command;
+      let streamedText = "";
+      const res = await manager.startCommand({
+        sessionId,
+        toolCallId,
+        shell: shell.tool,
+        command: params.command,
+        effectiveCommand,
+        cwd,
+        operations,
+        yieldMs: params.yieldMs ?? defaultYieldMs,
+        timeout: params.timeout,
+        signal,
+        onData: (chunk) => {
+          streamedText += chunk;
+          if (streamedText.length > 8192) {
+            streamedText = streamedText.slice(-8192);
+          }
+          onUpdate?.({
+            content: [{ type: "text", text: streamedText }],
+            details: { fullOutputPath: undefined },
+          });
+        },
+      });
+
+      const snap = res.snapshot;
+      if (res.yielded) {
+        const lines = [
+          `Command is still running in the background.`,
+          `command_id: ${snap.id}`,
+          `status: running`,
+          `Use command_manage (action: "status", "output", "wait", or "stop", commandId: "${snap.id}") to follow up or stop it.`,
+        ];
+        if (snap.fullOutputPath) {
+          lines.push(`Full output: ${snap.fullOutputPath}`);
+        }
+        if (res.output.trim()) {
+          lines.push("", "Output so far:", res.output.trimEnd());
+        }
+        return {
+          content: [{ type: "text" as const, text: lines.join("\n") }],
+          details: {
+            backgroundCommandId: snap.id,
+            backgroundStatus: snap.status,
+            fullOutputPath: snap.fullOutputPath,
+          },
+        };
+      }
+
+      const outputText = res.output || "(no output)";
+      const suffix = res.truncated && snap.fullOutputPath
+        ? `\n\n[Showing tail of output. Full output: ${snap.fullOutputPath}]`
+        : "";
+      if (snap.status !== "completed") {
+        const reason = snap.error
+          ? snap.error
+          : `Command exited with code ${snap.exitCode ?? "unknown"}`;
+        throw new Error(`${outputText}${suffix}\n\n${reason}`);
+      }
+      return {
+        content: [{ type: "text" as const, text: `${outputText}${suffix}` }],
+        details: {
+          backgroundCommandId: snap.id,
+          backgroundStatus: snap.status,
+          fullOutputPath: snap.fullOutputPath,
+        },
+      };
+    };
+
+    const { outputSchema: _omitOutputSchema, ...toolWithoutSchema } = tool as typeof tool & {
+      outputSchema?: unknown;
+    };
+    return {
+      ...toolWithoutSchema,
+      parameters: managedShellParameters,
+      execute: execute as unknown as typeof tool.execute,
+      description:
+        `Run a command using ${name}. Long-running commands yield control after a wait window and keep running in the background with a command_id you can inspect or stop via command_manage.`,
+      promptSnippet: "Run shell commands (long commands yield to background)",
+      promptGuidelines: undefined,
+    };
+  }
+
   const lifecycle = options.outputLifecycle;
   const execute: typeof tool.execute = lifecycle
     ? async (toolCallId, params, signal, onUpdate, ctx) => {

@@ -2899,8 +2899,45 @@ function assembleAltTheoryServer(
     void sessionService.reclaimIdleRuntimes();
   });
   httpServer.on("close", stopRuntimeSweep);
+  app.get("/api/sessions/:id/commands", (req, res) => {
+    const id = String(req.params.id ?? "").trim();
+    if (!id) {
+      res.status(400).json({ error: "Missing session id" });
+      return;
+    }
+    res.json({ commands: sessionService.backgroundCommands.list(id) });
+  });
+
+  app.get("/api/commands/:commandId/output", (req, res) => {
+    const commandId = String(req.params.commandId ?? "").trim();
+    const offsetRaw = req.query.offset !== undefined ? Number(req.query.offset) : undefined;
+    const maxBytesRaw = req.query.maxBytes !== undefined ? Number(req.query.maxBytes) : undefined;
+    const slice = sessionService.backgroundCommands.readOutput(commandId, {
+      offset: Number.isFinite(offsetRaw) ? offsetRaw : undefined,
+      maxBytes: Number.isFinite(maxBytesRaw) ? maxBytesRaw : undefined,
+    });
+    if (!slice) {
+      res.status(404).json({ error: "Command not found" });
+      return;
+    }
+    res.json(slice);
+  });
+
+  app.post("/api/commands/:commandId/stop", async (req, res) => {
+    const commandId = String(req.params.commandId ?? "").trim();
+    const result = await sessionService.backgroundCommands.stop(commandId);
+    if (!result) {
+      res.status(404).json({ error: "Command not found" });
+      return;
+    }
+    res.json(result);
+  });
+
   const stopCommandOutputSweep = startCommandOutputSweep(sessionService.commandOutputLifecycle);
   httpServer.on("close", stopCommandOutputSweep);
+  httpServer.on("close", () => {
+    void sessionService.backgroundCommands.shutdownAll();
+  });
 
   function resolveLocalRuntimeModelConfig(): RuntimeModelConfig {
     return getRuntimeModelConfig(agentConfigDir());

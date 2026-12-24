@@ -527,6 +527,7 @@ function useConversationView(
       runState,
       recovery,
       lastFailure: state.snapshot?.lastFailure ?? null,
+      backgroundCommands: state.snapshot?.backgroundCommands ?? [],
       /** After the user's own Stop, editing won't branch. */
       stoppedByUser: !running && recovery?.interruptionCause === "user_abort",
       /** An unattended local-client run stopped because a decision needed the user. */

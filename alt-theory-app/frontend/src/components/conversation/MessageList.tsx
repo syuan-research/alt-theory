@@ -750,6 +750,7 @@ function ToolLine({ tool }: { tool: ActiveToolState }) {
         </>
       )}
       <NestedCallsBadge calls={tool.nestedCalls} />
+      <BackgroundCommandInline commandId={tool.backgroundCommandId} />
       {tool.progressText ? ` — ${tool.progressText}` : ""}
       {showElapsed ? <span className="tool-elapsed">{" · "}{formatSeconds(elapsed)}</span> : null}
       <ApprovalMark approval={tool.approval} />
@@ -1008,6 +1009,7 @@ export function TranscriptEntry({
           </>
         )}
         <NestedCallsBadge calls={message.nestedCalls} />
+        <BackgroundCommandInline commandId={message.backgroundCommandId} />
         <ApprovalMark approval={approval} />
         {recordedDuration != null && recordedDuration >= 3000 ? (
           <span className="tool-elapsed">{" · "}{formatSeconds(recordedDuration)}</span>
@@ -1298,6 +1300,93 @@ type ToolInput = {
   entryId?: string | null;
   agent?: { sessionId?: string; label?: string };
 };
+
+function BackgroundCommandInline({ commandId }: { commandId?: string }) {
+  const conv = useConversationContext();
+  const [showOutput, setShowOutput] = useState(false);
+  const [outputText, setOutputText] = useState<string | null>(null);
+  const [stopping, setStopping] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  const cmd = commandId
+    ? conv.backgroundCommands.find((item) => item.id === commandId)
+    : undefined;
+  const running = cmd?.status === "running";
+
+  useEffect(() => {
+    if (!running) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [running]);
+
+  if (!cmd || !cmd.yielded) return null;
+
+  const elapsedMs = Math.max(0, (cmd.endedAt ?? now) - cmd.startedAt);
+  const statusLabel =
+    cmd.status === "running"
+      ? t("Running in background")
+      : cmd.status === "completed"
+        ? t("Completed")
+        : cmd.status === "stopped"
+          ? t("Stopped")
+          : t("Failed");
+
+  const toggleOutput = async (event: React.MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (showOutput) {
+      setShowOutput(false);
+      return;
+    }
+    setShowOutput(true);
+    try {
+      const res = await fetch(`/api/commands/${encodeURIComponent(cmd.id)}/output?offset=0`, { cache: "no-store" });
+      if (res.ok) {
+        const data = (await res.json()) as { output?: string };
+        setOutputText(data.output ?? cmd.tailPreview ?? "");
+      } else {
+        setOutputText(cmd.tailPreview ?? "");
+      }
+    } catch {
+      setOutputText(cmd.tailPreview ?? "");
+    }
+  };
+
+  const stopCommand = async (event: React.MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (stopping) return;
+    setStopping(true);
+    try {
+      await fetch(`/api/commands/${encodeURIComponent(cmd.id)}/stop`, { method: "POST" });
+    } finally {
+      setStopping(false);
+    }
+  };
+
+  return (
+    <span className="bg-cmd-inline">
+      <span className={cn("bg-cmd-badge", `bg-cmd-${cmd.status}`)}>
+        {" · "}{statusLabel}
+        {cmd.exitCode != null && cmd.status !== "running" ? ` (${cmd.exitCode})` : ""}
+        {` · ${formatSeconds(elapsedMs)}`}
+      </span>
+      {running && cmd.lastLine ? <span className="bg-cmd-last-line"> — {cmd.lastLine}</span> : null}
+      <button type="button" className="bg-cmd-action" onClick={(e) => { void toggleOutput(e); }}>
+        {showOutput ? t("Hide output") : t("View output")}
+      </button>
+      {running ? (
+        <button type="button" className="bg-cmd-action danger" disabled={stopping} onClick={(e) => { void stopCommand(e); }}>
+          {stopping ? t("Stopping…") : t("Stop")}
+        </button>
+      ) : null}
+      {showOutput ? (
+        <pre className="bg-cmd-output" onClick={(e) => e.stopPropagation()}>
+          {outputText !== null ? (outputText || t("(no output)")) : (cmd.tailPreview || t("Loading…"))}
+        </pre>
+      ) : null}
+    </span>
+  );
+}
 
 function NestedCallsBadge({ calls }: { calls?: TranscriptMessage["nestedCalls"] }) {
   if (!calls?.length) return null;

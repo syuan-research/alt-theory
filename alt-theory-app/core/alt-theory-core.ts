@@ -41,6 +41,11 @@ import {
 } from "./security-extension.js";
 import { createSessionShellTool, selectSessionShell } from "./session-shell.js";
 import type { CommandOutputLifecycle } from "./command-output-lifecycle.js";
+import {
+  COMMAND_MANAGE_TOOL,
+  createCommandManageTool,
+  type BackgroundCommandManager,
+} from "./background-command-manager.js";
 import { osTrashItem } from "./os-trash.js";
 import { createMoveToTrashToolDefinition, MOVE_TO_TRASH_TOOL } from "./trash-tool.js";
 import {
@@ -293,6 +298,10 @@ export interface AltTheoryConfig extends SessionDirectories {
   tempDirs?: string[];
   /** Shared lifecycle tracker for Alt Theory's own command temp output files. */
   commandOutputLifecycle?: CommandOutputLifecycle;
+  /** Shared manager for background shell commands that yield control back to the model. */
+  backgroundCommands?: BackgroundCommandManager;
+  /** Optional override for the initial shell wait window before yielding to background (ms). */
+  defaultCommandYieldMs?: number;
   /**
    * User-enabled external skill paths (files or directories), resolved by the
    * app settings layer (spec §6.1). Snapshot at session open; settings
@@ -416,8 +425,22 @@ export function isNoModelPlaceholder(model: Model<any> | undefined): boolean {
   return model?.provider === NO_MODEL_PROVIDER && model.id === NO_MODEL_ID;
 }
 
-function activeToolsForMode(readOnly: boolean, shellTool: "bash" | "powershell"): string[] {
-  return readOnly ? READ_ONLY_TOOLS : ["read", shellTool, "edit", "write", MOVE_TO_TRASH_TOOL, "codemode"];
+function activeToolsForMode(
+  readOnly: boolean,
+  shellTool: "bash" | "powershell",
+  hasBackgroundCommands = false,
+): string[] {
+  return readOnly
+    ? READ_ONLY_TOOLS
+    : [
+        "read",
+        shellTool,
+        ...(hasBackgroundCommands ? [COMMAND_MANAGE_TOOL] : []),
+        "edit",
+        "write",
+        MOVE_TO_TRASH_TOOL,
+        "codemode",
+      ];
 }
 
 // ---------------------------------------------------------------------------
@@ -982,7 +1005,13 @@ async function createAltTheorySessionWithManager(
   sessionOpts.customTools = [
     createSessionShellTool(cwd, commandShell, settingsManager.getShellCommandPrefix(), {
       outputLifecycle: config.commandOutputLifecycle,
+      backgroundCommands: config.backgroundCommands,
+      sessionId: config.sessionId,
+      defaultYieldMs: config.defaultCommandYieldMs,
     }),
+    ...(config.backgroundCommands
+      ? [createCommandManageTool(config.backgroundCommands, config.sessionId)]
+      : []),
     createWriteToolDefinition(cwd, {
       operations: guardedWrites,
     }),
@@ -1003,7 +1032,7 @@ async function createAltTheorySessionWithManager(
     (config.activeOptionalExtraTools ?? []).filter((name) => optionalExtraToolNames.has(name)),
   );
   const activeTools = () => [
-    ...activeToolsForMode(isReadOnly(), commandShell.tool),
+    ...activeToolsForMode(isReadOnly(), commandShell.tool, Boolean(config.backgroundCommands)),
     ...extraToolNames,
     ...Array.from(activeOptionalTools),
     ...(imageAuthPath && hasCodexImageLogin(imageAuthPath) ? [CODEX_IMAGE_TOOL] : []),

@@ -24,6 +24,8 @@ export interface RuntimeView {
   queuedSubagent: boolean;
   /** A running or queued subagent child: its completion wakes this lead. */
   activeChildren: boolean;
+  /** Running background shell commands owned by this conversation. */
+  activeBackgroundCommands?: boolean;
   /** Last time it became unwatched and idle (open, last detach, settle). */
   idleSince: number;
   /** The persisted history or a confirmed empty external session can be reopened. */
@@ -39,6 +41,7 @@ export function releasable(view: RuntimeView): boolean {
     view.pendingApprovals === 0 &&
     !view.queuedSubagent &&
     !view.activeChildren &&
+    !view.activeBackgroundCommands &&
     view.onDisk
   );
 }

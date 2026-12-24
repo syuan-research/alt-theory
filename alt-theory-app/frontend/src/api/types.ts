@@ -311,6 +311,7 @@ export interface SessionSnapshot {
   resumeWarnings?: string[];
   messageCount: number;
   recovery?: TurnRecovery | null;
+  backgroundCommands?: import("../../../shared/background-commands").BackgroundCommandSnapshot[];
 }
 
 export interface SessionMetrics {
@@ -365,6 +366,7 @@ export interface TranscriptMessage {
   toolInput?: string;
   agentRefs?: AgentReference[];
   nestedCalls?: import("../../../shared/nested-tool-calls").NestedToolCall[];
+  backgroundCommandId?: string;
   success?: boolean;
   /** Distinguishes pre-execution blocks from runtime command errors/timeouts/aborts. */
   shellFailure?: import("../../../shared/shell-outcome").ShellFailureKind;
@@ -918,7 +920,8 @@ export type ServerMessage =
     }
   | { type: "tool_started"; payload: { toolName: string; callId: string; parentToolCallId?: string; preparing?: true; path?: string | null; detail?: ToolDetail; input?: string; agentRefs?: AgentReference[] } }
   | { type: "tool_updated"; payload: { callId: string; parentToolCallId?: string; text?: string; progress?: number } }
-  | { type: "tool_finished"; payload: { callId: string; parentToolCallId?: string; success: boolean; shellFailure?: import("../../../shared/shell-outcome").ShellFailureKind; output?: unknown; approval?: TranscriptMessage["approval"]; subagentAction?: SubagentAction; agentRefs?: AgentReference[]; nestedCalls?: import("../../../shared/nested-tool-calls").NestedToolCall[] } }
+  | { type: "tool_finished"; payload: { callId: string; parentToolCallId?: string; success: boolean; shellFailure?: import("../../../shared/shell-outcome").ShellFailureKind; output?: unknown; approval?: TranscriptMessage["approval"]; subagentAction?: SubagentAction; agentRefs?: AgentReference[]; nestedCalls?: import("../../../shared/nested-tool-calls").NestedToolCall[]; backgroundCommandId?: string } }
+  | { type: "background_command_updated"; payload: { sessionId: string; command: import("../../../shared/background-commands").BackgroundCommandSnapshot } }
   /** The turn ended: the post-settle snapshot and the settled rows, applied together. */
   | { type: "run_completed"; payload: { snapshot: SessionSnapshot } & TurnRows }
   /** The run ended failed or stopped; the snapshot (read after settle) carries its recovery. */
@@ -979,6 +982,7 @@ export interface ActiveToolState {
   subagentAction?: SubagentAction;
   agentRefs?: AgentReference[];
   nestedCalls?: import("../../../shared/nested-tool-calls").NestedToolCall[];
+  backgroundCommandId?: string;
   input?: string;
   result?: string;
 }
