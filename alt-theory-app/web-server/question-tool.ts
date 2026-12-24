@@ -6,8 +6,13 @@
 
 import { Type } from "typebox";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
-import type { QuestionRequestInput } from "../frontend/src/api/types.js";
-import type { QuestionOutcome } from "./question-bridge.js";
+import type {
+  QuestionCardRequest,
+  QuestionRequestInput,
+  QuestionToolDetails,
+} from "../frontend/src/api/types.js";
+import { normalizeQuestionInput, type QuestionOutcome } from "./question-bridge.js";
+import { questionRequestFromInput } from "./question-card.js";
 
 export interface QuestionHost {
   askQuestions(
@@ -54,10 +59,31 @@ const parameters = Type.Object({
   ),
 });
 
-const text = (value: string, questionId: string, status: string) => ({
-  content: [{ type: "text" as const, text: value }],
-  details: { questionId, status },
-});
+/** Structured details for the transcript card; never includes chat reply text. */
+function outcomeDetails(
+  outcome: QuestionOutcome,
+  request: QuestionCardRequest,
+): QuestionToolDetails {
+  switch (outcome.status) {
+    case "answered":
+      return {
+        questionId: outcome.questionId,
+        status: "answered",
+        request,
+        answers: outcome.answers,
+        ...(outcome.note ? { note: outcome.note } : {}),
+      };
+    case "skipped":
+    case "chat":
+      return { questionId: outcome.questionId, status: outcome.status, request };
+    case "cancelled":
+      return outcome.questionId
+        ? { questionId: outcome.questionId, status: "cancelled", request }
+        : { questionId: "", status: "cancelled" };
+    default:
+      return { questionId: outcome.questionId, status: outcome.status };
+  }
+}
 
 export function formatQuestionOutcome(
   input: QuestionRequestInput,
@@ -93,6 +119,8 @@ export function formatQuestionOutcome(
       return "The user chose to reply directly in the chat instead of using the question card. Their message arrives as the next user message; use it as the answer and do not ask these questions again.";
     case "cancelled":
       return "The question card was closed without an answer (the run was stopped or the question was cancelled). Do not repeat it automatically.";
+    case "deferred":
+      return "A new user message is already queued and will reach you before your next turn. Read it first and then decide whether these questions are still needed; no question card was shown.";
     case "unavailable":
       return "Questions cannot be shown during this unattended run. Continue with the information available and state any assumption you rely on.";
     case "busy":
@@ -103,7 +131,7 @@ export function formatQuestionOutcome(
 export function createQuestionTool(
   host: QuestionHost,
   sessionId: string,
-): ToolDefinition<typeof parameters, { questionId: string; status: string }> {
+): ToolDefinition<typeof parameters, QuestionToolDetails> {
   return {
     name: "ask_questions",
     label: "Ask the user questions",
@@ -113,19 +141,22 @@ export function createQuestionTool(
     executionMode: "sequential",
     async execute(_id, params, signal) {
       try {
-        const outcome = await host.askQuestions(sessionId, params as QuestionRequestInput, signal);
-        return text(
-          formatQuestionOutcome(params as QuestionRequestInput, outcome),
-          outcome.questionId,
-          outcome.status,
-        );
+        const input = normalizeQuestionInput(params);
+        const request = questionRequestFromInput(input);
+        const outcome = await host.askQuestions(sessionId, input, signal);
+        return {
+          content: [{ type: "text" as const, text: formatQuestionOutcome(input, outcome) }],
+          details: outcomeDetails(outcome, request),
+        };
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        return text(
-          `Could not show the question card: ${message} Continue without it or ask in plain text.`,
-          "",
-          "invalid",
-        );
+        return {
+          content: [{
+            type: "text" as const,
+            text: `Could not show the question card: ${message} Continue without it or ask in plain text.`,
+          }],
+          details: { questionId: "", status: "invalid" },
+        };
       }
     },
   };

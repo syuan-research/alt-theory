@@ -46,7 +46,11 @@ import {
   extractToolDetail,
   extractToolPath as extractSharedToolPath,
 } from "./tool-detail.js";
-import type { SessionMetrics, TranscriptMessage } from "./websocket-protocol.js";
+import type { QuestionCardData, SessionMetrics, TranscriptMessage } from "./websocket-protocol.js";
+import {
+  pendingQuestionCard,
+  questionCardResolution,
+} from "./question-card.js";
 import type { SourceReadParts } from "./source-history-rows.js";
 import type { SubagentDispatchOutcome } from "./websocket-protocol.js";
 import { isListMember } from "../frontend/src/lib/listMember.js";
@@ -2568,7 +2572,7 @@ export function buildTranscriptFromEntries(
         toolCallId?: unknown;
         toolName?: unknown;
         isError?: unknown;
-        details?: { is_error?: unknown };
+        details?: { is_error?: unknown; [key: string]: unknown };
       };
       customType?: string;
       content?: unknown;
@@ -2704,17 +2708,28 @@ export function buildTranscriptFromEntries(
       const subagentAction = success && !detail?.searchOnly
         ? subagentActionFromResult(toolName, value.message.details, full) : undefined;
       const agentRefs = success && !detail?.searchOnly ? agentReferencesFromResult(toolName, value.message.details, full) : [];
+      const question: { resolved: boolean; card?: QuestionCardData } =
+        toolName === "ask_questions" && !detail?.searchOnly
+          ? questionCardResolution(
+            value.message.details,
+            callIndex >= 0 ? transcript[callIndex].question?.request : undefined,
+          )
+          : { resolved: false };
       if (callIndex >= 0) {
-        transcript[callIndex] = {
-          ...transcript[callIndex],
-          text: text || transcript[callIndex].text,
+        const previous = transcript[callIndex];
+        const nextRow: TranscriptMessage = {
+          ...previous,
+          text: text || previous.text,
           success,
           ...(shellFailure ? { shellFailure } : {}),
           ...(truncated ? { truncated } : {}),
           ...(approval ? { approval } : {}),
           ...(subagentAction ? { subagentAction } : {}),
           ...(agentRefs.length ? { agentRefs } : {}),
+          ...(question.resolved && question.card ? { question: question.card } : {}),
         };
+        if (question.resolved && !question.card) delete nextRow.question;
+        transcript[callIndex] = nextRow;
         return;
       }
       transcript.push({
@@ -2729,6 +2744,7 @@ export function buildTranscriptFromEntries(
         ...(approval ? { approval } : {}),
         ...(subagentAction ? { subagentAction } : {}),
         ...(agentRefs.length ? { agentRefs } : {}),
+        ...(question.card ? { question: question.card } : {}),
         timestamp,
       });
     }
@@ -2831,6 +2847,9 @@ function assistantContentToTranscript(
       flushAssistant();
       const toolName = String(typedPart.name ?? "tool");
       const agentRefs = detail?.searchOnly ? [] : requestedAgentReferences(toolName, typedPart.arguments);
+      const pendingQuestion = !detail?.searchOnly && toolName === "ask_questions"
+        ? pendingQuestionCard(typedPart.arguments)
+        : undefined;
       messages.push({
         role: "tool",
         toolType: "call",
@@ -2845,6 +2864,7 @@ function assistantContentToTranscript(
             ? JSON.stringify(typedPart.arguments, null, 2) : toolInputPreview(typedPart.arguments),
         } : {}),
         ...(agentRefs.length ? { agentRefs } : {}),
+        ...(pendingQuestion ? { question: pendingQuestion } : {}),
         // No result yet: a call in an aborted/error message is never run by
         // Pi, so `success` stays unset and the row reads as not completed.
         timestamp,

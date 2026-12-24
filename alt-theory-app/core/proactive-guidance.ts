@@ -1,10 +1,11 @@
 /**
  * Proactive guidance for the lead agent (conversation guidance, 2026-12).
  *
- * Appended to the last user message at outgoing-context time, only while the
- * conversation's current guidance switch is on. Nothing is persisted: turning
- * guidance off returns later calls to the ordinary collaboration prompt, and
- * the switch never changes the underway LLM call by itself.
+ * Appended to the first user message at outgoing-context time, only while the
+ * conversation's current guidance switch is on. That fixed position keeps the
+ * request prefix stable across consecutive enabled turns (prompt-cache reuse);
+ * nothing is persisted, so turning guidance off returns later calls to the
+ * ordinary collaboration prompt.
  */
 
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
@@ -25,9 +26,10 @@ export const PROACTIVE_GUIDANCE_REMINDER = [
 ].join("\n");
 
 /**
- * Put the guidance block after the text of the last user message. The original
- * messages are left untouched (Pi deep-copies them before this hook), and a
- * message that already carries the block is returned as-is.
+ * Put the guidance block after the text of the first user message, where later
+ * turns (and tool loops) keep the same request prefix while guidance stays on.
+ * The original messages are left untouched (Pi deep-copies them before this
+ * hook), and a message that already carries the block is returned as-is.
  */
 export function applyProactiveGuidance(
   messages: AgentMessage[],
@@ -35,7 +37,7 @@ export function applyProactiveGuidance(
 ): AgentMessage[] {
   if (!enabled || messages.length === 0) return messages;
   let index = -1;
-  for (let i = messages.length - 1; i >= 0; i--) {
+  for (let i = 0; i < messages.length; i++) {
     const message = messages[i];
     if ("role" in message && message.role === "user") {
       index = i;

@@ -2459,23 +2459,32 @@ test("a local Agent client starts, approves, and reopens the same Alt Theory con
     for await (const chunk of req) body += String(chunk);
     const { messages, model, tools } = JSON.parse(body);
     const latest = messages.findLast((message: { role: string; content: unknown }) =>
-      message.role === "tool" || (message.role === "user" && /write the evidence|short budget/.test(JSON.stringify(message.content))));
+      message.role === "tool" || (message.role === "user" && /write the evidence|short budget|question channel check/.test(JSON.stringify(message.content))));
     const input = JSON.stringify(latest?.content);
     const cut = latest?.role === "user" && input.includes("short budget");
-    const operation = !cut && latest?.role === "user" && tools?.some((tool: { function?: { name: string } }) =>
+    const questionCall = latest?.role === "user" && input.includes("question channel check") &&
+      tools?.some((tool: { function?: { name: string } }) => tool.function?.name === "ask_questions");
+    const questionToolResult = latest?.role === "tool" && input.includes("Questions cannot be shown");
+    const operation = !cut && !questionCall && !questionToolResult && latest?.role === "user" && tools?.some((tool: { function?: { name: string } }) =>
       tool.function?.name === "write");
     const name = input?.includes("unattended") ? "unattended.md" : "evidence.md";
-    const delta = cut ? { role: "assistant", reasoning_content: "Still considering the evidence" } : operation ? {
+    const delta = cut ? { role: "assistant", reasoning_content: "Still considering the evidence" } : questionCall ? {
+      role: "assistant",
+      tool_calls: [{
+        index: 0, id: "fixture-question", type: "function",
+        function: { name: "ask_questions", arguments: JSON.stringify({ questions: [{ question: "Which route?" }] }) },
+      }],
+    } : operation ? {
       role: "assistant",
       tool_calls: [{
         index: 0, id: "fixture-write", type: "function",
         function: { name: "write", arguments: JSON.stringify({ path: join(project, name), content: "Evidence." }) },
       }],
-    } : { role: "assistant", content: input?.includes("summarize instead") ? "Summary only." : "Evidence reviewed." };
+    } : { role: "assistant", content: questionToolResult ? "Answered without a card." : input?.includes("summarize instead") ? "Summary only." : "Evidence reviewed." };
     res.writeHead(200, { "Content-Type": "text/event-stream" });
     for (const choice of [
       { index: 0, delta, finish_reason: null },
-      { index: 0, delta: {}, finish_reason: cut ? "length" : operation ? "tool_calls" : "stop" },
+      { index: 0, delta: {}, finish_reason: cut ? "length" : questionCall || operation ? "tool_calls" : "stop" },
     ]) {
       res.write("data: " + JSON.stringify({
         id: "fixture", object: "chat.completion.chunk", created: 1, model, choices: [choice],
@@ -2732,6 +2741,21 @@ test("a local Agent client starts, approves, and reopens the same Alt Theory con
     assert.ok(stoppedAgain.completedAt);
     const afterBounded = await (await request(sessionPath)).json();
     assert.equal(afterBounded.snapshot.recovery?.interruptionCause, "needs_human_input");
+
+    // An external connector has no question-card protocol: ask_questions
+    // returns unavailable and the run finishes instead of waiting forever.
+    const questionPrompt = await request(sessionPath + "/prompts", {
+      text: "question channel check",
+      interactionMode: "interactive",
+    });
+    assert.equal(questionPrompt.status, 202, await questionPrompt.clone().text());
+    const questionDone = await waitForEvent("run_completed");
+    const questionToolRow = questionDone.rows.find((row: any) =>
+      row.role === "tool" && row.toolName === "ask_questions");
+    assert.ok(questionToolRow, "the external run completed instead of waiting for a card");
+    assert.equal(questionToolRow.question, undefined);
+    assert.match(questionToolRow.text, /Questions cannot be shown/);
+    assert.equal(questionDone.rows.some((row: any) => row.question), false);
 
     const next = await request(sessionPath + "/prompts", { text: "Please write the evidence again." });
     const nextRun = await next.json();
@@ -3135,12 +3159,29 @@ test("real WebSocket guidance: first prompt, two-question submit, direct chat an
       },
     }));
     assert.equal((await resolvedFirst).payload.questionId, card.payload.questionId);
-    assert.equal((await completedFirst).payload.snapshot.status, "idle");
+    const completedFirstPayload = (await completedFirst).payload;
+    assert.equal(completedFirstPayload.snapshot.status, "idle");
+    const questionRows = completedFirstPayload.rows.filter((row: any) =>
+      row.role === "tool" && row.toolName === "ask_questions");
+    assert.equal(questionRows.length, 1, "call and result project as one question row");
+    assert.equal(questionRows[0].question?.status, "answered");
+    assert.equal(questionRows[0].question?.questionId, card.payload.questionId);
+    assert.deepEqual(questionRows[0].question?.answers, [
+      { id: "q1", selected: ["A", "B"] },
+      { id: "q2", selected: ["Short"] },
+    ]);
+    assert.equal(questionRows[0].question?.note, "keep it short");
+    assert.deepEqual(questionRows[0].question?.request.questions.map((q: any) => q.id), ["q1", "q2"]);
 
     const guided = requests.filter((request) => request.lastUserText.includes("ask-two"));
     assert.ok(guided.length >= 2, "the tool result round is a second model request");
     assert.match(guided[0].lastUserText, /<proactive_guidance>/);
     assert.match(guided[1].lastUserText, /<proactive_guidance>/);
+    assert.deepEqual(
+      guided[1].parsed.messages.slice(0, guided[0].parsed.messages.length),
+      guided[0].parsed.messages,
+      "guidance keeps the previous request as an exact prefix across the tool loop",
+    );
     assert.ok(
       guided.some((request) => request.allToolText.includes("Selected: A; B") &&
         request.allToolText.includes("Selected: Short") &&
@@ -3172,7 +3213,17 @@ test("real WebSocket guidance: first prompt, two-question submit, direct chat an
       proactiveGuidance: false,
     }));
     assert.equal((await resolvedSecond).payload.questionId, directCard.payload.questionId);
-    assert.equal((await completedSecond).payload.snapshot.status, "idle");
+    const completedSecondPayload = (await completedSecond).payload;
+    assert.equal(completedSecondPayload.snapshot.status, "idle");
+    const chatRows = completedSecondPayload.rows.filter((row: any) =>
+      row.role === "tool" && row.toolName === "ask_questions");
+    assert.equal(chatRows.length, 1);
+    assert.equal(chatRows[0].question?.status, "chat");
+    assert.equal(chatRows[0].question?.request.questions[0].question, "Proceed directly?");
+    assert.equal(JSON.stringify(chatRows[0].question).includes("route X"), false,
+      "the chat reply is not repeated inside the question card");
+    assert.ok(completedSecondPayload.rows.some((row: any) =>
+      row.role === "user" && String(row.text).includes("route X")));
     const direct = requests.filter((request) =>
       request.lastUserText.includes("route X") || request.allToolText.includes("reply directly"));
     assert.ok(

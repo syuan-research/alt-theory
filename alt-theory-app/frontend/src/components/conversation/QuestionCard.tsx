@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import type { QuestionAnswer, QuestionRequestPayload } from "@/api/types";
+import type {
+  QuestionAnswer,
+  QuestionCardData,
+  QuestionRequestPayload,
+  QuestionCardStatus,
+} from "@/api/types";
 import { useConversationContext } from "@/context/ConversationContext";
 import { t } from "@/i18n";
 import "./QuestionCard.css";
@@ -174,6 +179,90 @@ function QuestionCard({ request }: { request: QuestionRequestPayload }) {
           </button>
         </div>
       </footer>
+    </section>
+  );
+}
+
+function summaryStatusLabel(status: QuestionCardStatus): string {
+  switch (status) {
+    case "answered": return t("Answered");
+    case "skipped": return t("Skipped");
+    case "chat": return t("Answered in chat");
+    case "cancelled": return t("Cancelled");
+    case "unanswered":
+    case "pending": return t("Unanswered");
+  }
+}
+
+/** A resolved ask_questions card kept in the transcript as readable history. */
+export function QuestionSummary({
+  question,
+  isRunning = false,
+}: {
+  question: QuestionCardData;
+  isRunning?: boolean;
+}) {
+  // An unanswered call is only settled history once the run is no longer live.
+  if (question.status === "pending" && isRunning) return null;
+  const status = question.status === "pending" ? "unanswered" : question.status;
+  const { request } = question;
+  return (
+    <section
+      className={`question-summary question-summary-${status}`}
+      aria-label={t("Agent question")}
+    >
+      <header className="question-summary-head">
+        <i className="ph ph-question" aria-hidden="true" />
+        <span className="question-summary-mark">{t("Agent question")}</span>
+        <span className="question-summary-sep" aria-hidden="true">·</span>
+        <span className="question-summary-status">{summaryStatusLabel(status)}</span>
+      </header>
+      {request.title ? <div className="question-summary-title">{request.title}</div> : null}
+      {request.context ? <p className="question-summary-context">{request.context}</p> : null}
+      <div className="question-summary-items">
+        {request.questions.map((item, index) => {
+          const answer = status === "answered"
+            ? question.answers?.find((entry) => entry.id === item.id)
+            : undefined;
+          return (
+            <div className="question-summary-item" key={item.id}>
+              <div className="question-summary-question">
+                <span className="question-index">{index + 1}</span>
+                <div className="question-copy">
+                  <span>{item.question}</span>
+                  {item.why ? <p className="question-why">{item.why}</p> : null}
+                </div>
+              </div>
+              {item.options.length > 0 ? (
+                <ul className="question-summary-options">
+                  {item.options.map((option) => {
+                    const chosen = answer?.selected.includes(option.label) === true;
+                    return (
+                      <li key={option.label} className={chosen ? "chosen" : undefined}>
+                        <span className="question-summary-tick" aria-hidden="true">
+                          {chosen ? "✓" : ""}
+                        </span>
+                        <span className="question-option-copy">
+                          <span className="question-option-label">{option.label}</span>
+                          {option.description ? (
+                            <span className="question-option-description">{option.description}</span>
+                          ) : null}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : null}
+              {answer?.other ? <div className="question-summary-own">{answer.other}</div> : null}
+            </div>
+          );
+        })}
+      </div>
+      {status === "answered" && question.note ? (
+        <div className="question-summary-note">
+          <span className="question-summary-note-label">{t("Additional note")}:</span> {question.note}
+        </div>
+      ) : null}
     </section>
   );
 }

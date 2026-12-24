@@ -26,6 +26,7 @@ export type QuestionOutcome =
   | { questionId: string; status: "skipped" }
   | { questionId: string; status: "chat"; text: string }
   | { questionId: string; status: "cancelled" }
+  | { questionId: string; status: "deferred" }
   | { questionId: string; status: "busy" }
   | { questionId: string; status: "unavailable" };
 
@@ -97,7 +98,7 @@ export function normalizeQuestionInput(input: unknown): QuestionRequestInput {
   };
 }
 
-function toRequestItems(input: QuestionRequestInput): QuestionRequestItem[] {
+export function toRequestItems(input: QuestionRequestInput): QuestionRequestItem[] {
   return input.questions.map((question, index) => ({
     id: `q${index + 1}`,
     question: question.question,

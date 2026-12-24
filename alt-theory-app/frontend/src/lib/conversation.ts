@@ -524,6 +524,7 @@ function onServer(state: ConversationState, message: ServerMessage): Conversatio
             approval: message.payload.approval,
             subagentAction: message.payload.subagentAction,
             agentRefs: message.payload.agentRefs ?? current.agentRefs,
+            question: message.payload.question,
             result: typeof message.payload.output === "string" ? message.payload.output : undefined,
             progressText: undefined,
           })
@@ -568,7 +569,12 @@ function onServer(state: ConversationState, message: ServerMessage): Conversatio
       };
 
     case "question_snapshot":
-      return { ...state, questions: message.payload };
+      return {
+        ...state,
+        questions: state.sessionId
+          ? message.payload.filter((entry) => entry.sessionId === state.sessionId)
+          : [],
+      };
 
     case "question_requested":
       if (message.payload.sessionId !== state.sessionId) return state;

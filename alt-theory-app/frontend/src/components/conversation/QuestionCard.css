@@ -125,3 +125,37 @@
 .question-actions .question-skip:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 .question-actions .question-submit { background: var(--ink); color: var(--on-ink); }
 .question-actions .question-submit:disabled { opacity: 0.4; cursor: default; }
+
+/* Resolved ask_questions card kept in the transcript as readable history. */
+.question-summary {
+  width: min(660px, calc(100% - 2 * var(--space-column)));
+  margin: 0 auto var(--space-block);
+  padding: var(--space-tight) var(--space-control) var(--space-tight) calc(var(--space-control) + 2px);
+  border-left: 2px solid var(--hairline);
+  color: var(--ink);
+  font-size: var(--fs-primary);
+  line-height: 1.5;
+}
+.question-summary-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+.question-summary-head .ph { color: var(--text-3); }
+.question-summary-mark { font-weight: 600; }
+.question-summary-sep { color: var(--text-3); }
+.question-summary-title { margin-top: 2px; font-weight: 600; }
+.question-summary-context { margin: 2px 0 0; color: var(--text-2); font-size: var(--fs-secondary); }
+.question-summary-items { display: flex; flex-direction: column; gap: var(--space-tight); margin-top: var(--space-tight); }
+.question-summary-item { display: flex; flex-direction: column; gap: 4px; }
+.question-summary-item + .question-summary-item { padding-top: var(--space-tight); border-top: 1px solid var(--hairline); }
+.question-summary-question { display: flex; align-items: flex-start; gap: var(--space-tight); }
+.question-summary-options { list-style: none; margin: 0; padding: 0 0 0 calc(20px + var(--space-tight)); display: flex; flex-direction: column; gap: 2px; }
+.question-summary-options li { display: flex; align-items: flex-start; gap: 6px; color: var(--text-2); }
+.question-summary-options li.chosen { color: var(--ink); }
+.question-summary-tick { flex: 0 0 1em; color: var(--blue-500); font-weight: 600; }
+.question-summary-own { margin-left: calc(20px + var(--space-tight)); padding: 2px var(--space-tight); border-radius: var(--r-sm); background: var(--surface); font-size: var(--fs-secondary); white-space: pre-wrap; overflow-wrap: anywhere; }
+.question-summary-note { margin-top: var(--space-tight); padding: 2px var(--space-tight); border-radius: var(--r-sm); background: var(--surface); font-size: var(--fs-secondary); white-space: pre-wrap; overflow-wrap: anywhere; }
+.question-summary-note-label { color: var(--text-2); }

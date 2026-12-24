@@ -118,8 +118,13 @@ import {
   type ApprovalResolution,
   type ApprovalResponse,
 } from "./approval-bridge.js";
-import { QuestionBridge, type QuestionOutcome } from "./question-bridge.js";
+import {
+  QuestionBridge,
+  normalizeQuestionInput,
+  type QuestionOutcome,
+} from "./question-bridge.js";
 import { createQuestionTool, type QuestionHost } from "./question-tool.js";
+import { questionCardFromDetails } from "./question-card.js";
 import { appendSessionEvent } from "./session-events.js";
 import { appendLiveRunEvent, type LiveRun } from "./live-run.js";
 import { describeFailure, throwFailure, type Failure } from "../core/failure.js";
@@ -528,6 +533,17 @@ function classifyRunEnd(
   return { finalError, status, cause: interrupted ? interruptionCause ?? "unknown" as const : null };
 }
 
+interface QueuedUserEntry {
+  /** The text the queue holds (Pi expands /skill: and prompt templates before enqueueing). */
+  text: string;
+  /** Staged paths queued with this message. */
+  attachments: string[];
+  /** Proactive-guidance switch carried by this message, when the client sent one. */
+  guidance?: boolean;
+  /** Pi's async queue call is still in flight; a delivery may race its expansion. */
+  pendingWrite?: boolean;
+}
+
 interface ManagedSession {
   session: AgentSession;
   manifest: AssemblyManifest;
@@ -604,6 +620,8 @@ interface ManagedSession {
   /** In-flight turn buffered for late joiners (v1.4.3); null when idle. */
   liveRun: LiveRun | null;
   unattendedRun?: { runId: string; humanInput?: HumanInputNeeded };
+  /** Whether the current run has a channel that can show and answer question cards. */
+  questionChannel: boolean;
   /** Structured cause for the in-flight turn when Alt asks Pi to stop it. */
   pendingInterruptionCause: InterruptionCause | null;
   /**
@@ -612,16 +630,12 @@ interface ManagedSession {
    */
   retractingQueue: boolean;
   /**
-   * Staged attachment paths queued with each user text (M8): Pi's queue keeps
-   * only strings, so the paths live here until the text is delivered, cleared,
-   * or retracted — a retract hands them back and a re-queue replays them.
+   * Per-entry metadata for user messages in Pi's queues, in queue order: Pi's
+   * queue keeps only (already expanded) strings, and duplicate texts may carry
+   * different attachments or guidance choices. Entries live here until the
+   * message is delivered, cleared, or retracted.
    */
-  queuedAttachments: Map<string, string[]>;
-  /**
-   * Proactive-guidance switch queued with each user text (conversation
-   * guidance, 2026-12). Applied when Pi consumes that text, never earlier.
-   */
-  queuedGuidance: Map<string, boolean>;
+  queuedEntries: { steer: QueuedUserEntry[]; followUp: QueuedUserEntry[] };
   /** Direct prompt selected from Pi's queue; confirm its bubble at user message_start. */
   pendingInterruptSendText: string | null;
   /**
@@ -1914,10 +1928,17 @@ export class SessionService implements AgentTeamBridge, HistoryBridge, QuestionH
     signal?: AbortSignal,
   ): Promise<QuestionOutcome> {
     const managed = this.requireSession(sessionId);
-    if (managed.unattendedRun || managed.subagentParentId) {
+    if (managed.unattendedRun || managed.subagentParentId || !managed.questionChannel) {
       return { questionId: "", status: "unavailable" };
     }
-    return managed.questionBridge.ask(input, signal);
+    // Validate before the queue check so malformed requests still report their error.
+    const normalized = normalizeQuestionInput(input);
+    // A user steer already waiting will reach the model before another tool
+    // call. Let it read that input first instead of blocking it behind a card.
+    if (managed.session.getSteeringMessages().some(isUserQueueText)) {
+      return { questionId: "", status: "deferred" };
+    }
+    return managed.questionBridge.ask(normalized, signal);
   }
 
   listPendingApprovals(): Array<ApprovalRequest & { sessionId: string }> {
@@ -1944,7 +1965,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge, QuestionH
     sessionId: string,
     skillName: string,
     userText?: string,
-    options: { attachments?: string[]; policyBounded?: boolean; proactiveGuidance?: boolean } = {},
+    options: { attachments?: string[]; policyBounded?: boolean; proactiveGuidance?: boolean; questionChannel?: boolean } = {},
   ): RunHandle {
     const managed = this.requireSession(sessionId);
     this.assertIdle(managed);
@@ -2002,7 +2023,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge, QuestionH
 
   runPrompt(
     sessionId: string, text: string, attachments?: string[], userSubagentAction?: "user-guidance",
-    policyBounded = false, proactiveGuidance?: boolean,
+    policyBounded = false, proactiveGuidance?: boolean, questionChannel = true,
   ): RunHandle {
     const managed = this.requireSession(sessionId);
     if (this.queueJumps.has(sessionId) && !userSubagentAction) throw new SessionBusyError(sessionId);
@@ -2021,6 +2042,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge, QuestionH
         attachments,
         policyBounded,
         proactiveGuidance,
+        questionChannel,
       });
     }
     return this.runPromptWithLineage(managed, text, {
@@ -2028,6 +2050,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge, QuestionH
       userSubagentAction,
       policyBounded,
       proactiveGuidance,
+      questionChannel,
     });
   }
 
@@ -2665,6 +2688,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge, QuestionH
       userSubagentAction?: "user-guidance" | "user-retry";
       policyBounded?: boolean;
       proactiveGuidance?: boolean;
+      questionChannel?: boolean;
     } = {},
   ): RunHandle {
     const sessionId = managed.manifest.sessionId;
@@ -2677,6 +2701,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge, QuestionH
     if (options.proactiveGuidance !== undefined) {
       this.proactiveGuidanceBySession.set(sessionId, options.proactiveGuidance);
     }
+    managed.questionChannel = options.questionChannel !== false;
     managed.pendingInterruptionCause = null;
     const recordsDir = managed.manifest.recordsDir;
     const captureOffset = systemPromptCaptureCount(recordsDir);
@@ -2904,6 +2929,64 @@ export class SessionService implements AgentTeamBridge, HistoryBridge, QuestionH
    * when Pi starts a user turn with the text (queued-user message_start →
    * user_steered).
    */
+  /** Take the matching queue metadata (exact text first, else the oldest unresolved entry). */
+  private takeQueuedEntry(
+    list: QueuedUserEntry[],
+    text: string,
+  ): QueuedUserEntry | undefined {
+    let index = list.findIndex((entry) => entry.text === text);
+    if (index < 0) index = 0;
+    return index < list.length ? list.splice(index, 1)[0] : undefined;
+  }
+
+  /** The metadata for the queued user message Pi just delivered (steer precedes follow-up). */
+  private takeDeliveredQueuedEntry(
+    managed: ManagedSession,
+    text: string,
+  ): QueuedUserEntry | undefined {
+    const exact = (list: QueuedUserEntry[]) =>
+      list.findIndex((entry) => entry.text === text);
+    for (const kind of ["steer", "followUp"] as const) {
+      const list = managed.queuedEntries[kind];
+      const index = exact(list);
+      if (index >= 0) return list.splice(index, 1)[0];
+    }
+    // A delivery can interleave while Pi's async queue call is still expanding
+    // the text: claim the oldest entry still being written.
+    for (const kind of ["steer", "followUp"] as const) {
+      const list = managed.queuedEntries[kind];
+      const index = list.findIndex((entry) => entry.pendingWrite === true);
+      if (index >= 0) return list.splice(index, 1)[0];
+    }
+    return undefined;
+  }
+
+  /** Pair Pi's queued user texts with their metadata entries, claiming each entry once. */
+  private pairQueuedEntries(
+    managed: ManagedSession,
+    kind: "steer" | "followUp",
+    texts: string[],
+    claimed: Set<QueuedUserEntry>,
+  ): Array<QueuedUserEntry | undefined> {
+    const pool = managed.queuedEntries[kind];
+    return texts.map((text) => {
+      if (!isUserQueueText(text)) return undefined;
+      let match = pool.find((entry) => !claimed.has(entry) && entry.text === text);
+      if (!match) match = pool.find((entry) => !claimed.has(entry));
+      if (match) claimed.add(match);
+      return match;
+    });
+  }
+
+  /** Remove an entry from its ordered metadata list when a queue operation drops it. */
+  private dropQueuedEntry(
+    list: QueuedUserEntry[],
+    entry: QueuedUserEntry,
+  ): void {
+    const index = list.indexOf(entry);
+    if (index >= 0) list.splice(index, 1);
+  }
+
   async queuePrompt(
     sessionId: string,
     text: string,
@@ -2916,16 +2999,38 @@ export class SessionService implements AgentTeamBridge, HistoryBridge, QuestionH
     this.mailDelivery.flushUserOperations(sessionId);
     const images = imageAttachmentsFor(attachments, managed.session.model);
     const imageArgs = images.length ? images : undefined;
+    const kind = deliverAs === "followUp" ? "followUp" : "steer";
+    const list = managed.queuedEntries[kind];
     // Recorded before the queue call: a delivery that interleaves after it
-    // must find the entry, not re-add a stale one. Pi's queue keeps only
-    // strings, so the staged paths live beside the text until delivery,
-    // clear, or retract hands them back (M8).
-    managed.queuedAttachments.set(text, [...(attachments ?? [])]);
-    if (proactiveGuidance !== undefined) {
-      managed.queuedGuidance.set(text, proactiveGuidance);
+    // must find the entry. Pi expands /skill: and prompt templates inside its
+    // queue call, so the actual queued text is read back from the queue below.
+    const entry: QueuedUserEntry = {
+      text,
+      attachments: [...(attachments ?? [])],
+      ...(proactiveGuidance !== undefined ? { guidance: proactiveGuidance } : {}),
+      pendingWrite: true,
+    };
+    list.push(entry);
+    let delivered: unknown;
+    try {
+      delivered = deliverAs === "followUp"
+        ? await managed.session.followUp(text, imageArgs)
+        : await managed.session.steer(text, imageArgs);
+    } catch (error) {
+      this.dropQueuedEntry(list, entry);
+      throw error;
     }
-    if (deliverAs === "followUp") await managed.session.followUp(text, imageArgs);
-    else await managed.session.steer(text, imageArgs);
+    if (delivered === "handled") {
+      this.dropQueuedEntry(list, entry);
+      return;
+    }
+    if (!list.includes(entry)) return;
+    const queue = deliverAs === "followUp"
+      ? managed.session.getFollowUpMessages()
+      : managed.session.getSteeringMessages();
+    const tail = queue[queue.length - 1];
+    if (typeof tail === "string") entry.text = tail;
+    entry.pendingWrite = false;
   }
 
   /**
@@ -2964,35 +3069,41 @@ export class SessionService implements AgentTeamBridge, HistoryBridge, QuestionH
       };
       throw failure;
     }
+    const claimed = new Set<QueuedUserEntry>();
+    // Pair the queue before removing the retracted occurrence so duplicate
+    // texts keep their own attachments and guidance choices.
+    const steeringMeta = this.pairQueuedEntries(managed, "steer", steering, claimed);
+    const followUpMeta = this.pairQueuedEntries(managed, "followUp", followUp, claimed);
+    const retractedMeta = inSteering >= 0 ? steeringMeta[inSteering] : followUpMeta[inFollowUp];
     if (inSteering >= 0) steering.splice(inSteering, 1);
     else followUp.splice(inFollowUp, 1);
-    const attachments = managed.queuedAttachments.get(text) ?? [];
-    managed.queuedAttachments.delete(text);
-    managed.queuedGuidance.delete(text);
+    const attachments = retractedMeta?.attachments ?? [];
+    if (retractedMeta) {
+      this.dropQueuedEntry(
+        managed.queuedEntries[inSteering >= 0 ? "steer" : "followUp"],
+        retractedMeta,
+      );
+    }
     managed.retractingQueue = true;
     try {
       managed.session.clearQueue();
-      const replayFor = (entry: string) => {
-        const images = imageAttachmentsFor(
-          managed.queuedAttachments.get(entry),
-          managed.session.model,
-        );
-        return images.length ? images : undefined;
+      const replayClaimed = new Set<QueuedUserEntry>();
+      const replay = async (kind: "steer" | "followUp", entries: string[]) => {
+        const metas = this.pairQueuedEntries(managed, kind, entries, replayClaimed);
+        for (let index = 0; index < entries.length; index += 1) {
+          const entry = entries[index];
+          const images = imageAttachmentsFor(metas[index]?.attachments, managed.session.model);
+          const imageArgs = images.length ? images : undefined;
+          try {
+            if (kind === "steer") await managed.session.steer(entry, imageArgs);
+            else await managed.session.followUp(entry, imageArgs);
+          } catch (error) {
+            console.warn("[retract_queued] re-queuing an entry failed", error);
+          }
+        }
       };
-      for (const entry of steering) {
-        try {
-          await managed.session.steer(entry, replayFor(entry));
-        } catch (error) {
-          console.warn("[retract_queued] re-queuing an entry failed", error);
-        }
-      }
-      for (const entry of followUp) {
-        try {
-          await managed.session.followUp(entry, replayFor(entry));
-        } catch (error) {
-          console.warn("[retract_queued] re-queuing an entry failed", error);
-        }
-      }
+      await replay("steer", steering);
+      await replay("followUp", followUp);
     } finally {
       managed.retractingQueue = false;
       // Mirror Pi's real queue, not the intended one: a re-queue that threw
@@ -3072,12 +3183,21 @@ export class SessionService implements AgentTeamBridge, HistoryBridge, QuestionH
     // paths staged with it (round 1 dropped the staged paths — that loss is
     // the bug this fixes).
     const cleared = managed.session.clearQueue();
-    const restored = [...cleared.steering, ...cleared.followUp].filter(isUserQueueText);
-    const restoredAttachments = restored.flatMap(
-      (text) => managed.queuedAttachments.get(text) ?? [],
-    );
-    managed.queuedAttachments.clear();
-    managed.queuedGuidance.clear();
+    const claimed = new Set<QueuedUserEntry>();
+    const steeringMeta = this.pairQueuedEntries(managed, "steer", cleared.steering, claimed);
+    const followUpMeta = this.pairQueuedEntries(managed, "followUp", cleared.followUp, claimed);
+    const restoredEntries = [...cleared.steering, ...cleared.followUp]
+      .map((entryText, index) => ({
+        entryText,
+        meta: index < cleared.steering.length
+          ? steeringMeta[index]
+          : followUpMeta[index - cleared.steering.length],
+      }))
+      .filter(({ entryText }) => isUserQueueText(entryText));
+    const restored = restoredEntries.map(({ entryText }) => entryText);
+    const restoredAttachments = restoredEntries.flatMap(({ meta }) => meta?.attachments ?? []);
+    managed.queuedEntries.steer.length = 0;
+    managed.queuedEntries.followUp.length = 0;
     managed.runState.queue = { steering: [], followUp: [] };
     if (restored.length > 0) {
       this.emit(managed, {
@@ -3142,17 +3262,26 @@ export class SessionService implements AgentTeamBridge, HistoryBridge, QuestionH
     const inSteering = steering.indexOf(text);
     const inFollowUp = inSteering < 0 ? followUp.indexOf(text) : -1;
     if (inSteering < 0 && inFollowUp < 0) return;
+    const currentGuidance = this.proactiveGuidanceBySession.get(sessionId) === true;
+    const claimed = new Set<QueuedUserEntry>();
+    const steeringMeta = this.pairQueuedEntries(managed, "steer", steering, claimed);
+    const followUpMeta = this.pairQueuedEntries(managed, "followUp", followUp, claimed);
+    const selectedMeta = inSteering >= 0 ? steeringMeta[inSteering] : followUpMeta[inFollowUp];
     if (inSteering >= 0) steering.splice(inSteering, 1);
     else followUp.splice(inFollowUp, 1);
-    const selectedAttachments = managed.queuedAttachments.get(text) ?? [];
-    const currentGuidance = this.proactiveGuidanceBySession.get(sessionId) === true;
-    const selectedGuidance = managed.queuedGuidance.get(text) ?? currentGuidance;
+    const selectedAttachments = selectedMeta?.attachments ?? [];
+    const selectedGuidance = selectedMeta?.guidance ?? currentGuidance;
     const remaining = [...steering, ...followUp];
-    const rest = remaining.filter(isUserQueueText).map((entry) => ({
-      text: entry,
-      attachments: managed.queuedAttachments.get(entry) ?? [],
-      guidance: managed.queuedGuidance.get(entry) ?? currentGuidance,
-    }));
+    const remainingMeta = inSteering >= 0
+      ? [...steeringMeta.filter((_, index) => index !== inSteering), ...followUpMeta]
+      : [...steeringMeta, ...followUpMeta.filter((_, index) => index !== inFollowUp)];
+    const rest = remaining
+      .map((entry, index) => ({
+        text: entry,
+        attachments: remainingMeta[index]?.attachments ?? [],
+        guidance: remainingMeta[index]?.guidance ?? currentGuidance,
+      }))
+      .filter(({ text: entry }) => isUserQueueText(entry));
     const mail = remaining.filter((entry) => !isUserQueueText(entry));
     const restoreAll = [{ text, attachments: selectedAttachments }, ...rest];
     const dispatchId = this.activeSubagentDispatches.get(sessionId)?.id;
@@ -3163,8 +3292,8 @@ export class SessionService implements AgentTeamBridge, HistoryBridge, QuestionH
     try {
       // One clear of Pi's queue; the mirror catches up with the re-queues.
       managed.session.clearQueue();
-      managed.queuedAttachments.clear();
-      managed.queuedGuidance.clear();
+      managed.queuedEntries.steer.length = 0;
+      managed.queuedEntries.followUp.length = 0;
       managed.runState.queue = { steering: [], followUp: [] };
       await this.abort(sessionId, "interrupt_send_now", "user_continuation");
       if (this.queueJumps.get(sessionId)?.cancelled) {
@@ -5975,9 +6104,9 @@ export class SessionService implements AgentTeamBridge, HistoryBridge, QuestionH
       transcriptStamp: null,
       liveRun: null,
       pendingInterruptionCause: null,
+      questionChannel: true,
       retractingQueue: false,
-      queuedAttachments: new Map(),
-      queuedGuidance: new Map(),
+      queuedEntries: { steer: [], followUp: [] },
       pendingInterruptSendText: null,
       internalUnsubscribe: () => {},
       runState: new RunState(),
@@ -6284,6 +6413,9 @@ export class SessionService implements AgentTeamBridge, HistoryBridge, QuestionH
         const subagentAction = !event.isError
           ? subagentActionFromResult(event.toolName, event.result.details, text) : undefined;
         const agentRefs = !event.isError ? agentReferencesFromResult(event.toolName, event.result.details, text) : [];
+        const question = event.toolName === "ask_questions"
+          ? questionCardFromDetails(event.result.details)
+          : undefined;
         this.emit(managed, {
           type: "tool_finished",
           payload: { callId: event.toolCallId, success: !event.isError,
@@ -6292,6 +6424,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge, QuestionH
             approval: approvalFromResult(event.result.details, event.isError, text),
             ...(subagentAction ? { subagentAction } : {}),
             ...(agentRefs.length ? { agentRefs } : {}),
+            ...(question ? { question } : {}),
           },
         });
         if (!managed.runState.isIdle()) {
@@ -6358,18 +6491,19 @@ export class SessionService implements AgentTeamBridge, HistoryBridge, QuestionH
         if (managed.pendingInterruptSendText === text) {
           managed.pendingInterruptSendText = null;
           this.emit(managed, { type: "user_steered", payload: { text } });
-        } else if (managed.queuedAttachments.has(text)) {
-          managed.queuedAttachments.delete(text);
-          // A queued message becomes active when Pi consumes it, not when it
-          // was queued: apply its guidance choice to this and later calls.
-          if (managed.queuedGuidance.has(text)) {
-            this.proactiveGuidanceBySession.set(
-              managed.manifest.sessionId,
-              managed.queuedGuidance.get(text) === true,
-            );
-            managed.queuedGuidance.delete(text);
+        } else {
+          const queued = this.takeDeliveredQueuedEntry(managed, text);
+          if (queued) {
+            // A queued message becomes active when Pi consumes it, not when it
+            // was queued: apply its guidance choice to this and later calls.
+            if (queued.guidance !== undefined) {
+              this.proactiveGuidanceBySession.set(
+                managed.manifest.sessionId,
+                queued.guidance === true,
+              );
+            }
+            this.emit(managed, { type: "user_steered", payload: { text } });
           }
-          this.emit(managed, { type: "user_steered", payload: { text } });
         }
         break;
       }

@@ -381,6 +381,8 @@ export interface TranscriptMessage {
    * or on the last text row of a length-truncated one (kept, just cut off).
    */
   stopReason?: "aborted" | "error" | "length";
+  /** Resolved ask_questions card shown in place of the generic tool line. */
+  question?: QuestionCardData;
 }
 
 /** A user row as the scrub rail shows it, loaded or not (WP 2.2). */
@@ -926,6 +928,40 @@ export interface RespondQuestionPayload {
 
 export type QuestionResolution = "answered" | "skipped" | "chat" | "cancelled";
 
+/** A resolved question card kept in the transcript; pending = call seen, no result yet. */
+export type QuestionCardStatus =
+  | "pending"
+  | "answered"
+  | "skipped"
+  | "chat"
+  | "cancelled"
+  | "unanswered";
+
+/** The displayed question card content (the request that was shown). */
+export interface QuestionCardRequest {
+  title?: string;
+  context?: string;
+  questions: QuestionRequestItem[];
+}
+
+/** A question card as readable history: request plus the resolved state. */
+export interface QuestionCardData {
+  questionId: string;
+  status: QuestionCardStatus;
+  request: QuestionCardRequest;
+  answers?: QuestionAnswer[];
+  note?: string;
+}
+
+/** Structured details the ask_questions tool result carries. */
+export interface QuestionToolDetails {
+  questionId?: string;
+  status?: string;
+  request?: QuestionCardRequest;
+  answers?: QuestionAnswer[];
+  note?: string;
+}
+
 export type ServerMessage =
   | { type: "session_draft"; payload: SessionDraftSnapshot }
   | { type: "session_opened"; payload: SessionSnapshot }
@@ -970,7 +1006,7 @@ export type ServerMessage =
     }
   | { type: "tool_started"; payload: { toolName: string; callId: string; preparing?: true; path?: string | null; detail?: ToolDetail; input?: string; agentRefs?: AgentReference[] } }
   | { type: "tool_updated"; payload: { callId: string; text?: string; progress?: number } }
-  | { type: "tool_finished"; payload: { callId: string; success: boolean; shellFailure?: import("../../../shared/shell-outcome").ShellFailureKind; output?: unknown; approval?: TranscriptMessage["approval"]; subagentAction?: SubagentAction; agentRefs?: AgentReference[] } }
+  | { type: "tool_finished"; payload: { callId: string; success: boolean; shellFailure?: import("../../../shared/shell-outcome").ShellFailureKind; output?: unknown; approval?: TranscriptMessage["approval"]; subagentAction?: SubagentAction; agentRefs?: AgentReference[]; question?: QuestionCardData } }
   /** The turn ended: the post-settle snapshot and the settled rows, applied together. */
   | { type: "run_completed"; payload: { snapshot: SessionSnapshot } & TurnRows }
   /** The run ended failed or stopped; the snapshot (read after settle) carries its recovery. */
@@ -1038,6 +1074,7 @@ export interface ActiveToolState {
   agentRefs?: AgentReference[];
   input?: string;
   result?: string;
+  question?: QuestionCardData;
 }
 
 /** One chunk of the in-progress assistant turn, in arrival order. */

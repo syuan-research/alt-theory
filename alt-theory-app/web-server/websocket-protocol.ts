@@ -26,6 +26,10 @@ export type {
   QuestionRequestPayload,
   RespondQuestionPayload,
   QuestionResolution,
+  QuestionCardData,
+  QuestionCardRequest,
+  QuestionCardStatus,
+  QuestionToolDetails,
 } from "../frontend/src/api/types.js";
 
 export type { ToolDetail, ToolDetailKind } from "./tool-detail.js";

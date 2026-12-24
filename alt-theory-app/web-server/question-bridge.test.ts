@@ -145,8 +145,27 @@ test("the tool formats answers and reports invalid input without throwing", asyn
   });
   const result: any = await pending;
   assert.equal(result.details.status, "answered");
+  assert.equal(result.details.questionId, id);
+  assert.equal(result.details.request.title, input.title);
+  assert.deepEqual(result.details.request.questions.map((q: any) => q.id), ["q1", "q2"]);
+  assert.deepEqual(result.details.answers, [{ id: "q1", selected: ["Theory"] }]);
   assert.match(result.content[0].text, /Selected: Theory/);
   assert.match(result.content[0].text, /No answer given/);
+
+  const chatTool = createQuestionTool({
+    askQuestions: async () => ({ questionId: "qc", status: "chat", text: "private reply" }),
+  }, "s1");
+  const chatResult: any = await chatTool.execute("call", input as any, undefined as any);
+  assert.equal(chatResult.details.status, "chat");
+  assert.ok(chatResult.details.request);
+  assert.equal(JSON.stringify(chatResult.details).includes("private reply"), false);
+  const deferredTool = createQuestionTool({
+    askQuestions: async () => ({ questionId: "", status: "deferred" }),
+  }, "s1");
+  const deferredResult: any = await deferredTool.execute("call", input as any, undefined as any);
+  assert.equal(deferredResult.details.status, "deferred");
+  assert.equal(deferredResult.details.request, undefined);
+  assert.match(deferredResult.content[0].text, /already queued/);
 
   const bad: any = await tool.execute("call", { questions: [] } as any, undefined as any);
   assert.equal(bad.details.status, "invalid");

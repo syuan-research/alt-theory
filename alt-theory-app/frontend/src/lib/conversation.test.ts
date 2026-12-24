@@ -420,7 +420,21 @@ test("question cards follow snapshot, request and resolve, and clear on socket l
   );
   assert.deepEqual(state.questions.map((entry) => entry.questionId), ["q2"]);
 
+  // Another conversation's pending cards never appear in this one.
+  state = play([server({
+    type: "question_snapshot",
+    payload: [
+      { ...request, sessionId: "s1", questionId: "mine" },
+      { ...request, sessionId: "other", questionId: "theirs" },
+    ],
+  })], state);
+  assert.deepEqual(state.questions.map((entry) => entry.questionId), ["mine"]);
   state = play([{ type: "socket", status: "closed" }], state);
+  assert.deepEqual(state.questions, []);
+  state = play([server({
+    type: "question_snapshot",
+    payload: [{ ...request, sessionId: "other", questionId: "theirs" }],
+  })], state);
   assert.deepEqual(state.questions, []);
   state = play([server({ type: "question_snapshot", payload: [request] }), server({
     type: "session_opened",
