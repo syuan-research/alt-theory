@@ -64,6 +64,15 @@ export function toolLabel(
     });
   }
 
+  if (name === "codemode") {
+    return lines({
+      running: t("Running script…"),
+      finished: t("Ran script"),
+      failed: t("Script failed"),
+      pending: t("Script did not complete"),
+    });
+  }
+
   const kbPath = isKbPath(path);
   const named = fileName(path);
 

@@ -5,6 +5,14 @@
  * wording here AND noting it in the glossary so regeneration keeps it.
  */
 const catalog: Record<string, string> = {
+  "Running script…": "正在运行脚本…",
+  "Ran script": "已运行脚本",
+  "Script failed": "脚本执行失败",
+  "Script did not complete": "脚本未完成",
+  "1 call": "1 次调用",
+  "1 call (1 failed)": "1 次调用（1 次失败）",
+  "{count} calls": "{count} 次调用",
+  "{count} calls ({failed} failed)": "{count} 次调用（{failed} 次失败）",
   "Stop this agent": "停止当前代理",
   "Stop all subagents in this family": "停止家族内的所有子代理",
   "Stop all agents": "停止所有代理",

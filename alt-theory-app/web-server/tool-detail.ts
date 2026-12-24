@@ -79,6 +79,7 @@ export function extractToolDetail(
   const value = args as {
     command?: unknown;
     cmd?: unknown;
+    code?: unknown;
     content?: unknown;
     edits?: unknown;
     oldText?: unknown;
@@ -89,6 +90,12 @@ export function extractToolDetail(
     const command = typeof value.command === "string" ? value.command : value.cmd;
     return typeof command === "string" && command.trim()
       ? { kind: "command", body: clamp(command) }
+      : null;
+  }
+
+  if (toolName === "codemode") {
+    return typeof value.code === "string" && value.code.trim()
+      ? { kind: "command", body: clamp(value.code) }
       : null;
   }
 

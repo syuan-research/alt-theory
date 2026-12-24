@@ -4,6 +4,14 @@
  * hand-edit policy as zh-Hans.ts.
  */
 const catalog: Record<string, string> = {
+  "Running script…": "正在執行腳本…",
+  "Ran script": "已執行腳本",
+  "Script failed": "腳本執行失敗",
+  "Script did not complete": "腳本未完成",
+  "1 call": "1 次調用",
+  "1 call (1 failed)": "1 次調用（1 次失敗）",
+  "{count} calls": "{count} 次調用",
+  "{count} calls ({failed} failed)": "{count} 次調用（{failed} 次失敗）",
   "Stop this agent": "停止目前代理",
   "Stop all subagents in this family": "停止家族內的所有子代理",
   "Stop all agents": "停止所有代理",

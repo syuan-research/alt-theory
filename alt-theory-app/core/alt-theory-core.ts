@@ -9,6 +9,7 @@
 
 import {
   createAgentSession,
+  createCodemodeExtension,
   createWriteToolDefinition,
   DefaultResourceLoader,
   type ExtensionFactory,
@@ -387,7 +388,7 @@ export interface AltTheoryOpenExistingConfig extends AltTheoryConfig {
 }
 
 /** Read-only permission: search tools stand in for the shell; writes ask each time. */
-const READ_ONLY_TOOLS = ["read", "ls", "grep", "find", "edit", "write", MOVE_TO_TRASH_TOOL];
+const READ_ONLY_TOOLS = ["read", "ls", "grep", "find", "edit", "write", MOVE_TO_TRASH_TOOL, "codemode"];
 /** Bundled skills that need the shell, so read-only does not list them. */
 const SHELL_BUNDLED_SKILLS = new Set(["at-web-search", "at-page-fetch", "at-doc-convert"]);
 
@@ -416,7 +417,7 @@ export function isNoModelPlaceholder(model: Model<any> | undefined): boolean {
 }
 
 function activeToolsForMode(readOnly: boolean, shellTool: "bash" | "powershell"): string[] {
-  return readOnly ? READ_ONLY_TOOLS : ["read", shellTool, "edit", "write", MOVE_TO_TRASH_TOOL];
+  return readOnly ? READ_ONLY_TOOLS : ["read", shellTool, "edit", "write", MOVE_TO_TRASH_TOOL, "codemode"];
 }
 
 // ---------------------------------------------------------------------------
@@ -821,6 +822,7 @@ async function createAltTheorySessionWithManager(
           isReadOnly() &&
           cwd === resolvedWriteDir,
       ),
+      createCodemodeExtension(),
       createSecurityExtension({
         sessionCwd: cwd,
         getWritableRoots: writableRootsForMode,

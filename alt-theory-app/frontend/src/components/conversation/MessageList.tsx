@@ -737,6 +737,7 @@ function ToolLine({ tool }: { tool: ActiveToolState }) {
   return (
     <SysLine tool toolName={tool.toolName} filePath={toolFilePath(tool.toolName, tool.path)}
       detail={outcome === "running" ? null : tool.detail} tone={visual.tone}
+      nestedCalls={tool.nestedCalls}
       input={tool.input ? { text: tool.input, agent: tool.subagentAction ?? tool.agentRefs?.[0] } : undefined}
       result={tool.result ? { text: tool.result, truncated: false } : undefined}>
       {tool.subagentAction ? <SubagentActionLabel agent={tool.subagentAction} /> : (
@@ -748,6 +749,7 @@ function ToolLine({ tool }: { tool: ActiveToolState }) {
               discovery?.skills.find((skill) => skill.name === tool.detail?.skillName)?.displayName, target, tool.shellFailure))}
         </>
       )}
+      <NestedCallsBadge calls={tool.nestedCalls} />
       {tool.progressText ? ` — ${tool.progressText}` : ""}
       {showElapsed ? <span className="tool-elapsed">{" · "}{formatSeconds(elapsed)}</span> : null}
       <ApprovalMark approval={tool.approval} />
@@ -980,6 +982,7 @@ export function TranscriptEntry({
         filePath={toolFilePath(message.toolName, message.toolPath)}
         tone={visual.tone}
         detail={message.toolDetail}
+        nestedCalls={message.nestedCalls}
         input={message.toolInput ? {
           text: message.toolInput, toolCallId: message.toolCallId, entryId: message.entryId,
           agent: message.subagentAction ?? message.agentRefs?.[0],
@@ -1004,6 +1007,7 @@ export function TranscriptEntry({
             ))}
           </>
         )}
+        <NestedCallsBadge calls={message.nestedCalls} />
         <ApprovalMark approval={approval} />
         {recordedDuration != null && recordedDuration >= 3000 ? (
           <span className="tool-elapsed">{" · "}{formatSeconds(recordedDuration)}</span>
@@ -1295,10 +1299,58 @@ type ToolInput = {
   agent?: { sessionId?: string; label?: string };
 };
 
+function NestedCallsBadge({ calls }: { calls?: TranscriptMessage["nestedCalls"] }) {
+  if (!calls?.length) return null;
+  const failed = calls.filter((c) => c.status === "failed").length;
+  const label = calls.length === 1
+    ? failed > 0 ? t("1 call (1 failed)") : t("1 call")
+    : failed > 0
+      ? t("{count} calls ({failed} failed)", { count: calls.length, failed })
+      : t("{count} calls", { count: calls.length });
+  return <span className={cn("nested-calls-count", failed > 0 && "danger")}>{" · "}{label}</span>;
+}
+
+function NestedCallsList({ calls }: { calls: NonNullable<TranscriptMessage["nestedCalls"]> }) {
+  return (
+    <div className="nested-calls">
+      {calls.map((call, idx) => {
+        const icon = call.status === "finished" ? TOOL_ICON.finished
+          : call.status === "failed" ? TOOL_ICON.failed
+          : call.status === "cancelled" ? TOOL_ICON.pending
+          : TOOL_ICON.running;
+        const tone = call.status === "finished" ? "ok"
+          : call.status === "failed" ? "danger"
+          : call.status === "cancelled" ? "pending"
+          : "running";
+        const outcome: ToolOutcome = call.status === "finished" ? "finished"
+          : call.status === "failed" ? "failed"
+          : call.status === "cancelled" ? "pending"
+          : "running";
+        const label = toolLabel(call.toolName, call.path, null, outcome);
+        return (
+          <div key={`${call.callId}-${idx}`} className={cn("nested-call-row", `nested-call-${tone}`)}>
+            <i className={icon} aria-hidden="true" />
+            <span className="nested-call-main">
+              <span className="nested-call-label">{label}</span>
+              {call.args && !call.path ? <code className="nested-call-args">{call.args}</code> : null}
+              {call.progressText ? <span className="nested-call-progress"> — {call.progressText}</span> : null}
+              {call.durationMs != null && call.durationMs >= 1000 ? (
+                <span className="tool-elapsed">{" · "}{formatSeconds(call.durationMs)}</span>
+              ) : null}
+              {call.error ? <div className="nested-call-error">{call.error}</div> : null}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function SysLine({
   children,
   tone,
   detail,
+  nestedCalls,
   input,
   result,
   tool = false,
@@ -1310,6 +1362,7 @@ function SysLine({
   tone?: "danger" | "ok" | "running" | "pending";
   /** When present the line becomes expandable — see ToolDetailBody. */
   detail?: ToolDetail | null;
+  nestedCalls?: TranscriptMessage["nestedCalls"];
   input?: ToolInput;
   /** The call's result (B3): shown under the detail once expanded. */
   result?: { text: string; truncated: boolean; toolCallId?: string; entryId?: string | null };
@@ -1334,9 +1387,9 @@ function SysLine({
   );
   const shownDetail = detail && detail.kind !== "skill" ? detail : null;
   const agentTool = toolName && isAgentTool(toolName) ? toolName : undefined;
-  const shownInput = agentTool || (!shownDetail && !result) ? input : undefined;
+  const shownInput = agentTool || (!shownDetail && !result && !nestedCalls?.length) ? input : undefined;
   const timeTip = messageTimeLabel(timestamp) ?? undefined;
-  if (!shownDetail && !result && !shownInput) {
+  if (!shownDetail && !result && !shownInput && !nestedCalls?.length) {
     return <div {...fileActions} tabIndex={path ? 0 : undefined} className={className} data-tip={timeTip} data-find-skip={tool ? undefined : ""}>{children}{menu.element}</div>;
   }
   return (
@@ -1348,6 +1401,7 @@ function SysLine({
         summaryTip={timeTip}
         findSkip={!tool}
         whenOpen={() => <>
+          {nestedCalls?.length ? <NestedCallsList calls={nestedCalls} /> : null}
           {shownInput && <ToolInputBody {...shownInput} agentTool={agentTool} />}
           {result && <ToolResultBody {...result} agentTool={agentTool} />}
         </>}

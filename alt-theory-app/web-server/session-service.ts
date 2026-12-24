@@ -4,6 +4,7 @@ import { createHash, randomUUID } from "crypto";
 import { addAbortListener } from "node:events";
 import { setTimeout as sleep } from "node:timers/promises";
 import { isAgentTool, requestedAgentReferences, type AgentReference } from "../shared/agent-tool-inspection.js";
+import { nestedCallsFromDetails, type NestedToolCall } from "../shared/nested-tool-calls.js";
 import {
   ROLE_FILE_META_NAME,
   ROLE_FILE_SNAPSHOT_NAME,
@@ -429,6 +430,7 @@ export type SessionServiceEvent =
       payload: {
         toolName: string;
         callId: string;
+        parentToolCallId?: string;
         preparing?: true;
         path?: string | null;
         detail?: ToolDetail;
@@ -436,8 +438,8 @@ export type SessionServiceEvent =
         agentRefs?: AgentReference[];
       };
     }
-  | { type: "tool_updated"; payload: { callId: string; text?: string } }
-  | { type: "tool_finished"; payload: { callId: string; success: boolean; shellFailure?: ShellFailureKind; output?: string; approval?: TranscriptMessage["approval"]; subagentAction?: TranscriptMessage["subagentAction"]; agentRefs?: AgentReference[] } }
+  | { type: "tool_updated"; payload: { callId: string; parentToolCallId?: string; text?: string } }
+  | { type: "tool_finished"; payload: { callId: string; parentToolCallId?: string; success: boolean; shellFailure?: ShellFailureKind; output?: string; approval?: TranscriptMessage["approval"]; subagentAction?: TranscriptMessage["subagentAction"]; agentRefs?: AgentReference[]; nestedCalls?: NestedToolCall[] } }
   | {
       type: "run_completed";
       payload: { snapshot: SessionSnapshot; runId: string } & TurnRows;
@@ -6144,49 +6146,78 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         break;
       case "tool_execution_start": {
         const args = (event as { args?: unknown }).args;
+        const parentToolCallId = (event as { parentToolCallId?: string }).parentToolCallId;
+        const nestedArgsPreview = parentToolCallId && !isAgentTool(event.toolName) && args !== undefined
+          ? (() => {
+              try {
+                const raw = JSON.stringify(args) ?? "";
+                return raw.length > 200 ? `${raw.slice(0, 197)}...` : raw;
+              } catch {
+                return undefined;
+              }
+            })()
+          : undefined;
         this.emitRunPhase(managed, "tool");
         this.emit(managed, {
           type: "tool_started",
           payload: {
             toolName: event.toolName,
             callId: event.toolCallId,
+            ...(parentToolCallId ? { parentToolCallId } : {}),
             path: extractToolPathFromEvent(event),
             detail: extractToolDetail(event.toolName, args) ?? undefined,
-            ...(isAgentTool(event.toolName) && {
-              input: JSON.stringify(args, null, 2),
-              agentRefs: this.agentToolReferences(managed.manifest.sessionId, event.toolName, args),
-            }),
+            ...(isAgentTool(event.toolName)
+              ? {
+                  input: JSON.stringify(args, null, 2),
+                  agentRefs: this.agentToolReferences(managed.manifest.sessionId, event.toolName, args),
+                }
+              : nestedArgsPreview
+                ? { input: nestedArgsPreview }
+                : {}),
           },
         });
         break;
       }
-      case "tool_execution_update":
+      case "tool_execution_update": {
+        const parentToolCallId = (event as { parentToolCallId?: string }).parentToolCallId;
         this.emit(managed, {
           type: "tool_updated",
           payload: {
             callId: event.toolCallId,
+            ...(parentToolCallId ? { parentToolCallId } : {}),
             text: lastOutputLine(event.partialResult),
           },
         });
         break;
+      }
       case "tool_execution_end": {
         managed.counters.toolCallCount++;
+        const parentToolCallId = (event as { parentToolCallId?: string }).parentToolCallId;
         const text = contentToText(event.result.content);
         const shellFailure = classifyShellFailure(event.toolName, event.isError, text);
         const subagentAction = !event.isError
           ? subagentActionFromResult(event.toolName, event.result.details, text) : undefined;
         const agentRefs = !event.isError ? agentReferencesFromResult(event.toolName, event.result.details, text) : [];
+        const nestedCalls = nestedCallsFromDetails(event.result.details);
+        const output = isAgentTool(event.toolName)
+          ? text
+          : parentToolCallId && event.isError && text
+            ? (text.length > 500 ? `${text.slice(0, 497)}...` : text)
+            : undefined;
         this.emit(managed, {
           type: "tool_finished",
-          payload: { callId: event.toolCallId, success: !event.isError,
+          payload: { callId: event.toolCallId,
+            ...(parentToolCallId ? { parentToolCallId } : {}),
+            success: !event.isError,
             ...(shellFailure ? { shellFailure } : {}),
-            ...(isAgentTool(event.toolName) && { output: text }),
+            ...(output !== undefined ? { output } : {}),
             approval: approvalFromResult(event.result.details, event.isError, text),
             ...(subagentAction ? { subagentAction } : {}),
             ...(agentRefs.length ? { agentRefs } : {}),
+            ...(nestedCalls?.length ? { nestedCalls } : {}),
           },
         });
-        if (!managed.runState.isIdle()) {
+        if (!parentToolCallId && !managed.runState.isIdle()) {
           this.emitRunPhase(managed, "processing");
         }
         break;

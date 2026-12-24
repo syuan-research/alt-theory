@@ -81,6 +81,10 @@
       "!node_modules/**/node_modules/@mistralai/**"
     ],
     "asar": true,
+    "asarUnpack": [
+      "node_modules/@earendil-works/pi-codemode/**",
+      "node_modules/quickjs-wasi/**"
+    ],
     "extraResources": [
       {
         "from": "agent-assets",

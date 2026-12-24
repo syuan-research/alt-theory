@@ -479,7 +479,33 @@ function onServer(state: ConversationState, message: ServerMessage): Conversatio
       return { ...state, turn: { ...state.turn, parts: appendText(state.turn.parts, "thinking", message.payload.text) } };
 
     case "tool_started": {
-      const { toolName, callId, path, detail, preparing, input, agentRefs } = message.payload;
+      const { toolName, callId, parentToolCallId, path, detail, preparing, input, agentRefs } = message.payload;
+      if (parentToolCallId) {
+        const parent = state.turn.tools[parentToolCallId];
+        if (parent) {
+          const existing = parent.nestedCalls ?? [];
+          const nextCall = {
+            callId,
+            toolName,
+            path,
+            args: input,
+            status: "running" as const,
+          };
+          const idx = existing.findIndex((c) => c.callId === callId);
+          const nestedCalls = idx >= 0
+            ? existing.map((c, i) => (i === idx ? { ...c, ...nextCall } : c))
+            : [...existing, nextCall];
+          const updatedParent: ActiveToolState = { ...parent, nestedCalls };
+          return {
+            ...state,
+            turn: {
+              ...state.turn,
+              parts: upsertTool(state.turn.parts, updatedParent),
+              tools: { ...state.turn.tools, [parentToolCallId]: updatedParent },
+            },
+          };
+        }
+      }
       const tool: ActiveToolState = { callId, toolName, path, detail, input, agentRefs, status: preparing ? "preparing" : "running" };
       return {
         ...state,
@@ -492,23 +518,69 @@ function onServer(state: ConversationState, message: ServerMessage): Conversatio
     }
 
     case "tool_updated": {
-      const current = state.turn.tools[message.payload.callId];
+      const { callId, parentToolCallId, text } = message.payload;
+      if (parentToolCallId) {
+        const parent = state.turn.tools[parentToolCallId];
+        if (parent?.nestedCalls?.some((c) => c.callId === callId)) {
+          const nestedCalls = parent.nestedCalls.map((c) =>
+            c.callId === callId ? { ...c, progressText: text } : c,
+          );
+          const updatedParent: ActiveToolState = { ...parent, nestedCalls };
+          return {
+            ...state,
+            turn: {
+              ...state.turn,
+              parts: upsertTool(state.turn.parts, updatedParent),
+              tools: { ...state.turn.tools, [parentToolCallId]: updatedParent },
+            },
+          };
+        }
+      }
+      const current = state.turn.tools[callId];
       if (!current) return state;
-      const tool = { ...current, progressText: message.payload.text };
+      const tool = { ...current, progressText: text };
       return {
         ...state,
         turn: {
           parts: upsertTool(state.turn.parts, tool),
           tools: { ...state.turn.tools, [tool.callId]: tool },
-          activity: message.payload.text ? { kind: "tool", tool } : state.turn.activity,
+          activity: text ? { kind: "tool", tool } : state.turn.activity,
         },
       };
     }
 
     case "tool_finished": {
-      const current = state.turn.tools[message.payload.callId];
+      const { callId, parentToolCallId } = message.payload;
+      if (parentToolCallId) {
+        const parent = state.turn.tools[parentToolCallId];
+        if (parent?.nestedCalls?.some((c) => c.callId === callId)) {
+          const errorText = !message.payload.success && typeof message.payload.output === "string"
+            ? message.payload.output
+            : undefined;
+          const nestedCalls = parent.nestedCalls.map((c) =>
+            c.callId === callId
+              ? {
+                  ...c,
+                  status: message.payload.success ? ("finished" as const) : ("failed" as const),
+                  error: errorText ?? c.error,
+                  progressText: undefined,
+                }
+              : c,
+          );
+          const updatedParent: ActiveToolState = { ...parent, nestedCalls };
+          return {
+            ...state,
+            turn: {
+              ...state.turn,
+              parts: upsertTool(state.turn.parts, updatedParent),
+              tools: { ...state.turn.tools, [parentToolCallId]: updatedParent },
+            },
+          };
+        }
+      }
+      const current = state.turn.tools[callId];
       const tools = { ...state.turn.tools };
-      delete tools[message.payload.callId];
+      delete tools[callId];
       const parts = current
         ? upsertTool(state.turn.parts, {
             ...current,
@@ -518,6 +590,7 @@ function onServer(state: ConversationState, message: ServerMessage): Conversatio
             approval: message.payload.approval,
             subagentAction: message.payload.subagentAction,
             agentRefs: message.payload.agentRefs ?? current.agentRefs,
+            nestedCalls: message.payload.nestedCalls ?? current.nestedCalls,
             result: typeof message.payload.output === "string" ? message.payload.output : undefined,
             progressText: undefined,
           })

@@ -364,6 +364,7 @@ export interface TranscriptMessage {
   /** The call's arguments as JSON, cut to 200 characters (history readers). */
   toolInput?: string;
   agentRefs?: AgentReference[];
+  nestedCalls?: import("../../../shared/nested-tool-calls").NestedToolCall[];
   success?: boolean;
   /** Distinguishes pre-execution blocks from runtime command errors/timeouts/aborts. */
   shellFailure?: import("../../../shared/shell-outcome").ShellFailureKind;
@@ -915,9 +916,9 @@ export type ServerMessage =
         };
       };
     }
-  | { type: "tool_started"; payload: { toolName: string; callId: string; preparing?: true; path?: string | null; detail?: ToolDetail; input?: string; agentRefs?: AgentReference[] } }
-  | { type: "tool_updated"; payload: { callId: string; text?: string; progress?: number } }
-  | { type: "tool_finished"; payload: { callId: string; success: boolean; shellFailure?: import("../../../shared/shell-outcome").ShellFailureKind; output?: unknown; approval?: TranscriptMessage["approval"]; subagentAction?: SubagentAction; agentRefs?: AgentReference[] } }
+  | { type: "tool_started"; payload: { toolName: string; callId: string; parentToolCallId?: string; preparing?: true; path?: string | null; detail?: ToolDetail; input?: string; agentRefs?: AgentReference[] } }
+  | { type: "tool_updated"; payload: { callId: string; parentToolCallId?: string; text?: string; progress?: number } }
+  | { type: "tool_finished"; payload: { callId: string; parentToolCallId?: string; success: boolean; shellFailure?: import("../../../shared/shell-outcome").ShellFailureKind; output?: unknown; approval?: TranscriptMessage["approval"]; subagentAction?: SubagentAction; agentRefs?: AgentReference[]; nestedCalls?: import("../../../shared/nested-tool-calls").NestedToolCall[] } }
   /** The turn ended: the post-settle snapshot and the settled rows, applied together. */
   | { type: "run_completed"; payload: { snapshot: SessionSnapshot } & TurnRows }
   /** The run ended failed or stopped; the snapshot (read after settle) carries its recovery. */
@@ -977,6 +978,7 @@ export interface ActiveToolState {
   approval?: TranscriptMessage["approval"];
   subagentAction?: SubagentAction;
   agentRefs?: AgentReference[];
+  nestedCalls?: import("../../../shared/nested-tool-calls").NestedToolCall[];
   input?: string;
   result?: string;
 }
