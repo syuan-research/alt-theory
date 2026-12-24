@@ -72,5 +72,7 @@ export function toServerMessage(event: SessionServiceEvent): ServerMessage {
       return { type: "related_session_created", payload: event.payload };
     case "background_command_updated":
       return { type: "background_command_updated", payload: event.payload };
+    case "scheduled_messages_updated":
+      return { type: "scheduled_messages_updated", payload: event.payload };
   }
 }

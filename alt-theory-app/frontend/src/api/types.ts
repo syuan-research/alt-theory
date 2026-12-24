@@ -255,6 +255,10 @@ export interface Failure {
   /** The producer's original text, kept beside the plain wording. */
   message: string;
   retryable: boolean;
+  /** True only when the failure carries concrete quota/usage-limit exhaustion evidence. */
+  quotaExhausted?: boolean;
+  /** Reliable ISO timestamp when quota is expected to reset, if known. */
+  quotaResetAt?: string | null;
 }
 
 /** Switches accepted while a turn ran; they apply when it ends (v1.5). */
@@ -312,6 +316,7 @@ export interface SessionSnapshot {
   messageCount: number;
   recovery?: TurnRecovery | null;
   backgroundCommands?: import("../../../shared/background-commands").BackgroundCommandSnapshot[];
+  scheduledMessages?: import("../../../shared/scheduled-messages").ScheduledMessageRecord[];
 }
 
 export interface SessionMetrics {
@@ -922,6 +927,7 @@ export type ServerMessage =
   | { type: "tool_updated"; payload: { callId: string; parentToolCallId?: string; text?: string; progress?: number } }
   | { type: "tool_finished"; payload: { callId: string; parentToolCallId?: string; success: boolean; shellFailure?: import("../../../shared/shell-outcome").ShellFailureKind; output?: unknown; approval?: TranscriptMessage["approval"]; subagentAction?: SubagentAction; agentRefs?: AgentReference[]; nestedCalls?: import("../../../shared/nested-tool-calls").NestedToolCall[]; backgroundCommandId?: string } }
   | { type: "background_command_updated"; payload: { sessionId: string; command: import("../../../shared/background-commands").BackgroundCommandSnapshot } }
+  | { type: "scheduled_messages_updated"; payload: { sessionId: string; items: import("../../../shared/scheduled-messages").ScheduledMessageRecord[] } }
   /** The turn ended: the post-settle snapshot and the settled rows, applied together. */
   | { type: "run_completed"; payload: { snapshot: SessionSnapshot } & TurnRows }
   /** The run ended failed or stopped; the snapshot (read after settle) carries its recovery. */

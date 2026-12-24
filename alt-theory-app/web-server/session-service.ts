@@ -6,6 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { isAgentTool, requestedAgentReferences, type AgentReference } from "../shared/agent-tool-inspection.js";
 import { nestedCallsFromDetails, type NestedToolCall } from "../shared/nested-tool-calls.js";
 import { backgroundCommandIdFromDetails, type BackgroundCommandSnapshot } from "../shared/background-commands.js";
+import type { ScheduledMessageRecord } from "../shared/scheduled-messages.js";
 import { BackgroundCommandManager } from "../core/background-command-manager.js";
 import {
   ROLE_FILE_META_NAME,
@@ -443,6 +444,7 @@ export type SessionServiceEvent =
   | { type: "tool_updated"; payload: { callId: string; parentToolCallId?: string; text?: string } }
   | { type: "tool_finished"; payload: { callId: string; parentToolCallId?: string; success: boolean; shellFailure?: ShellFailureKind; output?: string; approval?: TranscriptMessage["approval"]; subagentAction?: TranscriptMessage["subagentAction"]; agentRefs?: AgentReference[]; nestedCalls?: NestedToolCall[]; backgroundCommandId?: string } }
   | { type: "background_command_updated"; payload: { sessionId: string; command: BackgroundCommandSnapshot } }
+  | { type: "scheduled_messages_updated"; payload: { sessionId: string; items: ScheduledMessageRecord[] } }
   | {
       type: "run_completed";
       payload: { snapshot: SessionSnapshot; runId: string } & TurnRows;
@@ -742,9 +744,61 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
   readonly backgroundCommands: BackgroundCommandManager;
 
   private extraLeadToolsProvider?: () => ToolDefinition[];
+  private scheduledMessagesProvider?: (sessionId: string) => ScheduledMessageRecord[];
 
   setExtraLeadToolsProvider(provider: () => ToolDefinition[]): void {
     this.extraLeadToolsProvider = provider;
+  }
+
+  setScheduledMessagesProvider(provider: (sessionId: string) => ScheduledMessageRecord[]): void {
+    this.scheduledMessagesProvider = provider;
+  }
+
+  emitScheduledMessages(sessionId: string, items: ScheduledMessageRecord[]): void {
+    const managed = this.sessions.get(sessionId);
+    if (!managed) return;
+    this.emit(managed, {
+      type: "scheduled_messages_updated",
+      payload: { sessionId, items },
+    });
+  }
+
+  /**
+   * Deliver a due scheduled message to its target conversation without stealing
+   * UI focus. Reopens unloaded sessions via existing recovery, sends directly if
+   * idle, or queues as follow-up if busy.
+   */
+  async deliverScheduledMessage(
+    item: ScheduledMessageRecord,
+    fallbackSelectors: SessionSelectors,
+  ): Promise<void> {
+    if (!this.sessions.has(item.sessionId)) {
+      const summary = listSessionSummaries(this.config.dataDir).sessions.find(
+        (s) => s.sessionId === item.sessionId,
+      );
+      if (summary?.deletedAt) {
+        throw new Error(t("Conversation was deleted or could not be reopened."));
+      }
+      const dirs = getSessionDirs(this.config.dataDir, item.sessionId);
+      if (!dirs) {
+        throw new Error(t("Conversation was deleted or could not be reopened."));
+      }
+      await this.openSession(item.sessionId, fallbackSelectors);
+    }
+    if (this.isRunning(item.sessionId)) {
+      await this.queuePrompt(
+        item.sessionId,
+        item.text || t("Continue where we left off."),
+        item.attachments,
+        "followUp",
+      );
+      return;
+    }
+    if (item.continueFromBreakpoint && !item.text.trim()) {
+      this.continueLatestFromBreakpoint(item.sessionId);
+      return;
+    }
+    this.runPrompt(item.sessionId, item.text, item.attachments);
   }
 
   /**
@@ -6464,6 +6518,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       recovery: this.latestRecoveryState(managed),
       lastFailure: header?.lastFailure ?? null,
       backgroundCommands: this.backgroundCommands.list(managed.manifest.sessionId),
+      scheduledMessages: this.scheduledMessagesProvider?.(managed.manifest.sessionId) ?? [],
       ...overrides,
     };
   }

@@ -15,7 +15,9 @@ import { ComposerDeck } from "@/components/conversation/ComposerDeck";
 import { SteerBar, SteerDrawer } from "@/components/conversation/SteerBar";
 import { useFoldOnBlankDoubleClick } from "@/lib/blankDoubleClick";
 import { QueuedCards } from "@/components/conversation/QueuedCards";
+import { ScheduleComposePopover, ScheduledCards } from "@/components/conversation/ScheduledCards";
 import { hasRunNotes, NoticeLine, RunStatusSlot } from "@/components/conversation/RunNotes";
+import { useContextMenu } from "@/components/shell/ContextMenu";
 import { SlashPalette, SkillDraftChip, useSlashCommands, useSlashPalette } from "@/components/conversation/SlashPalette";
 import { KB_OFF_VALUE } from "@/lib/constants";
 import { useComposerAttachments } from "./useComposerAttachments";
@@ -51,6 +53,13 @@ export function Composer({ variant, placement = "center" }: {
   const stagedSessions = convDraft.sessions;
   const setDraft = conv.setDraftText;
   const [menu, setMenu] = useState<MenuKey>(null);
+  const sendMenu = useContextMenu();
+  const [scheduleDraft, setScheduleDraft] = useState<{
+    initialText: string;
+    initialScheduledAt: number;
+    continueFromBreakpoint: boolean;
+    title?: string;
+  } | null>(null);
   // Preset toolbar (v1.4 round 1): open state survives reloads; the active
   // press/lock state lives in AppProvider so it survives pane switches.
   // The deck's front card (set / steer / desk) survives reloads; "alt-preset-open" was its first form.
@@ -292,6 +301,36 @@ export function Composer({ variant, placement = "center" }: {
     palette.dismiss();
     setMenu((prev) => (prev === key ? null : key));
   };
+  const openScheduleComposer = (scheduledAt: number, opts?: { continueFromBreakpoint?: boolean; title?: string }) => {
+    if (!conv.sessionId) return;
+    const isContinue = Boolean(opts?.continueFromBreakpoint);
+    setScheduleDraft({
+      initialText: draft.trim() || (isContinue ? t("Continue where we left off.") : ""),
+      initialScheduledAt: scheduledAt,
+      continueFromBreakpoint: isContinue,
+      title: opts?.title,
+    });
+  };
+  const sendContextMenuProps = sendMenu.bind(
+    () => [
+      {
+        label: t("Send in 30 minutes"),
+        icon: "ph-clock",
+        onSelect: () => openScheduleComposer(Date.now() + 30 * 60_000, { continueFromBreakpoint: canContinue }),
+      },
+      {
+        label: t("Send in 1 hour"),
+        icon: "ph-clock",
+        onSelect: () => openScheduleComposer(Date.now() + 60 * 60_000, { continueFromBreakpoint: canContinue }),
+      },
+      {
+        label: t("Custom time…"),
+        icon: "ph-calendar-blank",
+        onSelect: () => openScheduleComposer(Date.now() + 30 * 60_000, { continueFromBreakpoint: canContinue }),
+      },
+    ],
+    { enabled: Boolean(conv.sessionId) },
+  );
   const needsModel = !right &&
     app.localConfig !== null &&
     !app.localConfig.activeUsable &&
@@ -317,7 +356,16 @@ export function Composer({ variant, placement = "center" }: {
         {hasRunNotes(conv, true, draftSaveFailed) || reviewerHint || needsModel ? (
           <div className="composer-notes">
             <RunStatusSlot tips={!right} />
-            <NoticeLine />
+            <NoticeLine
+              onScheduleContinue={conv.sessionId ? (resetAtMs) => {
+                const targetTime = resetAtMs && resetAtMs > Date.now() ? resetAtMs : Date.now() + 30 * 60_000;
+                openScheduleComposer(targetTime, {
+                  continueFromBreakpoint: true,
+                  title: t("Schedule continue"),
+                });
+              } : undefined}
+              onSwitchModel={() => toggle("model")}
+            />
             {needsModel ? (
               <span className="danger">
                 {app.localConfig?.anyUsable
@@ -420,6 +468,26 @@ export function Composer({ variant, placement = "center" }: {
         ) : null}
 
         <QueuedCards onEdit={() => window.setTimeout(() => textareaRef.current?.focus(), 0)} />
+        <ScheduledCards onRestoreText={(text) => { setDraft(text); window.setTimeout(() => textareaRef.current?.focus(), 0); }} />
+        {scheduleDraft && conv.sessionId ? (
+          <ScheduleComposePopover
+            sessionId={conv.sessionId}
+            initialText={scheduleDraft.initialText}
+            initialScheduledAt={scheduleDraft.initialScheduledAt}
+            attachments={stagedWorkspacePaths.length > 0 ? stagedWorkspacePaths : undefined}
+            continueFromBreakpoint={scheduleDraft.continueFromBreakpoint}
+            title={scheduleDraft.title}
+            onCreated={() => {
+              const wasContinue = scheduleDraft.continueFromBreakpoint;
+              setScheduleDraft(null);
+              if (!wasContinue) {
+                setDraft("");
+                if (stagedWorkspacePaths.length > 0) conv.unstage(stagedWorkspacePaths);
+              }
+            }}
+            onClose={() => setScheduleDraft(null)}
+          />
+        ) : null}
 
         {!right && steerToast ? (
           <div className="steer-toast" role="status">
@@ -714,6 +782,7 @@ export function Composer({ variant, placement = "center" }: {
                   className="send"
                   disabled={!canSend}
                   onClick={handleSubmit}
+                  {...sendContextMenuProps}
                   aria-label={t("Queue message")}
                   data-tip={t("Queue message")}
                 >
@@ -734,6 +803,7 @@ export function Composer({ variant, placement = "center" }: {
                 <button
                   className="send continue"
                   onClick={handleSubmit}
+                  {...sendContextMenuProps}
                   data-tip={t("Continue the last answer from where it stopped")}
                 >
                   <span>{t("Continue")}</span>
@@ -743,6 +813,7 @@ export function Composer({ variant, placement = "center" }: {
                   className="send"
                   disabled={!canSend}
                   onClick={handleSubmit}
+                  {...sendContextMenuProps}
                   aria-label={t("Send")}
                   data-tip={t("Send")}
                 >
@@ -753,6 +824,7 @@ export function Composer({ variant, placement = "center" }: {
           </div>
         </div>
       </div>
+      {sendMenu.element}
     </div>
   );
 }

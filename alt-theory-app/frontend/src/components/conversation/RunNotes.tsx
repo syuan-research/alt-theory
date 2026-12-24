@@ -6,6 +6,7 @@ import { t } from "@/i18n";
 import { GENERAL_TIPS, productTipText } from "@/config/productTips";
 import { noticeText, noticeWarns } from "@/lib/runState";
 import { formatTurnElapsed, resolveTurnStartedAt, useTurnTiming } from "@/lib/turnTiming";
+import { formatLocalScheduleTime } from "@/components/conversation/ScheduledCards";
 
 /**
  * Rotating tips for the status slot (alpha.6): waiting is when a user has
@@ -111,7 +112,13 @@ export function RunStatusSlot({ tips = false }: { tips?: boolean }) {
  * After a Stop, the branch hint rides the same line (owner 2026-11-26: one
  * line carries the notices).
  */
-export function NoticeLine() {
+export function NoticeLine({
+  onScheduleContinue,
+  onSwitchModel,
+}: {
+  onScheduleContinue?: (resetAtMs: number | null) => void;
+  onSwitchModel?: () => void;
+} = {}) {
   const { notice, draftKey, lastFailure, isRunning, stoppedByUser, needsHumanInput } = useConversationContext();
   const { saveFailed: draftSaveFailed } = useDraft(draftKey);
   const stopHint = stoppedByUser && !isRunning
@@ -125,6 +132,40 @@ export function NoticeLine() {
       {t("This draft could not be saved on this device; it is kept only until the app closes.")}
     </span>
   ) : null;
+  if (!isRunning && lastFailure?.quotaExhausted) {
+    const parsedReset = lastFailure.quotaResetAt ? Date.parse(lastFailure.quotaResetAt) : Number.NaN;
+    const resetAtMs = Number.isFinite(parsedReset) ? parsedReset : null;
+    const summary = resetAtMs != null
+      ? t("Model quota exhausted, expected to reset at {time}.", { time: formatLocalScheduleTime(resetAtMs) })
+      : t("Model quota exhausted.");
+    return (
+      <>
+        {unsaved}
+        <span className="run-tip run-notice quota-notice">
+          <i className="ph ph-warning" aria-hidden="true" />
+          <span>{summary}</span>
+          {onScheduleContinue ? (
+            <button
+              type="button"
+              className="flat quota-notice-action"
+              onClick={() => onScheduleContinue(resetAtMs)}
+            >
+              {t("Schedule continue")}
+            </button>
+          ) : null}
+          {onSwitchModel ? (
+            <button
+              type="button"
+              className="flat quota-notice-action"
+              onClick={onSwitchModel}
+            >
+              {t("Switch model")}
+            </button>
+          ) : null}
+        </span>
+      </>
+    );
+  }
   const body = !isRunning && lastFailure
     ? { kind: "run-failed" as const, failure: lastFailure, interrupted: false }
     : notice?.body;

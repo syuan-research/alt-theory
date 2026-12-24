@@ -1513,6 +1513,24 @@
   .queued-prompt-action { flex: 0 0 auto; padding: var(--space-hair) var(--space-tight); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-2); font: inherit; cursor: pointer; }
   .queued-prompt-action:hover { background: var(--hover); color: var(--ink); }
   .queued-prompt-action.primary { color: var(--ink); }
+  .scheduled-prompt.failed { color: var(--danger); }
+  .scheduled-time { color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .schedule-popover { display: flex; flex-direction: column; gap: var(--space-tight); margin: 0 var(--space-hair) var(--space-tight); padding: var(--space-control); background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--radius-composer-card); box-shadow: var(--shadow-popup); font-size: var(--fs-secondary); }
+  .schedule-popover-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-tight); }
+  .schedule-popover-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-tight); }
+  .schedule-time-label { display: inline-flex; align-items: center; gap: var(--space-tight); color: var(--text-2); }
+  .schedule-popover input[type="datetime-local"], .schedule-inline-input, .schedule-popover-text { font: inherit; color: var(--ink); background: var(--step-on-white); border: 1px solid var(--hairline); border-radius: var(--r-sm); padding: 4px 8px; }
+  .schedule-popover-text { width: 100%; resize: vertical; }
+  .schedule-inline-edit { display: flex; flex-direction: column; gap: var(--space-hair); width: 100%; }
+  .schedule-inline-input { width: 100%; }
+  .schedule-sleep-toggle { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); cursor: pointer; }
+  .schedule-popover-note { color: var(--text-3); font-size: var(--fs-caption, 11px); }
+  .schedule-popover-error { color: var(--danger); }
+  .schedule-popover-actions { display: flex; justify-content: flex-end; gap: var(--space-tight); }
+  .schedule-confirm-btn { padding: 4px 12px; border: 0; border-radius: var(--r-sm); background: var(--ink); color: var(--surface); font: inherit; cursor: pointer; }
+  .schedule-confirm-btn:disabled { opacity: 0.5; cursor: default; }
+  .quota-notice { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .quota-notice-action { font-weight: 500; text-decoration: underline; text-underline-offset: 2px; }
   .slash-palette { margin-bottom: var(--space-tight); max-height: 200px; overflow-y: auto; background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-md); box-shadow: var(--shadow-popup); padding: var(--space-hair); }
   .slash-item { display: flex; align-items: baseline; gap: var(--space-control); width: 100%; text-align: left; padding: var(--row-pad-2) var(--space-control); border: none; background: none; border-radius: var(--r-sm); cursor: pointer; line-height: var(--row-lh-2); }
   .slash-item.on { background: var(--selected); }

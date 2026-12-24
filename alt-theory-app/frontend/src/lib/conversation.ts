@@ -652,6 +652,17 @@ function onServer(state: ConversationState, message: ServerMessage): Conversatio
       };
     }
 
+    case "scheduled_messages_updated": {
+      if (!state.snapshot || state.snapshot.sessionId !== message.payload.sessionId) return state;
+      return {
+        ...state,
+        snapshot: {
+          ...state.snapshot,
+          scheduledMessages: message.payload.items,
+        },
+      };
+    }
+
     case "extension_notice":
       return withNotice(state, {
         kind: "extension",

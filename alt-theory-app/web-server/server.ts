@@ -205,6 +205,7 @@ import { ProfileBridge } from "./profile-bridge.js";
 import { LabRunner } from "./lab-runner.js";
 import { createLabTools } from "./lab-tools.js";
 import { createLabRoutes } from "./lab-routes.js";
+import { ScheduledMessageService } from "./scheduled-message-service.js";
 
 ensureLocalModeDefaults();
 
@@ -249,6 +250,8 @@ export interface AltTheoryServerOptions {
   testBatch?: string | null;
   /** Desktop host injects Electron shell.trashItem; headless falls back to OS Trash. */
   trashItem?: (absolutePath: string) => Promise<void>;
+  /** Desktop host callback notified whenever active background commands or scheduled messages change. */
+  onPendingWorkChange?: (summary: { activeCommands: number; pendingSchedules: number; preventSleep: boolean }) => void;
 }
 
 function parseResourceDiscoveryMode(
@@ -2933,9 +2936,111 @@ function assembleAltTheoryServer(
     res.json(result);
   });
 
+  const scheduledMessages = new ScheduledMessageService({
+    dataDir,
+    deliver: async (item) => {
+      await sessionService.deliverScheduledMessage(item, createDraftSelectors());
+    },
+  });
+  sessionService.setScheduledMessagesProvider((sessionId) => scheduledMessages.list(sessionId));
+
+  const getPendingWorkSummary = () => ({
+    activeCommands: sessionService.backgroundCommands.activeCount(),
+    pendingSchedules: scheduledMessages.pendingCount(),
+    preventSleep: scheduledMessages.needsPreventSleep(),
+  });
+  const notifyPendingWork = () => {
+    options.onPendingWorkChange?.(getPendingWorkSummary());
+  };
+  scheduledMessages.subscribe((sessionId, items) => {
+    sessionService.emitScheduledMessages(sessionId, items);
+    notifyPendingWork();
+  });
+  sessionService.backgroundCommands.subscribe(() => {
+    notifyPendingWork();
+  });
+
+  app.get("/api/sessions/:id/scheduled-messages", (req, res) => {
+    const id = String(req.params.id ?? "").trim();
+    if (!id) {
+      res.status(400).json({ error: "Missing session id" });
+      return;
+    }
+    res.json({ items: scheduledMessages.list(id) });
+  });
+
+  app.post("/api/sessions/:id/scheduled-messages", (req, res) => {
+    const id = String(req.params.id ?? "").trim();
+    if (!id) {
+      res.status(400).json({ error: "Missing session id" });
+      return;
+    }
+    try {
+      const body = asObject(req.body);
+      const rawText = typeof body.text === "string" ? body.text : "";
+      const rawAttachments = Array.isArray(body.attachments)
+        ? body.attachments.filter((a): a is string => typeof a === "string")
+        : undefined;
+      const prepared = rawAttachments?.length
+        ? facade.preparePrompt(id, rawText, rawAttachments)
+        : { text: rawText, attachments: undefined };
+      const scheduledAt = Number(body.scheduledAt);
+      const item = scheduledMessages.create({
+        sessionId: id,
+        scheduledAt,
+        text: prepared.text,
+        attachments: prepared.attachments,
+        continueFromBreakpoint: body.continueFromBreakpoint === true,
+        preventSleep: body.preventSleep === true,
+      });
+      res.status(201).json({ item });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
+  app.patch("/api/scheduled-messages/:id", (req, res) => {
+    const id = String(req.params.id ?? "").trim();
+    try {
+      const body = asObject(req.body);
+      const item = scheduledMessages.update(id, {
+        ...(typeof body.text === "string" ? { text: body.text } : {}),
+        ...(body.scheduledAt !== undefined ? { scheduledAt: Number(body.scheduledAt) } : {}),
+        ...(typeof body.preventSleep === "boolean" ? { preventSleep: body.preventSleep } : {}),
+      });
+      res.json({ item });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
+  app.delete("/api/scheduled-messages/:id", (req, res) => {
+    const id = String(req.params.id ?? "").trim();
+    const item = scheduledMessages.cancel(id);
+    if (!item) {
+      res.status(404).json({ error: "Scheduled message not found" });
+      return;
+    }
+    res.json({ item });
+  });
+
+  app.get("/api/desktop/pending-work", (_req, res) => {
+    res.json(getPendingWorkSummary());
+  });
+
+  app.post("/api/desktop/wake", async (_req, res) => {
+    const result = await scheduledMessages.checkDue();
+    notifyPendingWork();
+    res.json({ ...result, ...getPendingWorkSummary() });
+  });
+
+  scheduledMessages.start();
+  notifyPendingWork();
+
   const stopCommandOutputSweep = startCommandOutputSweep(sessionService.commandOutputLifecycle);
   httpServer.on("close", stopCommandOutputSweep);
   httpServer.on("close", () => {
+    scheduledMessages.stop();
     void sessionService.backgroundCommands.shutdownAll();
   });
 
