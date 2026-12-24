@@ -1280,7 +1280,7 @@
     text-overflow: ellipsis;
   }
   .run-phase {
-    display: inline-flex;
+    display: flex;
     align-items: center;
     gap: var(--space-tight);
     min-height: 1.25em;
@@ -1288,7 +1288,8 @@
     max-width: 100%;
   }
   .run-phase i { flex-shrink: 0; }
-  .run-phase-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .run-phase-elapsed { flex: 0 0 auto; font-variant-numeric: tabular-nums; color: var(--text-3); }
+  .run-phase-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* Running: a short stroke travels round the logo's triangle. */
   .run-mark { position: relative; display: inline-block; width: 1em; height: 1em; flex: none; }
   .run-mark-line { position: absolute; inset: -0.06em; overflow: hidden; -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M8 2.6 14 13.4H2Z' fill='none' stroke='black' stroke-width='1.6' stroke-linejoin='round'/></svg>") center / calc(100% - 0.12em) no-repeat; mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M8 2.6 14 13.4H2Z' fill='none' stroke='black' stroke-width='1.6' stroke-linejoin='round'/></svg>") center / calc(100% - 0.12em) no-repeat; }
@@ -1316,7 +1317,6 @@
   .proc-summary-text { min-width: 0; }
   .proc-summary-text .dot { opacity: 0.55; margin: 0 2px; }
   .sys-line .tool-elapsed { flex: 0 0 auto; color: var(--text-3); opacity: 0.6; font-variant-numeric: tabular-nums; }
-  .run-footer { max-width: 660px; margin: 0 auto var(--space-block); padding: 0 var(--space-column); display: flex; align-items: center; gap: 6px; font-size: var(--fs-secondary); color: var(--text-3); font-variant-numeric: tabular-nums; }
   .msg .markdown-body { font-size: var(--fs-primary); line-height: 1.48; color: inherit; }
   /* Streaming split: finished blocks keep their DOM; only the tail is rewritten. */
   .markdown-body .md-stream-finished,

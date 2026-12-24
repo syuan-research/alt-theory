@@ -5,6 +5,7 @@ import { useDraft } from "@/lib/draft";
 import { t } from "@/i18n";
 import { GENERAL_TIPS, productTipText } from "@/config/productTips";
 import { noticeText, noticeWarns } from "@/lib/runState";
+import { formatTurnElapsed, resolveTurnStartedAt, useTurnTiming } from "@/lib/turnTiming";
 
 /**
  * Rotating tips for the status slot (alpha.6): waiting is when a user has
@@ -17,6 +18,16 @@ import { noticeText, noticeWarns } from "@/lib/runState";
 const FIRST_DELAY_MS = 2000;
 /** Owner: +3s so tips are readable while a turn runs (was 7s). */
 const ROTATE_MS = 10000;
+
+export function RunElapsed({ since }: { since: number }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [since]);
+  return <>{formatTurnElapsed(now - since)}</>;
+}
 
 function useRotatingTip(active: boolean): string {
   const [index, setIndex] = useState(0);
@@ -44,16 +55,25 @@ function useRotatingTip(active: boolean): string {
 }
 
 /**
- * The band's one status line (v1.10.x): fixed height, and the spinner is
- * state-level — it stays up for the whole run (owner 2026-10-29), so the
- * line never drops its run indicator mid-turn. Text is event-level by
- * ladder: connection phase, then the request/activity label, then a
- * rotating tip when the composer opts in. Tool calls and thinking never
- * appear here; the body carries them permanently.
+ * The band's one status line (v1.10.x / WP 1): fixed height, and the single
+ * animated spinner + live M:SS turn timer per conversation. The left side keeps
+ * the spinner and elapsed timer pinned on narrow windows; the right side shows
+ * the current phase/activity label first, then rotating tips when enabled.
  */
 export function RunStatusSlot({ tips = false }: { tips?: boolean }) {
   const conversation = useConversationContext();
   const { phase, label, detail } = conversation.runState;
+  const turnTiming = useTurnTiming(conversation.sessionId, conversation.serverRunning);
+  const [localStart, setLocalStart] = useState<number | null>(() =>
+    conversation.isRunning ? Date.now() : null,
+  );
+  useEffect(() => {
+    if (!conversation.isRunning) {
+      setLocalStart(null);
+      return;
+    }
+    setLocalStart((prev) => prev ?? Date.now());
+  }, [conversation.isRunning, conversation.sessionId]);
   const tip = useRotatingTip(conversation.isRunning && tips);
   if (phase === "disconnected" || phase === "error") {
     return (
@@ -63,11 +83,22 @@ export function RunStatusSlot({ tips = false }: { tips?: boolean }) {
     );
   }
   if (!conversation.isRunning) return null;
+  const runningSince = resolveTurnStartedAt(
+    turnTiming.runningSince,
+    conversation.serverRunning,
+    conversation.isRunning,
+    localStart,
+  );
   const text = detail || (tips ? tip : "");
   return (
     <span className="run-phase-slot" data-tip={text || undefined}>
       <span className="run-phase">
         <RunMark />
+        {runningSince != null ? (
+          <span className="run-phase-elapsed">
+            <RunElapsed since={runningSince} />
+          </span>
+        ) : null}
         {text ? <span className="run-phase-text">{text}</span> : null}
       </span>
     </span>

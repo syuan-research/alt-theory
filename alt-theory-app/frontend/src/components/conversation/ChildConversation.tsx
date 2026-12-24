@@ -8,7 +8,8 @@ import { useStickToBottom } from "@/hooks/useStickToBottom";
 import { useEarlierRows } from "@/hooks/useEarlierRows";
 import { useFindTarget } from "@/lib/find";
 import { useMarks } from "@/components/conversation/useMarks";
-import { RunFooter, SettledMessages, StreamPartsView, useTranscriptActions, useTurnTiming } from "@/components/conversation/MessageList";
+import { SettledMessages, StreamPartsView, useTranscriptActions } from "@/components/conversation/MessageList";
+import { useTurnTiming } from "@/lib/turnTiming";
 import { latestMessageIndexes } from "@/lib/conversation";
 import { updateDraft } from "@/lib/draft";
 import { Composer } from "./Composer";
@@ -117,7 +118,6 @@ function ChildPane({ sessionId }: { sessionId: string }) {
           turnDurationMs={!running ? turnTiming.lastMs : null}
         />
         <StreamPartsView parts={parts} />
-        <RunFooter isRunning={serverRunning} runningSince={turnTiming.runningSince} />
         {marks.menu}
       </div>
 

@@ -1,5 +1,6 @@
 import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { RunMark } from "@/components/ui/RunMark";
+import { RunElapsed } from "@/components/conversation/RunNotes";
+import { useTurnTiming } from "@/lib/turnTiming";
 import { isAgentTool, type AgentReference } from "../../../../shared/agent-tool-inspection";
 import { describeAgentToolInput, describeAgentToolResult } from "@/lib/agentToolCopy";
 import type {
@@ -154,7 +155,6 @@ export function MessageList() {
         turnDurationMs={!conv.isRunning ? turnTiming.lastMs : null}
       />
       <StreamPartsView parts={streamParts} />
-      <RunFooter isRunning={conv.serverRunning} runningSince={turnTiming.runningSince} />
       <TurnChangesCard />
       {marks.menu}
     </div>
@@ -565,48 +565,12 @@ function toolVisual(
   return { icon: TOOL_ICON[outcome], tone: TOOL_TONE[outcome] };
 }
 
-function RunElapsed({ since }: { since: number }) {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
-  const seconds = Math.max(0, Math.floor((now - since) / 1000));
-  return <>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}</>;
-}
-
-interface TurnTiming {
-  runningSince: number | null;
-  lastMs: number | null;
-}
-
-/** Reads run timing recorded by AppProvider, so switching panes never inflates it. */
-export function useTurnTiming(sessionId: string | null | undefined, isRunning: boolean): TurnTiming {
-  const { noteTurnStarted, turnRuns } = useAppLive();
-  useEffect(() => {
-    if (sessionId && isRunning) noteTurnStarted(sessionId);
-  }, [sessionId, isRunning, noteTurnStarted]);
-  const run = sessionId ? turnRuns[sessionId] : undefined;
-  return { runningSince: isRunning ? run?.startedAt ?? null : null, lastMs: run?.durationMs ?? null };
-}
-
 /** Tool timing, remembered per call while this app runs; history reloads show none. */
 const toolRunStart = new Map<string, number>();
 const toolRunDuration = new Map<string, number>();
 
 function formatSeconds(ms: number): string {
   return t("{count} seconds", { count: Math.max(1, Math.round(ms / 1000)) });
-}
-
-export function RunFooter({ isRunning, runningSince }: { isRunning: boolean; runningSince: number | null }) {
-  if (!isRunning || runningSince == null) return null;
-  return (
-    <div className="run-footer" data-find-skip="">
-      <RunMark />
-      <span>{t("Running")}</span>
-      <RunElapsed since={runningSince} />
-    </div>
-  );
 }
 
 function AgentReferenceLink({ agent }: { agent: AgentReference }) {
@@ -712,7 +676,7 @@ function SubagentActionLabel({ agent }: { agent: NonNullable<TranscriptMessage["
     : t("Sent a message to {name}", { name: AGENT_LABEL_SLOT });
   return (
     <>
-      {dispatch ? <RunMark /> : <i className={TOOL_ICON[outcome === "failed" ? "failed" : "finished"]} />}
+      <i className={dispatch ? TOOL_ICON.running : TOOL_ICON[outcome === "failed" ? "failed" : "finished"]} />
       {linkInAgentLabel(label, { sessionId: agent.sessionId, label: name })}
       {dispatch ? (
         <>
@@ -777,7 +741,7 @@ function ToolLine({ tool }: { tool: ActiveToolState }) {
       result={tool.result ? { text: tool.result, truncated: false } : undefined}>
       {tool.subagentAction ? <SubagentActionLabel agent={tool.subagentAction} /> : (
         <>
-          {outcome === "running" ? <RunMark /> : <i className={visual.icon} />}
+          <i className={visual.icon} />
           {preparing
             ? tool.toolName === "write" ? t("Preparing to write…") : t("Preparing to edit…")
             : toolLabelWithAgents(tool.toolName, tool.agentRefs, (target) => toolLabel(tool.toolName, tool.path, tool.detail, outcome,
@@ -1028,7 +992,7 @@ export function TranscriptEntry({
       >
         {message.subagentAction ? <SubagentActionLabel agent={message.subagentAction} /> : (
           <>
-            {outcome === "running" ? <RunMark /> : <i className={visual.icon} />}
+            <i className={visual.icon} />
             {toolLabelWithAgents(message.toolName ?? "", message.agentRefs, (target) => toolLabel(
               message.toolName || message.text || "tool",
               message.toolPath,
