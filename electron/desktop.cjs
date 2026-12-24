@@ -541,8 +541,20 @@ ipcMain.handle("alt:openPath", async (_event, target) => {
     void dialog.showMessageBox(mainWindow, { type: "info", message: menuLabels().runsAsProgram });
     return;
   }
-  const error = await shell.openPath(target);
-  if (error) throw new Error(error);
+  const file = path.normalize(target);
+  const error = await shell.openPath(file);
+  if (!error) return;
+  // A stale Office association can survive an uninstall. Let Windows offer
+  // installed handlers (including WPS) for an existing local document.
+  if (process.platform === "win32" && /^[a-z]:\\/i.test(file) &&
+      /\.(docx?|docm|xlsx?|xlsm|xlsb|pptx?|pptm|ppsx?|wps|wpt|et|ett|dps|dpt)$/i.test(file) &&
+      (await fs.promises.stat(file).catch(() => null))?.isFile()) {
+    const { execFile } = require("node:child_process");
+    const picker = path.join(process.env.SystemRoot, "System32", "OpenWith.exe");
+    await require("node:util").promisify(execFile)(picker, [file], { windowsHide: false });
+    return;
+  }
+  throw new Error(error);
 });
 
 function requireMainWorkspace(event) {

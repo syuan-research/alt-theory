@@ -52,7 +52,8 @@ function normalizePath(path: string): string {
 }
 
 export function resolveFileLink(address: string, folders: WorkingFolderDescriptor[], base?: FileRef, baseFolderPath?: string | null): { address: string; ref: FileRef | null } {
-  let target = address.replace(/:\d+(?::\d+)?$/, "");
+  // Markdown links can use the same /C:/ prefix as a file URL.
+  let target = address.replace(/^\/(?=[a-z]:[\\/])/i, "").replace(/:\d+(?::\d+)?$/, "");
   const managedRoot = folders.find(folder => folder.managed)?.path.replace(/\\/g, "/");
   const recordsRoot = managedRoot?.replace(/\/workspace\/?$/, "/records");
   const absolute = /^(?:[a-z]:[\\/]|\/)/i.test(target);

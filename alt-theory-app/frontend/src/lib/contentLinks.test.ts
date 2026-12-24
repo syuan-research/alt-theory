@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { contentLink, resolveFileLink } from "./contentLinks";
+import { isExternalOnlyPath } from "../../../shared/artifact-types";
 
 test("links distinguish local pages, web addresses, and files without changing destinations", () => {
   assert.deepEqual(contentLink("https://example.com/q?a=1&b=2"), { kind: "web", address: "https://example.com/q?a=1&b=2" });
@@ -25,6 +26,16 @@ const folders = [
   { id: "primary", path: "C:/work", role: "primary" as const, managed: false, available: true },
   { id: "managed", path: "C:/work/session/workspace", role: "secondary" as const, managed: true, available: true },
 ];
+
+test("chat links to Windows Office and WPS files resolve to a native drive path for external opening", () => {
+  for (const ext of ["docx", "xlsx", "pptx", "wps", "et", "dps"]) {
+    const link = contentLink(`/C:/work/報告%201.${ext}`);
+    assert.ok(link?.kind === "file");
+    const { address } = resolveFileLink(link.address, folders);
+    assert.equal(address, `C:/work/報告 1.${ext}`);
+    assert.ok(isExternalOnlyPath(address));
+  }
+});
 
 test("file links reuse working/managed addresses and resolve relative to the shown document", () => {
   assert.deepEqual(resolveFileLink("c:/WORK/notes.md", folders).ref, { root: "working", path: "primary/notes.md" });
