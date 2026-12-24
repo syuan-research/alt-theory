@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { t } from "@/i18n";
+import { DEFAULT_STEER_BUTTONS, upgradeSteerDefaults } from "../../../shared/steer";
 import { fetchDiscovery } from "@/api/discovery";
 import type { NavigationSettings, ProjectFolder } from "@/api/config";
 import {
@@ -175,12 +176,6 @@ const AppLiveContext = createContext<AppLiveValue | null>(null);
 
 /** Situational preset buttons (v1.4 round 1): turns a press stays active. */
 export const PRESET_TURNS = 5;
-const DEFAULT_PRESET_BUTTONS = [
-  "at-adaptive-aligning",
-  "at-show-working-understanding",
-  "at-clear-misunderstanding",
-  "at-guided-next-steps",
-];
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [runtimeMode, setRuntimeMode] = useState<RuntimeMode>("alt-theory");
@@ -509,16 +504,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const stored = JSON.parse(
         window.localStorage.getItem("alt-preset-buttons") ?? "null",
       );
-      if (!Array.isArray(stored) || !stored.length) return DEFAULT_PRESET_BUTTONS;
+      if (!Array.isArray(stored) || !stored.length) return DEFAULT_STEER_BUTTONS;
       const names = stored
         .filter((name: string) => !["disagree-well", "uncertainty-report"].includes(name))
         .map((name: string) => name === "confirm-why" ? "show-working-understanding" : name);
       return names.join("|") ===
         "adaptive-aligning|show-working-understanding|guided-next-steps|clear-misunderstanding"
-        ? DEFAULT_PRESET_BUTTONS
-        : names.map((name: string) => name.startsWith("at-") || name.startsWith("prompt:") ? name : `at-${name}`);
+        ? DEFAULT_STEER_BUTTONS
+        : upgradeSteerDefaults(names.map((name: string) => name.startsWith("at-") || name.startsWith("prompt:") ? name : `at-${name}`));
     } catch {
-      return DEFAULT_PRESET_BUTTONS;
+      return DEFAULT_STEER_BUTTONS;
     }
   };
   const [presetButtons, setPresetButtonsState] = useState<string[]>(readLegacyPresetButtons);

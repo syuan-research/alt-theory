@@ -12,6 +12,7 @@ import { APP_SETTINGS_FILE, writeJsonAtomic } from "../core/data-dir.js";
 import { samePath } from "../core/path-verdict.js";
 import type { AltMode, RuntimeMode } from "../core/alt-theory-core.js";
 import { THINKING_LEVELS } from "./subagent-config.js";
+import { upgradeSteerDefaults } from "../shared/steer.js";
 
 type ThinkingLevel = (typeof THINKING_LEVELS)[number];
 
@@ -147,6 +148,7 @@ export interface AppSettings {
    */
   steer?: {
     buttons: string[];
+    defaultsVersion?: number;
     layout?: "single" | "two-row";
   };
   /**
@@ -407,9 +409,10 @@ export function readAppSettingsWithWarning(dataDir: string): {
       ...(parsed.steer && typeof parsed.steer === "object" && Array.isArray(parsed.steer.buttons)
         ? {
             steer: {
+              ...(parsed.steer.defaultsVersion ? { defaultsVersion: parsed.steer.defaultsVersion } : {}),
               buttons: [
                 ...new Set(
-                  parsed.steer.buttons
+                  (parsed.steer.defaultsVersion ? parsed.steer.buttons : upgradeSteerDefaults(parsed.steer.buttons))
                     .filter((entry): entry is string => typeof entry === "string")
                     .map((entry) => entry.trim())
                     .filter(Boolean),

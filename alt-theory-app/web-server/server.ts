@@ -26,6 +26,7 @@ import {
 } from "../core/alt-theory-core.js";
 import { resolveDataDir, resolveSessionRoot } from "../core/data-dir.js";
 import { ROLE_FILE_META_NAME, ROLE_FILE_SNAPSHOT_NAME } from "../shared/role-file.js";
+import { DEFAULT_STEER_BUTTONS } from "../shared/steer.js";
 import { isAgentSensitivePath, isPathInside, samePath } from "../core/path-verdict.js";
 import {
   resolveAgentAssetPaths,
@@ -858,12 +859,6 @@ function assembleAltTheoryServer(
       layout: settings.steer?.layout ?? "single",
     });
   });
-  const DEFAULT_STEER_BUTTONS = [
-    "at-adaptive-aligning",
-    "at-show-working-understanding",
-    "at-clear-misunderstanding",
-    "at-guided-next-steps",
-  ];
   app.put("/api/settings/steer", (req, res) => {
     const body = req.body as { buttons?: unknown; layout?: unknown };
     const current = readAppSettings(dataDir);
@@ -881,7 +876,7 @@ function assembleAltTheoryServer(
       body.layout === "two-row" || body.layout === "single"
         ? body.layout
         : (current.steer?.layout ?? "single");
-    const next = { ...current, steer: { buttons: nextButtons, layout: nextLayout } };
+    const next = { ...current, steer: { buttons: nextButtons, layout: nextLayout, defaultsVersion: 2 } };
     writeAppSettings(dataDir, next);
     res.json({ ok: true, buttons: next.steer.buttons, layout: next.steer.layout });
   });
@@ -893,7 +888,7 @@ function assembleAltTheoryServer(
     const id = promptButtonId(promptName);
     const buttons = current.steer?.buttons ? [...current.steer.buttons] : [...DEFAULT_STEER_BUTTONS];
     if (!buttons.includes(id)) buttons.push(id);
-    const steer = { buttons, layout: current.steer?.layout ?? ("single" as const) };
+    const steer = { buttons, layout: current.steer?.layout ?? ("single" as const), defaultsVersion: 2 };
     writeAppSettings(dataDir, { ...current, steer });
     return steer;
   };
