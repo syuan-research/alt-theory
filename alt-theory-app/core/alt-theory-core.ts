@@ -58,6 +58,7 @@ import {
   createSystemHeadExtension,
 } from "./prompt-cache-continuity.js";
 import { createModelRemindersExtension } from "./model-reminders.js";
+import { createProactiveGuidanceExtension } from "./proactive-guidance.js";
 import { captureSystemPrompt, extractSystemPromptText } from "./system-prompt-capture.js";
 import { createWebAccessToolDefinitions } from "./web-access-tools.js";
 import {
@@ -339,6 +340,12 @@ export interface AltTheoryConfig extends SessionDirectories {
   trimmedPiBasePrompt?: boolean;
 /** Per-model reminder sections; absent = enabled. */
   modelHooks?: boolean;
+  /**
+   * Live proactive-guidance switch for the lead agent (conversation guidance,
+   * 2026-12). Absent / false leaves ordinary collaboration; the outgoing
+   * context hook reads it on every LLM call.
+   */
+  readProactiveGuidance?: () => boolean;
 }
 
 /**
@@ -788,6 +795,9 @@ async function createAltTheorySessionWithManager(
       createModelRemindersExtension(
         () => runtimeState.runtimeMode === "alt-theory",
         config.modelHooks !== false,
+      ),
+      createProactiveGuidanceExtension(
+        () => runtimeState.runtimeMode === "alt-theory" && config.readProactiveGuidance?.() === true,
       ),
       // Strips orphaned toolCall blocks from errored/aborted partial
       // assistant messages so preserved break-point context never sends a

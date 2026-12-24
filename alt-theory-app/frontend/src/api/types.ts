@@ -860,7 +860,9 @@ export type ClientMessageBody =
         choice?: string | null;
         text?: string | null;
       };
-    };
+    }
+  /** Answers, skip, or closes the pending ask_questions card. */
+  | { type: "respond_question"; payload: RespondQuestionPayload };
 
 export interface ApprovalRequestPayload {
   sessionId: string;
@@ -872,6 +874,57 @@ export interface ApprovalRequestPayload {
   placeholder?: string;
   timeoutMs?: number;
 }
+
+// ---------------------------------------------------------------------------
+// Structured questions (ask_questions / question card)
+// ---------------------------------------------------------------------------
+
+export interface QuestionOption {
+  label: string;
+  description?: string;
+}
+
+export interface QuestionDraftItem {
+  question: string;
+  why?: string;
+  options?: QuestionOption[];
+  multiple?: boolean;
+}
+
+export interface QuestionRequestItem extends QuestionDraftItem {
+  id: string;
+  options: QuestionOption[];
+}
+
+export interface QuestionRequestPayload {
+  sessionId: string;
+  questionId: string;
+  title?: string;
+  context?: string;
+  questions: QuestionRequestItem[];
+  createdAt: number;
+}
+
+export interface QuestionRequestInput {
+  title?: string;
+  context?: string;
+  questions: QuestionDraftItem[];
+}
+
+export interface QuestionAnswer {
+  id: string;
+  selected: string[];
+  other?: string;
+}
+
+export interface RespondQuestionPayload {
+  questionId: string;
+  skipped?: boolean;
+  answers?: QuestionAnswer[];
+  note?: string;
+}
+
+export type QuestionResolution = "answered" | "skipped" | "chat" | "cancelled";
 
 export type ServerMessage =
   | { type: "session_draft"; payload: SessionDraftSnapshot }
@@ -947,6 +1000,12 @@ export type ServerMessage =
   /** One conversation's list activity moved, or the list itself changed. */
   | { type: "session_activity"; payload: { sessionId: string; status: ListActivity; listChanged?: true; subagentDispatch?: ActiveSubagentDispatch | null; endedSubagentDispatch?: EndedSubagentDispatch } }
   | { type: "approval_requested"; payload: ApprovalRequestPayload }
+  | { type: "question_snapshot"; payload: QuestionRequestPayload[] }
+  | { type: "question_requested"; payload: QuestionRequestPayload }
+  | {
+      type: "question_resolved";
+      payload: { sessionId: string; questionId: string; resolution: QuestionResolution };
+    }
   | {
       type: "approval_resolved";
       payload: {

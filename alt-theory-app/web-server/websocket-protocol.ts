@@ -22,6 +22,10 @@ export type {
   TranscriptMessage,
   TranscriptWindow,
   TurnRows,
+  QuestionRequestInput,
+  QuestionRequestPayload,
+  RespondQuestionPayload,
+  QuestionResolution,
 } from "../frontend/src/api/types.js";
 
 export type { ToolDetail, ToolDetailKind } from "./tool-detail.js";
@@ -66,6 +70,10 @@ export function toServerMessage(event: SessionServiceEvent): ServerMessage {
       return { type: "approval_requested", payload: event.payload };
     case "approval_resolved":
       return { type: "approval_resolved", payload: event.payload };
+    case "question_requested":
+      return { type: "question_requested", payload: event.payload };
+    case "question_resolved":
+      return { type: "question_resolved", payload: event.payload };
     case "extension_notice":
       return { type: "extension_notice", payload: event.payload };
     case "related_session_created":

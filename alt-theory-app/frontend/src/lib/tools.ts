@@ -206,6 +206,14 @@ export function toolLabel(
       pending: t("Listing subagents did not complete"),
     });
   }
+  if (name === "ask_questions") {
+    return lines({
+      running: t("Waiting for your answers…"),
+      finished: t("Asked you questions"),
+      failed: t("Questions were not answered"),
+      pending: t("Questions did not complete"),
+    });
+  }
   return lines({
     running: t("{name}…", { name }),
     finished: name,

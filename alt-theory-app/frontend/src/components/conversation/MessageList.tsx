@@ -16,6 +16,7 @@ import { useShell, useShellActions } from "@/context/ShellContext";
 import { MarkdownBody } from "@/components/conversation/MarkdownBody";
 import { fileName, toolLabel, toolResultText } from "@/lib/tools";
 import { ApprovalMark } from "./ApprovalMark";
+import { QuestionCards } from "./QuestionCard";
 import { fetchToolInput, fetchToolResult } from "@/api/sessions";
 import { cn } from "@/lib/cn";
 import { pickDirectory } from "@/lib/native";
@@ -154,6 +155,7 @@ export function MessageList() {
         turnDurationMs={!conv.isRunning ? turnTiming.lastMs : null}
       />
       <StreamPartsView parts={streamParts} />
+      <QuestionCards />
       <RunFooter isRunning={conv.serverRunning} runningSince={turnTiming.runningSince} />
       <TurnChangesCard />
       {marks.menu}

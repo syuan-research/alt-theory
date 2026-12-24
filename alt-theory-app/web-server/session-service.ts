@@ -118,6 +118,8 @@ import {
   type ApprovalResolution,
   type ApprovalResponse,
 } from "./approval-bridge.js";
+import { QuestionBridge, type QuestionOutcome } from "./question-bridge.js";
+import { createQuestionTool, type QuestionHost } from "./question-tool.js";
 import { appendSessionEvent } from "./session-events.js";
 import { appendLiveRunEvent, type LiveRun } from "./live-run.js";
 import { describeFailure, throwFailure, type Failure } from "../core/failure.js";
@@ -194,6 +196,10 @@ import type {
   ActiveSubagentDispatch,
   EndedSubagentDispatch,
   SubagentDispatchOutcome,
+  QuestionRequestInput,
+  QuestionRequestPayload,
+  QuestionResolution,
+  RespondQuestionPayload,
 } from "./websocket-protocol.js";
 import {
   pageBefore,
@@ -477,6 +483,18 @@ export type SessionServiceEvent =
       };
     }
   | {
+      type: "question_requested";
+      payload: QuestionRequestPayload;
+    }
+  | {
+      type: "question_resolved";
+      payload: {
+        sessionId: string;
+        questionId: string;
+        resolution: QuestionResolution;
+      };
+    }
+  | {
       type: "extension_notice";
       payload: { message: string; level: "info" | "warning" | "error"; failure?: Failure };
     }
@@ -545,6 +563,7 @@ interface ManagedSession {
   getGrants: () => string[];
   addGrant: (key: string, replacing?: string) => void;
   approvalBridge: ApprovalBridge;
+  questionBridge: QuestionBridge;
   selectors: SessionSelectors;
   openedFrom: "new" | "existing";
   resumeWarnings: string[];
@@ -598,6 +617,11 @@ interface ManagedSession {
    * or retracted — a retract hands them back and a re-queue replays them.
    */
   queuedAttachments: Map<string, string[]>;
+  /**
+   * Proactive-guidance switch queued with each user text (conversation
+   * guidance, 2026-12). Applied when Pi consumes that text, never earlier.
+   */
+  queuedGuidance: Map<string, boolean>;
   /** Direct prompt selected from Pi's queue; confirm its bubble at user message_start. */
   pendingInterruptSendText: string | null;
   /**
@@ -678,8 +702,14 @@ function isUserQueueText(text: string): boolean {
   return !text.startsWith(`<${AGENT_MAIL_TAG}`);
 }
 
-export class SessionService implements AgentTeamBridge, HistoryBridge {
+export class SessionService implements AgentTeamBridge, HistoryBridge, QuestionHost {
   private readonly sessions = new Map<string, ManagedSession>();
+  /**
+   * Current proactive-guidance switch per conversation (conversation guidance,
+   * 2026-12). In memory only: each prompt carries the client's value, and a
+   * missing entry means off. Background events and subagents never write it.
+   */
+  private readonly proactiveGuidanceBySession = new Map<string, boolean>();
 
   setCodexImageLogin(connected: boolean): void {
     for (const { session } of this.sessions.values()) {
@@ -1857,6 +1887,39 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     return managed.approvalBridge.respond(approvalId, response);
   }
 
+  /**
+   * Resolve the pending ask_questions card with the user's answers, skip, or
+   * closure. "missing" means another window answered or the run ended.
+   */
+  respondQuestion(
+    sessionId: string,
+    payload: RespondQuestionPayload,
+  ): "ok" | "missing" | "invalid" {
+    const managed = this.requireSession(sessionId);
+    return managed.questionBridge.respond(payload);
+  }
+
+  listPendingQuestions(sessionId: string): QuestionRequestPayload[] {
+    return this.sessions.get(sessionId)?.questionBridge.listPending() ?? [];
+  }
+
+  /** An ordinary user message during a pending card answers it by chat. */
+  answerPendingQuestionByChat(sessionId: string, text: string): boolean {
+    return this.sessions.get(sessionId)?.questionBridge.answerByChat(text) ?? false;
+  }
+
+  async askQuestions(
+    sessionId: string,
+    input: QuestionRequestInput,
+    signal?: AbortSignal,
+  ): Promise<QuestionOutcome> {
+    const managed = this.requireSession(sessionId);
+    if (managed.unattendedRun || managed.subagentParentId) {
+      return { questionId: "", status: "unavailable" };
+    }
+    return managed.questionBridge.ask(input, signal);
+  }
+
   listPendingApprovals(): Array<ApprovalRequest & { sessionId: string }> {
     return [...this.sessions.entries()].flatMap(([sessionId, managed]) =>
       managed.approvalBridge
@@ -1881,7 +1944,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     sessionId: string,
     skillName: string,
     userText?: string,
-    options: { attachments?: string[]; policyBounded?: boolean } = {},
+    options: { attachments?: string[]; policyBounded?: boolean; proactiveGuidance?: boolean } = {},
   ): RunHandle {
     const managed = this.requireSession(sessionId);
     this.assertIdle(managed);
@@ -1939,7 +2002,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
 
   runPrompt(
     sessionId: string, text: string, attachments?: string[], userSubagentAction?: "user-guidance",
-    policyBounded = false,
+    policyBounded = false, proactiveGuidance?: boolean,
   ): RunHandle {
     const managed = this.requireSession(sessionId);
     if (this.queueJumps.has(sessionId) && !userSubagentAction) throw new SessionBusyError(sessionId);
@@ -1954,9 +2017,18 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         (skill) => skill.name === "at-imported-session-context",
       )
     ) {
-      return this.invokeSkill(sessionId, "at-imported-session-context", text, { attachments, policyBounded });
+      return this.invokeSkill(sessionId, "at-imported-session-context", text, {
+        attachments,
+        policyBounded,
+        proactiveGuidance,
+      });
     }
-    return this.runPromptWithLineage(managed, text, { attachments, userSubagentAction, policyBounded });
+    return this.runPromptWithLineage(managed, text, {
+      attachments,
+      userSubagentAction,
+      policyBounded,
+      proactiveGuidance,
+    });
   }
 
   reviseLatest(sessionId: string, text: string): RunHandle {
@@ -2592,6 +2664,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       dispatchId?: string;
       userSubagentAction?: "user-guidance" | "user-retry";
       policyBounded?: boolean;
+      proactiveGuidance?: boolean;
     } = {},
   ): RunHandle {
     const sessionId = managed.manifest.sessionId;
@@ -2600,6 +2673,9 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       throw new Error(
         "No model is selected. Choose a conversation model or configure one in Settings → Models.",
       );
+    }
+    if (options.proactiveGuidance !== undefined) {
+      this.proactiveGuidanceBySession.set(sessionId, options.proactiveGuidance);
     }
     managed.pendingInterruptionCause = null;
     const recordsDir = managed.manifest.recordsDir;
@@ -2833,6 +2909,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     text: string,
     attachments: string[] | undefined,
     deliverAs: "steer" | "followUp",
+    proactiveGuidance?: boolean,
   ): Promise<void> {
     const managed = this.requireSession(sessionId);
     if (managed.runState.state() === "stopping") throw new SessionBusyError(sessionId);
@@ -2844,6 +2921,9 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     // strings, so the staged paths live beside the text until delivery,
     // clear, or retract hands them back (M8).
     managed.queuedAttachments.set(text, [...(attachments ?? [])]);
+    if (proactiveGuidance !== undefined) {
+      managed.queuedGuidance.set(text, proactiveGuidance);
+    }
     if (deliverAs === "followUp") await managed.session.followUp(text, imageArgs);
     else await managed.session.steer(text, imageArgs);
   }
@@ -2888,6 +2968,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     else followUp.splice(inFollowUp, 1);
     const attachments = managed.queuedAttachments.get(text) ?? [];
     managed.queuedAttachments.delete(text);
+    managed.queuedGuidance.delete(text);
     managed.retractingQueue = true;
     try {
       managed.session.clearQueue();
@@ -2969,6 +3050,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     interruptionCause: InterruptionCause = "unknown",
   ): Promise<void> {
     const managed = this.requireSession(sessionId);
+    managed.questionBridge.cancelAll();
     const settlement = managed.runSettlement;
     if (managed.runState.state() === "stopping") {
       if (interruptionCause !== "user_continuation") {
@@ -2995,6 +3077,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       (text) => managed.queuedAttachments.get(text) ?? [],
     );
     managed.queuedAttachments.clear();
+    managed.queuedGuidance.clear();
     managed.runState.queue = { steering: [], followUp: [] };
     if (restored.length > 0) {
       this.emit(managed, {
@@ -3062,10 +3145,13 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     if (inSteering >= 0) steering.splice(inSteering, 1);
     else followUp.splice(inFollowUp, 1);
     const selectedAttachments = managed.queuedAttachments.get(text) ?? [];
+    const currentGuidance = this.proactiveGuidanceBySession.get(sessionId) === true;
+    const selectedGuidance = managed.queuedGuidance.get(text) ?? currentGuidance;
     const remaining = [...steering, ...followUp];
     const rest = remaining.filter(isUserQueueText).map((entry) => ({
       text: entry,
       attachments: managed.queuedAttachments.get(entry) ?? [],
+      guidance: managed.queuedGuidance.get(entry) ?? currentGuidance,
     }));
     const mail = remaining.filter((entry) => !isUserQueueText(entry));
     const restoreAll = [{ text, attachments: selectedAttachments }, ...rest];
@@ -3078,6 +3164,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       // One clear of Pi's queue; the mirror catches up with the re-queues.
       managed.session.clearQueue();
       managed.queuedAttachments.clear();
+      managed.queuedGuidance.clear();
       managed.runState.queue = { steering: [], followUp: [] };
       await this.abort(sessionId, "interrupt_send_now", "user_continuation");
       if (this.queueJumps.get(sessionId)?.cancelled) {
@@ -3088,7 +3175,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       // A deferred selector switch may have replaced the managed runtime at
       // settle(); mark the instance that will actually receive message_start.
       this.requireSession(sessionId).pendingInterruptSendText = text;
-      this.runPrompt(sessionId, text, selectedAttachments, "user-guidance");
+      this.runPrompt(sessionId, text, selectedAttachments, "user-guidance", false, selectedGuidance);
       started = true;
     } catch (error) {
       managed.pendingInterruptSendText = null;
@@ -3110,7 +3197,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         if (started) {
           for (const item of rest) {
             try {
-              await this.queuePrompt(sessionId, item.text, item.attachments, "followUp");
+              await this.queuePrompt(sessionId, item.text, item.attachments, "followUp", item.guidance);
             } catch {
               restore.push(item);
             }
@@ -3676,6 +3763,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       runtimeMode: appSettings.runtimeMode ?? "alt-theory",
       trimmedPiBasePrompt: appSettings.experimentTrimmedPiPrompt === true,
       modelHooks: appSettings.modelHooks !== false,
+      readProactiveGuidance: () => this.proactiveGuidanceBySession.get(input.sessionId) === true,
       nativePiScanAltSkills: appSettings.nativePiScanAltSkills !== false,
       resourceDiscovery: this.config.resourceDiscovery,
       skillsDir: this.config.skillsDir,
@@ -3785,7 +3873,12 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
           effectiveOrigin?.client === "alt-theory-lab",
       );
     return {
-      extraTools: [...createAgentTeamTools(this, sessionId, "lead", roleIds), ...historyTools, documentTool],
+      extraTools: [
+        ...createAgentTeamTools(this, sessionId, "lead", roleIds),
+        ...historyTools,
+        documentTool,
+        createQuestionTool(this, sessionId),
+      ],
       ...(optionalExtraTools.length > 0
         ? {
             optionalExtraTools,
@@ -5860,16 +5953,31 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
           payload: { message, level },
         }),
     });
+    const questionBridge = new QuestionBridge(sessionArgs.manifest.sessionId, {
+      onRequest: (request) => {
+        this.emitRunPhase(managed, "awaiting-user");
+        this.emit(managed, { type: "question_requested", payload: request });
+      },
+      onResolve: (questionId, resolution) => {
+        this.emit(managed, {
+          type: "question_resolved",
+          payload: { sessionId: managed.manifest.sessionId, questionId, resolution },
+        });
+        this.emitRunPhase(managed, managed.runState.isIdle() ? "idle" : "processing");
+      },
+    });
     const header = readV4SessionHeader(sessionArgs.manifest.recordsDir);
     const headerForkedFrom = header?.forkedFrom;
     const managed: ManagedSession = {
       ...sessionArgs,
       approvalBridge,
+      questionBridge,
       transcriptStamp: null,
       liveRun: null,
       pendingInterruptionCause: null,
       retractingQueue: false,
       queuedAttachments: new Map(),
+      queuedGuidance: new Map(),
       pendingInterruptSendText: null,
       internalUnsubscribe: () => {},
       runState: new RunState(),
@@ -6252,6 +6360,15 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
           this.emit(managed, { type: "user_steered", payload: { text } });
         } else if (managed.queuedAttachments.has(text)) {
           managed.queuedAttachments.delete(text);
+          // A queued message becomes active when Pi consumes it, not when it
+          // was queued: apply its guidance choice to this and later calls.
+          if (managed.queuedGuidance.has(text)) {
+            this.proactiveGuidanceBySession.set(
+              managed.manifest.sessionId,
+              managed.queuedGuidance.get(text) === true,
+            );
+            managed.queuedGuidance.delete(text);
+          }
           this.emit(managed, { type: "user_steered", payload: { text } });
         }
         break;
@@ -6440,6 +6557,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
   }
 
   private async disposeManaged(managed: ManagedSession): Promise<void> {
+    managed.questionBridge.cancelAll();
     managed.internalUnsubscribe();
     managed.approvalBridge.disposeAll();
     if (managed.session.isStreaming) {
