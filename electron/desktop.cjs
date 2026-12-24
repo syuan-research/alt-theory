@@ -16,7 +16,16 @@ const { isLoopbackWebUrl } = require("./loopback-url.cjs");
  * no env override is present. Setting env here would override the GUI's choice.
  */
 
-const { app, BrowserWindow, dialog, ipcMain, shell, Menu } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, shell, Menu, Tray, powerSaveBlocker } = require("electron");
+const {
+  normalizeSummary,
+  hasPendingWork,
+  shouldKeepAliveOnLastWindowClosed,
+  buildPendingWorkSummaryLines,
+  buildTrayTooltip,
+  buildQuitConfirmationCopy,
+  createSleepBlockerController,
+} = require("./desktop-lifecycle.cjs");
 const path = require("path");
 const fs = require("fs");
 const os = require("os");
@@ -225,9 +234,14 @@ async function startBackend(codeRoot, resourceRoot) {
       __dirname,
       "bundle-server.cjs"
     ));
-    const started = await doStart(codeRoot, resourceRoot);
+    const started = await doStart(codeRoot, resourceRoot, {
+      onPendingWorkChange: syncDesktopPendingWork,
+    });
     backendInstance = started.instance;
     activePort = started.port;
+    if (backendInstance && typeof backendInstance.getPendingWorkSummary === "function") {
+      syncDesktopPendingWork(backendInstance.getPendingWorkSummary());
+    }
     if (started.timings) {
       startup.importMs = started.timings.importMs;
       startup.initMs = started.timings.initMs;
@@ -280,7 +294,121 @@ function loadShell() {
   mainWindow.loadURL(url).catch((err) => log(`loadURL failed: ${err.message}`));
 }
 
+let pendingWork = { activeCommands: 0, pendingSchedules: 0, preventSleep: false };
+let tray = null;
+let quitConfirmed = false;
+let quitPromptOpen = false;
+const sleepBlocker = createSleepBlockerController(powerSaveBlocker);
+
+function refreshPendingWorkSnapshot() {
+  if (backendInstance && typeof backendInstance.getPendingWorkSummary === "function") {
+    try {
+      pendingWork = normalizeSummary(backendInstance.getPendingWorkSummary());
+    } catch {
+      // keep last known summary
+    }
+  }
+  return pendingWork;
+}
+
+function updateTrayMenu() {
+  if (!tray || tray.isDestroyed()) return;
+  const statusLines = buildPendingWorkSummaryLines(pendingWork);
+  tray.setToolTip(buildTrayTooltip(pendingWork));
+  const template = [
+    {
+      label: "Open Alt Theory",
+      click: () => reopenMainWindow(),
+    },
+    { type: "separator" },
+    ...statusLines.map((label) => ({ label, enabled: false })),
+    { type: "separator" },
+    {
+      label: "Quit Alt Theory",
+      click: () => {
+        void requestExplicitQuit();
+      },
+    },
+  ];
+  tray.setContextMenu(Menu.buildFromTemplate(template));
+}
+
+function destroyTray() {
+  if (tray && !tray.isDestroyed()) {
+    tray.destroy();
+  }
+  tray = null;
+}
+
+function ensureWindowsTray() {
+  if (!isWindows) return;
+  if (tray && !tray.isDestroyed()) {
+    updateTrayMenu();
+    return;
+  }
+  try {
+    const iconPath = path.join(__dirname, "assets", "icon.ico");
+    tray = new Tray(iconPath);
+    tray.on("click", () => reopenMainWindow());
+    tray.on("double-click", () => reopenMainWindow());
+    updateTrayMenu();
+  } catch (err) {
+    log(`Tray creation failed: ${err && err.message ? err.message : err}`);
+  }
+}
+
+function reopenMainWindow() {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    bringMainWindowToFront();
+    destroyTray();
+    return;
+  }
+  createWindow();
+  if (loadedUrl) loadShell();
+  destroyTray();
+}
+
+function syncDesktopPendingWork(summary) {
+  pendingWork = normalizeSummary(summary);
+  sleepBlocker.sync(pendingWork.preventSleep);
+  updateTrayMenu();
+}
+
+async function requestExplicitQuit() {
+  const summary = refreshPendingWorkSnapshot();
+  if (!hasPendingWork(summary)) {
+    quitConfirmed = true;
+    app.quit();
+    return;
+  }
+  if (quitPromptOpen) return;
+  quitPromptOpen = true;
+  try {
+    const copy = buildQuitConfirmationCopy(summary);
+    const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+    const result = await dialog.showMessageBox(parent, {
+      type: "warning",
+      title: copy.title,
+      message: copy.message,
+      detail: copy.detail,
+      buttons: [copy.cancelLabel, copy.confirmLabel],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    });
+    if (result.response === 1) {
+      quitConfirmed = true;
+      app.quit();
+    } else if (isWindows && BrowserWindow.getAllWindows().length === 0) {
+      ensureWindowsTray();
+    }
+  } finally {
+    quitPromptOpen = false;
+  }
+}
+
 function createWindow() {
+  destroyTray();
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 860,
@@ -1133,29 +1261,42 @@ app.whenReady().then(async () => {
 });
 
 app.on("window-all-closed", () => {
-  if (!isMac) app.quit();
+  const summary = refreshPendingWorkSnapshot();
+  if (shouldKeepAliveOnLastWindowClosed({ isMac, summary })) {
+    if (isWindows) {
+      ensureWindowsTray();
+    }
+    return;
+  }
+  quitConfirmed = true;
+  app.quit();
 });
 
 // macOS convention: ⌘W closes the window but the app stays in the dock, so
 // clicking the dock icon (or ⌘Tab + reopen) must bring the window back.
 app.on("activate", () => {
-  if (mainWindow) {
-    bringMainWindowToFront();
-    return;
-  }
-  createWindow();
-  if (loadedUrl) loadShell();
+  reopenMainWindow();
 });
 
-app.on("before-quit", async () => {
+app.on("before-quit", (event) => {
+  const summary = refreshPendingWorkSnapshot();
+  if (!quitConfirmed && hasPendingWork(summary)) {
+    event.preventDefault();
+    void requestExplicitQuit();
+    return;
+  }
+  sleepBlocker.release();
+  destroyTray();
   try {
-    if (backendInstance && backendInstance.httpServer) {
-      backendInstance.flushPendingAgentMailOnExit();
-      const server = backendInstance.httpServer;
-      await new Promise((resolve) => {
-        server.close(() => resolve());
+    if (backendInstance) {
+      backendInstance.flushPendingAgentMailOnExit?.();
+      if (typeof backendInstance.shutdown === "function") {
+        void backendInstance.shutdown();
+      } else if (backendInstance.httpServer) {
+        const server = backendInstance.httpServer;
+        server.close(() => {});
         server.closeAllConnections?.();
-      });
+      }
     }
   } catch {
     // ignore

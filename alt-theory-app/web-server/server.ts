@@ -3902,6 +3902,8 @@ function assembleAltTheoryServer(
     flushPendingAgentMailOnExit: () => sessionService.flushPendingAgentMailOnExit(),
     shutdown,
     refreshLocalHistory: () => history.refresh(true),
+    getPendingWorkSummary,
+    onSystemWake: () => scheduledMessages.checkDue(),
     // Called in-process by the desktop shell. The HTTP API uses session-scoped addresses.
     desktopFiles: {
       locate(paths: string[]) {

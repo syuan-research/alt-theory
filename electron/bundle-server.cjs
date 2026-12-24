@@ -20,7 +20,7 @@ const path = require("path");
 const { performance } = require("perf_hooks");
 const { setSourceMapsSupport } = require("node:module");
 
-async function startBackend(codeRoot, resourceRoot) {
+async function startBackend(codeRoot, resourceRoot, callbacks = {}) {
   // Keep cwd usable by libraries and tools that require a real filesystem
   // directory. Application code is imported separately from codeRoot, which is
   // app.asar in a packaged build and the checkout root in repository mode.
@@ -54,6 +54,7 @@ async function startBackend(codeRoot, resourceRoot) {
     localAgentMode: "desktop",
     appVersion: require("electron").app.getVersion(),
     trashItem: (target) => require("electron").shell.trashItem(target),
+    onPendingWorkChange: callbacks.onPendingWorkChange,
   });
   const initMs = Math.round(performance.now() - initStart);
 
@@ -86,8 +87,18 @@ async function startBackend(codeRoot, resourceRoot) {
   }
   const listenMs = Math.round(performance.now() - listenStart);
   const { powerMonitor } = require("electron");
-  powerMonitor.on("resume", instance.refreshLocalHistory);
-  instance.httpServer.once("close", () => powerMonitor.off("resume", instance.refreshLocalHistory));
+  const handleResume = () => {
+    try {
+      instance.refreshLocalHistory();
+    } catch {
+      // ignore
+    }
+    if (typeof instance.onSystemWake === "function") {
+      void Promise.resolve(instance.onSystemWake()).catch(() => {});
+    }
+  };
+  powerMonitor.on("resume", handleResume);
+  instance.httpServer.once("close", () => powerMonitor.off("resume", handleResume));
 
   // Match the ready string main.cjs watches for.
   console.log("Alt Theory server running on http://127.0.0.1:" + port);
