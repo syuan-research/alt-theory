@@ -4,6 +4,7 @@ import type {
   ClientMessageBody,
   Permission,
   NewConversationSettings,
+  RespondQuestionPayload,
   ServerMessage,
   SessionModelOverride,
 } from "@/api/types";
@@ -48,6 +49,11 @@ import {
 import { runStateView } from "@/lib/runState";
 import { buildOutgoingPrompt } from "@/lib/workspace";
 import { TRANSCRIPT_PAGE_ROWS } from "@/lib/limits";
+import {
+  commitDraftProactiveGuidance,
+  getProactiveGuidanceForConversation,
+  resetDraftProactiveGuidance,
+} from "@/lib/guidancePreferences";
 
 let requestCounter = 0;
 const RUN_REQUESTS = new Set<ClientMessageBody["type"]>([
@@ -211,8 +217,9 @@ export function useConversation({ sessionId, enabled, onMessage }: ConversationO
         if (op.to === stateRef.current.sessionId) setDraftReturns((count) => count + 1);
       } else {
         // The draft became this conversation: its settings start over (the
-        // folder carries), and anything typed while it was being created
-        // moves with the user into the new conversation.
+        // folder carries), proactive guidance carries into the new session, and
+        // anything typed while it was being created moves into the new conversation.
+        commitDraftProactiveGuidance(op.sessionId);
         const leftover = readDraft(NEW_DRAFT);
         updateDraft(NEW_DRAFT, (current) => ({
           ...current,
@@ -331,12 +338,16 @@ export function useConversation({ sessionId, enabled, onMessage }: ConversationO
         const outgoing = buildOutgoingPrompt(text.trim(), attachments);
         if (!outgoing || creating()) return false;
         const queued = runningNow();
+        const proactiveGuidance = getProactiveGuidanceForConversation(
+          onNewDraft() ? null : (current().sessionId ?? targetRef.current),
+        );
         const body: ClientMessageBody = {
           type: "prompt",
           payload: outgoing,
           ...(attachments.length ? { attachments } : {}),
           ...(queued ? { deliverAs: "steer" as const } : {}),
           ...create(),
+          proactiveGuidance,
         };
         return send(body, {
           sentText: outgoing,
@@ -377,6 +388,10 @@ export function useConversation({ sessionId, enabled, onMessage }: ConversationO
         approvalId: string,
         response: { accept?: boolean; choice?: string | null; text?: string | null },
       ) => send({ type: "respond_approval", payload: { approvalId, ...response } }),
+      respondQuestion: (
+        questionId: string,
+        response: Omit<RespondQuestionPayload, "questionId">,
+      ) => send({ type: "respond_question", payload: { questionId, ...response } }),
       switchKb: (domain: string) => setting({ kbDomain: domain }, { type: "switch_kb", payload: { domain } }),
       switchRolePreset: (rolePresetSlug: string | null, rolePresetFromFile = false) =>
         setting(
@@ -430,6 +445,7 @@ export function useConversation({ sessionId, enabled, onMessage }: ConversationO
             customInstructionRef: selectors.customInstructionRef ?? null,
           });
         }
+        resetDraftProactiveGuidance();
         return send({ type: "new_session" });
       },
       /** Branch / BTW off this conversation; `seed` is what the child starts with. */
@@ -555,10 +571,12 @@ function useConversationView(
       /** Every user row, loaded or not (scrub rail). */
       userRows: allUserRows(state),
       approvals: state.approvals,
+      questions: state.questions,
       notice: state.notice,
       /** Bumps when text is handed back to this conversation's draft (the editor takes focus). */
       draftReturns,
       runSettledCount: state.settledRuns,
+      completedRunCount: state.completedRuns,
     };
     // `core` changes exactly when a field the view reads changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps

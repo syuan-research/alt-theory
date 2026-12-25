@@ -206,6 +206,7 @@ import { LabRunner } from "./lab-runner.js";
 import { createLabTools } from "./lab-tools.js";
 import { createLabRoutes } from "./lab-routes.js";
 import { ScheduledMessageService } from "./scheduled-message-service.js";
+import { sampleComposerSuggestion } from "./composer-suggestions.js";
 
 ensureLocalModeDefaults();
 
@@ -653,6 +654,56 @@ function assembleAltTheoryServer(
       res.json(result);
     } catch (error) {
       res.status(502).json({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+  app.post("/api/sessions/:sessionId/composer-suggestion", async (req, res) => {
+    const sessionId = req.params.sessionId;
+    if (!requireSessionRestContentAccess(req, res, sessionId)) return;
+    const snapshot = sessionService.getEphemeralSamplingSnapshot(sessionId);
+    if (!snapshot) {
+      res.json({ suggestion: null, sourceReplyId: null, usage: null, skippedReason: "not_open" });
+      return;
+    }
+    const body = (req.body ?? {}) as {
+      sourceReplyId?: unknown;
+      preferences?: { critique?: unknown; explore?: unknown; features?: unknown };
+      avoid?: unknown;
+      lang?: unknown;
+    };
+    const abortController = new AbortController();
+    const onClose = () => {
+      if (!res.writableEnded) abortController.abort();
+    };
+    res.on("close", onClose);
+    try {
+      const result = await sampleComposerSuggestion(
+        snapshot,
+        {
+          sourceReplyId: typeof body.sourceReplyId === "string" ? body.sourceReplyId : null,
+          preferences: body.preferences && typeof body.preferences === "object"
+            ? {
+                critique: body.preferences.critique === true,
+                explore: body.preferences.explore === true,
+                features: body.preferences.features === true,
+              }
+            : undefined,
+          avoid: Array.isArray(body.avoid) ? body.avoid.filter((v): v is string => typeof v === "string") : undefined,
+          lang: typeof body.lang === "string" ? body.lang : undefined,
+        },
+        { signal: abortController.signal },
+      );
+      if (!res.writableEnded) res.json(result);
+    } catch {
+      if (!res.writableEnded) {
+        res.json({
+          suggestion: null,
+          sourceReplyId: snapshot.lastAssistantRowId,
+          usage: null,
+          skippedReason: abortController.signal.aborted ? "aborted" : "error",
+        });
+      }
+    } finally {
+      res.off("close", onClose);
     }
   });
   // Smart approval's reviewer (2026-09-26): null = auto (also reflects unified helperModel).
@@ -3292,6 +3343,7 @@ function assembleAltTheoryServer(
       send({ type: "session_opened", payload: sessionService.getSnapshot(sessionId), });
       send({ type: "session_metadata", payload: sessionService.getManifest(sessionId), });
       send({ type: "session_metrics", payload: sessionService.getMetrics(sessionId), });
+      send({ type: "question_snapshot", payload: sessionService.listPendingQuestions(sessionId) });
     };
 
     // Busy-refusal cure (2026-09-13): a mid-run role/soul/instruction
@@ -3416,28 +3468,44 @@ function assembleAltTheoryServer(
                 attachToSession(initial.sessionId);
               }
               const currentSessionId = attachedSessionId;
+              // Conversation guidance (2026-12): optional top-level flag on
+              // prompt requests; only an explicit true enables it, absent = off.
+              const proactiveGuidance =
+                (msg as unknown as { proactiveGuidance?: unknown }).proactiveGuidance === true;
               // Staged attached files move into this conversation's folder.
               const { text, attachments } = facade.preparePrompt(
                 currentSessionId,
                 msg.payload,
                 msg.attachments,
               );
+              // A normal chat message during a pending question card answers
+              // it (the user chose to reply in chat instead of the card).
+              sessionService.answerPendingQuestionByChat(currentSessionId, text);
               if (sessionService.isRunning(currentSessionId)) {
                 // Pi owns the queue (card 11): a message during a turn joins
                 // Pi's steer queue — "queued = next API call" — unless the
-                // composer asked for a follow-up after the turn.
+                // composer asked for a follow-up after the turn. Its guidance
+                // choice applies when Pi consumes it.
                 await sessionService.queuePrompt(
                   currentSessionId,
                   text,
                   attachments,
                   msg.deliverAs ?? "steer",
+                  proactiveGuidance,
                 );
                 break;
               }
               // A refusal before the run starts (busy, no model) is an error
               // reply; once started, finishRun reports the outcome to every
               // window.
-              sessionService.runPrompt(currentSessionId, text, attachments);
+              sessionService.runPrompt(
+                currentSessionId,
+                text,
+                attachments,
+                undefined,
+                false,
+                proactiveGuidance,
+              );
             } catch (error) {
               fail(error);
             }
@@ -3766,6 +3834,26 @@ function assembleAltTheoryServer(
                 text,
               });
               if (!responded) throw new Error("Approval is no longer pending");
+            } catch (error) {
+              fail(error);
+            }
+            break;
+          }
+          case "respond_question": {
+            if (!attachedSessionId) {
+              fail(new Error("A materialized session is required"));
+              break;
+            }
+            if (typeof msg.payload?.questionId !== "string") {
+              fail(new Error("A questionId is required"));
+              break;
+            }
+            try {
+              const result = sessionService.respondQuestion(attachedSessionId, msg.payload);
+              if (result === "missing") throw new Error("That question is no longer pending");
+              if (result === "invalid") {
+                throw new Error("Add an answer or note, or skip the question");
+              }
             } catch (error) {
               fail(error);
             }

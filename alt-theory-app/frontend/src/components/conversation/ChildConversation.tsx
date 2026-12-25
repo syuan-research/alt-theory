@@ -9,6 +9,7 @@ import { useEarlierRows } from "@/hooks/useEarlierRows";
 import { useFindTarget } from "@/lib/find";
 import { useMarks } from "@/components/conversation/useMarks";
 import { SettledMessages, StreamPartsView, useTranscriptActions } from "@/components/conversation/MessageList";
+import { QuestionCards } from "@/components/conversation/QuestionCard";
 import { useTurnTiming } from "@/lib/turnTiming";
 import { latestMessageIndexes } from "@/lib/conversation";
 import { updateDraft } from "@/lib/draft";
@@ -118,6 +119,7 @@ function ChildPane({ sessionId }: { sessionId: string }) {
           turnDurationMs={!running ? turnTiming.lastMs : null}
         />
         <StreamPartsView parts={parts} />
+        <QuestionCards />
         {marks.menu}
       </div>
 

@@ -5,7 +5,7 @@ import { isShellToolName } from "../../../shared/shell-outcome";
 /** A transcript row with the fields the tokenizer and summary read. */
 export type ProcessMessageLike = Pick<
   TranscriptMessage,
-  "role" | "text" | "thinking" | "toolName" | "subagentAction" | "stopReason"
+  "role" | "text" | "thinking" | "toolName" | "subagentAction" | "stopReason" | "question"
 > & { timestamp?: string | null };
 
 export interface ProcessStats {
@@ -54,6 +54,11 @@ export function transcriptTokens(
   for (const index of indexes) {
     const message = messages[index];
     if (message.role === "tool") {
+      // A question card is conversation content, not a collapsible process step.
+      if (message.question) {
+        tokens.push({ kind: "row", index, part: "full" });
+        continue;
+      }
       tokens.push({ kind: "process", index, part: "tool" });
       continue;
     }

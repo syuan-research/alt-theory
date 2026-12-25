@@ -123,8 +123,8 @@ export function createLocalAgentFacade(args: {
     }
     const policyBounded = input.interactionMode === "policy-bounded";
     const handle = input.skill
-      ? sessions.invokeSkill(sessionId, input.skill, text, { attachments, policyBounded })
-      : sessions.runPrompt(sessionId, text, attachments, undefined, policyBounded);
+      ? sessions.invokeSkill(sessionId, input.skill, text, { attachments, policyBounded, questionChannel: false })
+      : sessions.runPrompt(sessionId, text, attachments, undefined, policyBounded, undefined, false);
     void handle.completion.catch(() => {
       // The service publishes and records the terminal result even without a client.
     });

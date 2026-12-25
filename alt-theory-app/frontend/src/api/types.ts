@@ -389,6 +389,8 @@ export interface TranscriptMessage {
    * or on the last text row of a length-truncated one (kept, just cut off).
    */
   stopReason?: "aborted" | "error" | "length";
+  /** Resolved ask_questions card shown in place of the generic tool line. */
+  question?: QuestionCardData;
 }
 
 /** A user row as the scrub rail shows it, loaded or not (WP 2.2). */
@@ -802,6 +804,8 @@ export type ClientMessageBody =
       deliverAs?: "steer" | "followUp";
       /** From the new-conversation draft: the conversation this creates. */
       create?: NewConversationSettings;
+      /** Whether proactive main-agent guidance is enabled for this turn. */
+      proactiveGuidance?: boolean;
     }
   | { type: "abort" }
   /** Interrupt-and-send: stop the current answer, send this queued message next. */
@@ -868,7 +872,9 @@ export type ClientMessageBody =
         choice?: string | null;
         text?: string | null;
       };
-    };
+    }
+  /** Answers, skip, or closes the pending ask_questions card. */
+  | { type: "respond_question"; payload: RespondQuestionPayload };
 
 export interface ApprovalRequestPayload {
   sessionId: string;
@@ -879,6 +885,91 @@ export interface ApprovalRequestPayload {
   options?: string[];
   placeholder?: string;
   timeoutMs?: number;
+}
+
+// ---------------------------------------------------------------------------
+// Structured questions (ask_questions / question card)
+// ---------------------------------------------------------------------------
+
+export interface QuestionOption {
+  label: string;
+  description?: string;
+}
+
+export interface QuestionDraftItem {
+  question: string;
+  why?: string;
+  options?: QuestionOption[];
+  multiple?: boolean;
+}
+
+export interface QuestionRequestItem extends QuestionDraftItem {
+  id: string;
+  options: QuestionOption[];
+}
+
+export interface QuestionRequestPayload {
+  sessionId: string;
+  questionId: string;
+  title?: string;
+  context?: string;
+  questions: QuestionRequestItem[];
+  createdAt: number;
+}
+
+export interface QuestionRequestInput {
+  title?: string;
+  context?: string;
+  questions: QuestionDraftItem[];
+}
+
+export interface QuestionAnswer {
+  id: string;
+  selected: string[];
+  other?: string;
+}
+
+export interface RespondQuestionPayload {
+  questionId: string;
+  skipped?: boolean;
+  answers?: QuestionAnswer[];
+  note?: string;
+}
+
+export type QuestionResolution = "answered" | "skipped" | "chat" | "cancelled";
+
+/** A resolved question card kept in the transcript; pending = call seen, no result yet. */
+export type QuestionCardStatus =
+  | "pending"
+  | "answered"
+  | "skipped"
+  | "chat"
+  | "cancelled"
+  | "unanswered";
+
+/** The displayed question card content (the request that was shown). */
+export interface QuestionCardRequest {
+  title?: string;
+  context?: string;
+  questions: QuestionRequestItem[];
+}
+
+/** A question card as readable history: request plus the resolved state. */
+export interface QuestionCardData {
+  questionId: string;
+  status: QuestionCardStatus;
+  request: QuestionCardRequest;
+  answers?: QuestionAnswer[];
+  note?: string;
+}
+
+/** Structured details the ask_questions tool result carries. */
+export interface QuestionToolDetails {
+  questionId?: string;
+  status?: string;
+  request?: QuestionCardRequest;
+  answers?: QuestionAnswer[];
+  note?: string;
 }
 
 export type ServerMessage =
@@ -925,7 +1016,7 @@ export type ServerMessage =
     }
   | { type: "tool_started"; payload: { toolName: string; callId: string; parentToolCallId?: string; preparing?: true; path?: string | null; detail?: ToolDetail; input?: string; agentRefs?: AgentReference[] } }
   | { type: "tool_updated"; payload: { callId: string; parentToolCallId?: string; text?: string; progress?: number } }
-  | { type: "tool_finished"; payload: { callId: string; parentToolCallId?: string; success: boolean; shellFailure?: import("../../../shared/shell-outcome").ShellFailureKind; output?: unknown; approval?: TranscriptMessage["approval"]; subagentAction?: SubagentAction; agentRefs?: AgentReference[]; nestedCalls?: import("../../../shared/nested-tool-calls").NestedToolCall[]; backgroundCommandId?: string } }
+  | { type: "tool_finished"; payload: { callId: string; parentToolCallId?: string; success: boolean; shellFailure?: import("../../../shared/shell-outcome").ShellFailureKind; output?: unknown; approval?: TranscriptMessage["approval"]; subagentAction?: SubagentAction; agentRefs?: AgentReference[]; nestedCalls?: import("../../../shared/nested-tool-calls").NestedToolCall[]; backgroundCommandId?: string; question?: QuestionCardData } }
   | { type: "background_command_updated"; payload: { sessionId: string; command: import("../../../shared/background-commands").BackgroundCommandSnapshot } }
   | { type: "scheduled_messages_updated"; payload: { sessionId: string; items: import("../../../shared/scheduled-messages").ScheduledMessageRecord[] } }
   /** The turn ended: the post-settle snapshot and the settled rows, applied together. */
@@ -957,6 +1048,12 @@ export type ServerMessage =
   /** One conversation's list activity moved, or the list itself changed. */
   | { type: "session_activity"; payload: { sessionId: string; status: ListActivity; listChanged?: true; subagentDispatch?: ActiveSubagentDispatch | null; endedSubagentDispatch?: EndedSubagentDispatch } }
   | { type: "approval_requested"; payload: ApprovalRequestPayload }
+  | { type: "question_snapshot"; payload: QuestionRequestPayload[] }
+  | { type: "question_requested"; payload: QuestionRequestPayload }
+  | {
+      type: "question_resolved";
+      payload: { sessionId: string; questionId: string; resolution: QuestionResolution };
+    }
   | {
       type: "approval_resolved";
       payload: {
@@ -991,6 +1088,7 @@ export interface ActiveToolState {
   backgroundCommandId?: string;
   input?: string;
   result?: string;
+  question?: QuestionCardData;
 }
 
 /** One chunk of the in-progress assistant turn, in arrival order. */

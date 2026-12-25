@@ -1538,6 +1538,37 @@
   .slash-item .cmd { font-family: var(--mono); font-size: var(--fs-primary); color: var(--ink); flex-shrink: 0; }
   .slash-item .desc { font-size: var(--fs-secondary); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+  .guidance-picker .menu { width: min(272px, calc(100vw - 32px)); padding: var(--space-tight); }
+  .guidance-menu { display: flex; flex-direction: column; gap: var(--space-hair); }
+  .guidance-section { display: flex; flex-direction: column; gap: 2px; }
+  .guidance-section-head { padding: 2px var(--space-tight) 4px; font-size: var(--fs-caption, 11px); font-weight: 600; color: var(--text-3); letter-spacing: 0.02em; }
+  .guidance-sublist { display: flex; flex-direction: column; gap: 2px; padding-left: 8px; }
+  .guidance-sublist.dimmed { opacity: 0.62; }
+  .guidance-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-control); width: 100%; text-align: left; }
+  .guidance-row-copy { display: flex; flex-direction: column; min-width: 0; }
+  .guidance-row-label { font-size: var(--fs-secondary); color: var(--ink); line-height: 1.3; }
+  .guidance-row-hint { font-size: 11px; color: var(--text-3); line-height: 1.25; }
+  .guidance-row.muted .guidance-row-label { color: var(--text-2); }
+  .guidance-action { justify-content: flex-start; gap: 6px; margin-top: 2px; font-size: var(--fs-secondary); color: var(--ink); }
+  .guidance-action:disabled { opacity: 0.45; cursor: default; }
+  .guidance-switch { position: relative; flex: 0 0 auto; width: 28px; height: 16px; border-radius: 999px; background: color-mix(in srgb, var(--text-3) 34%, transparent); transition: background 0.15s ease; }
+  .guidance-switch.on { background: var(--accent, #2563eb); }
+  .guidance-switch-knob { position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--surface); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22); transition: transform 0.15s ease; }
+  .guidance-switch.on .guidance-switch-knob { transform: translateX(12px); }
+
+  .composer-suggestion { display: flex; align-items: center; gap: var(--space-tight); margin: 0 var(--space-hair) var(--space-tight); padding: 5px 8px; border-radius: var(--radius-composer-card); background: var(--step-on-white); border: 1px solid var(--hairline); color: var(--text-2); font-size: var(--fs-secondary); }
+  .composer-suggestion-fill { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; padding: 2px 4px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+  .composer-suggestion-fill:hover { background: var(--hover); }
+  .composer-suggestion-fill > i { flex: 0 0 auto; color: var(--text-3); }
+  .composer-suggestion-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .composer-suggestion-kbd { flex: 0 0 auto; padding: 1px 5px; border-radius: var(--r-sm); border: 1px solid var(--hairline); background: var(--surface); color: var(--text-3); font-family: var(--mono); font-size: 11px; line-height: 1.3; }
+  .composer-suggestion-loading { display: inline-flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; padding: 2px 4px; color: var(--text-3); }
+  .composer-suggestion-actions { display: inline-flex; align-items: center; gap: 2px; flex: 0 0 auto; }
+  .composer-suggestion-btn { display: inline-flex; align-items: center; gap: 4px; padding: 3px 6px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer; }
+  .composer-suggestion-btn:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+  .composer-suggestion-btn:disabled { opacity: 0.45; cursor: default; }
+  .composer-suggestion-btn.icon-only { padding: 3px 4px; }
+
   .composer { background: var(--surface); border: none; border-radius: var(--radius-composer-card); padding: var(--space-control) var(--space-control) var(--space-hair); box-shadow: var(--shadow-rest); }
   .composer.file-drag-over::after { border-radius: inherit; }
   /* The hit area stays in the composer's non-editable top padding. */

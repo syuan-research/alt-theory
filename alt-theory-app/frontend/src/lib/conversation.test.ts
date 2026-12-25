@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ServerMessage, SessionDraftSnapshot, SessionSnapshot, TranscriptMessage } from "@/api/types";
+import type { QuestionRequestPayload, ServerMessage, SessionDraftSnapshot, SessionSnapshot, TranscriptMessage } from "@/api/types";
 import {
   displayMessages,
   effectiveSettings,
@@ -389,3 +389,57 @@ test("latestMessageIndexes skips blank stopped assistant turns for latestAssista
   rows[3] = { ...rows[3], text: "", thinking: "Still working", stopReason: "length" };
   assert.equal(latestMessageIndexes(rows).latestAssistantIndex, 3);
 });
+test("question cards follow snapshot, request and resolve, and clear on socket loss", () => {
+  const request: QuestionRequestPayload = {
+    sessionId: "s1",
+    questionId: "q1",
+    title: "One choice",
+    questions: [{
+      id: "item1",
+      question: "Which way?",
+      options: [{ label: "A" }, { label: "B" }],
+    }],
+    createdAt: 1,
+  };
+  let state = play([...openedS1, server({ type: "question_snapshot", payload: [request] })]);
+  assert.deepEqual(state.questions.map((entry) => entry.questionId), ["q1"]);
+
+  state = play([server({ type: "question_requested", payload: { ...request, questionId: "q2" } })], state);
+  assert.deepEqual(state.questions.map((entry) => entry.questionId), ["q1", "q2"]);
+  state = play([server({ type: "question_requested", payload: { ...request, questionId: "q2" } })], state);
+  assert.deepEqual(state.questions.map((entry) => entry.questionId), ["q1", "q2"]);
+
+  state = play(
+    [server({ type: "question_resolved", payload: { sessionId: "s1", questionId: "q1", resolution: "answered" } })],
+    state,
+  );
+  assert.deepEqual(state.questions.map((entry) => entry.questionId), ["q2"]);
+  state = play(
+    [server({ type: "question_resolved", payload: { sessionId: "other", questionId: "q2", resolution: "cancelled" } })],
+    state,
+  );
+  assert.deepEqual(state.questions.map((entry) => entry.questionId), ["q2"]);
+
+  // Another conversation's pending cards never appear in this one.
+  state = play([server({
+    type: "question_snapshot",
+    payload: [
+      { ...request, sessionId: "s1", questionId: "mine" },
+      { ...request, sessionId: "other", questionId: "theirs" },
+    ],
+  })], state);
+  assert.deepEqual(state.questions.map((entry) => entry.questionId), ["mine"]);
+  state = play([{ type: "socket", status: "closed" }], state);
+  assert.deepEqual(state.questions, []);
+  state = play([server({
+    type: "question_snapshot",
+    payload: [{ ...request, sessionId: "other", questionId: "theirs" }],
+  })], state);
+  assert.deepEqual(state.questions, []);
+  state = play([server({ type: "question_snapshot", payload: [request] }), server({
+    type: "session_opened",
+    payload: snap({ sessionId: "s2" }),
+  })], state);
+  assert.deepEqual(state.questions, []);
+});
+

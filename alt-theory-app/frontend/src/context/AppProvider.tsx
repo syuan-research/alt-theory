@@ -39,6 +39,7 @@ import {
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { pruneDrafts, setDraftScope } from "@/lib/draft";
 import { stepActivity, stepTurnRuns, type ActivityChange, type ActivityMap, type ActivityMessage } from "@/lib/listActivity";
+import { applySessionActivityToSuggestions } from "@/lib/composerSuggestionStore";
 import { reportStartupReady } from "@/lib/native";
 import { buildSessionIndex, type SessionIndex } from "@/lib/sessionList";
 
@@ -343,6 +344,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const applyActivity = useCallback(
     (message: ActivityMessage): ActivityChange[] => {
       const { next, changes } = stepActivity(activityRef.current, message);
+      for (const change of changes) {
+        applySessionActivityToSuggestions(change.sessionId, change.before, change.now);
+      }
       const nextRuns = stepTurnRuns(turnRunsRef.current, message, next, changes, Date.now());
       if (nextRuns !== turnRunsRef.current) {
         turnRunsRef.current = nextRuns;

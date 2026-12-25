@@ -27,9 +27,13 @@ import { dismissApprovalHint, useApprovalReviewer } from "@/lib/approvalReviewer
 import { promptWithSessionReferences } from "@/lib/sessionDrag";
 import { openPromptQuickSave } from "@/lib/promptQuickSave";
 import { ConversationReferences } from "./ConversationReferences";
+import { GuidancePicker } from "./GuidancePicker";
+import { ComposerSuggestion } from "./ComposerSuggestion";
+import { useComposerSuggestion } from "@/hooks/useComposerSuggestion";
+import { useGuidancePreferences } from "@/lib/guidancePreferences";
 import { ROLE_FILE_SNAPSHOT_NAME } from "../../../../shared/role-file";
 
-type MenuKey = "model" | "role" | "kb" | "presetcfg" | "perm" | null;
+type MenuKey = "model" | "role" | "kb" | "guidance" | "presetcfg" | "perm" | null;
 const SHOW_HELP_STARTERS = false;
 
 /** Composer variant: `empty` = new-conversation (mode via cards, no switch). */
@@ -196,6 +200,7 @@ export function Composer({ variant, placement = "center" }: {
 
   const interactive = conv.sessionReady;
   const hasText = draft.trim().length > 0;
+  const [composing, setComposing] = useState(false);
   const canAttach = interactive;
   const fileInput = useRef<HTMLInputElement>(null);
   const { attachCopies, dragOver, dropHandlers, onPaste } = useComposerAttachments();
@@ -265,6 +270,40 @@ export function Composer({ variant, placement = "center" }: {
   const approval = conv.approvals.find(
     (request) => request.sessionId === conv.sessionId,
   );
+  const hasPendingQuestion = conv.questions.some(
+    (request) => request.sessionId === conv.sessionId,
+  );
+  const guidance = useGuidancePreferences(conv.sessionId);
+  const composerIdle =
+    variant === "live" &&
+    interactive &&
+    !hasText &&
+    !composing &&
+    !palette.open &&
+    stagedWorkspacePaths.length === 0 &&
+    stagedSessions.length === 0 &&
+    stagedPromptIds.length === 0;
+  const suggestionState = useComposerSuggestion({
+    sessionId: conv.sessionId,
+    messages: conv.messages,
+    completedRunCount: conv.completedRunCount,
+    isRunning: conv.isRunning,
+    hasPendingApproval: Boolean(approval),
+    hasPendingQuestion,
+    enabled: guidance.suggestionsEnabled,
+    preferences: guidance.suggestionPrefs,
+    composerIdle,
+  });
+  const acceptSuggestion = (text: string) => {
+    suggestionState.markAccepted();
+    setDraft(text);
+    window.setTimeout(() => {
+      const el = textareaRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(text.length, text.length);
+    }, 0);
+  };
 
   const stageHelpQuestion = (question: string) => {
     setHelpQuestionArmed(true);
@@ -625,6 +664,16 @@ export function Composer({ variant, placement = "center" }: {
                       {kbOff ? <i className="ph ph-check check" /> : null}
                     </button>
                   </CtxPicker>
+                  <GuidancePicker
+                    sessionId={conv.sessionId}
+                    open={menu === "guidance"}
+                    onToggle={() => toggle("guidance")}
+                    canGenerateSuggestion={suggestionState.canGenerate}
+                    onGenerateSuggestion={() => {
+                      setMenu(null);
+                      suggestionState.generate();
+                    }}
+                  />
                 </>
               ),
             },
@@ -652,6 +701,13 @@ export function Composer({ variant, placement = "center" }: {
         />
 
         <SlashPalette palette={palette} containerRef={paletteRef} />
+        <ComposerSuggestion
+          suggestion={suggestionState.suggestion}
+          refreshing={suggestionState.refreshing}
+          onAccept={acceptSuggestion}
+          onRefresh={suggestionState.refresh}
+          onDismiss={suggestionState.dismiss}
+        />
 
         {variant === "empty" && SHOW_HELP_STARTERS ? (
           <div className="empty-help-starters">
@@ -703,6 +759,8 @@ export function Composer({ variant, placement = "center" }: {
             ref={textareaRef}
             rows={1}
             onPaste={onPaste}
+            onCompositionStart={() => setComposing(true)}
+            onCompositionEnd={() => setComposing(false)}
             value={palette.text}
             onChange={(e) => {
               palette.setText(e.target.value);
@@ -711,7 +769,7 @@ export function Composer({ variant, placement = "center" }: {
             placeholder={!interactive ? t("Connecting…") : right ? t("Reply here") : t("Message Alt. Type / for commands.")}
             disabled={!interactive}
             onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing) return;
+              if (e.nativeEvent.isComposing || composing) return;
               if (e.key === "Escape") {
                 e.preventDefault();
                 if (menu) setMenu(null);
@@ -721,6 +779,21 @@ export function Composer({ variant, placement = "center" }: {
                 return;
               }
               if (palette.onKeyDown(e)) return;
+              if (
+                e.key === "Tab" &&
+                !e.shiftKey &&
+                !e.ctrlKey &&
+                !e.metaKey &&
+                !e.altKey &&
+                !menu &&
+                !palette.open &&
+                !hasText &&
+                suggestionState.suggestion
+              ) {
+                e.preventDefault();
+                acceptSuggestion(suggestionState.suggestion);
+                return;
+              }
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
                 handleSubmit();
