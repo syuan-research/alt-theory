@@ -29,6 +29,13 @@ workspace layout from this public file.
   Markdown without embedded scripts; `~/.alt-theory/data/` holds user data only.
 - `agent-assets/` contains runtime-loaded product assets. Do not treat it as
   contributor documentation or move it under `development/`.
+- Prefer Pi's implementation. Before replacing SDK behavior, check the target
+  release and, if the installed SDK lacks the capability, the current stable
+  release. Prefer an upgrade and a thin integration. Keep custom code only
+  for a concrete user need upstream still misses. A restricted test environment
+  alone does not justify replacing the default desktop execution path.
+  On upgrades, verify the resolved version and retire superseded workarounds
+  in the affected paths.
 - Treat Pi packages as upstream dependencies. Never patch installed or vendored
   Pi package code in place. If a clean fix requires an upstream change, record
   or report that boundary and use only supported local interfaces in Alt Theory.
