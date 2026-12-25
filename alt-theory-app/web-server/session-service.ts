@@ -845,10 +845,10 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       if (event.type === "completed") {
         const statusLabel =
           event.command.status === "completed"
-            ? t("Background command completed (exit {{code}}).", { code: String(event.command.exitCode ?? 0) })
+            ? t("Background command completed (exit {code}).", { code: String(event.command.exitCode ?? 0) })
             : event.command.status === "stopped"
               ? t("Background command stopped.")
-              : t("Background command failed (exit {{code}}).", { code: String(event.command.exitCode ?? "?") });
+              : t("Background command failed (exit {code}).", { code: String(event.command.exitCode ?? "?") });
         this.emit(managed, {
           type: "extension_notice",
           payload: {

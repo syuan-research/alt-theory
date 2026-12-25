@@ -1278,7 +1278,11 @@ app.on("activate", () => {
   reopenMainWindow();
 });
 
+let shutdownCompleted = false;
+let shutdownInFlight = false;
+
 app.on("before-quit", (event) => {
+  if (shutdownCompleted) return;
   const summary = refreshPendingWorkSnapshot();
   if (!quitConfirmed && hasPendingWork(summary)) {
     event.preventDefault();
@@ -1287,18 +1291,31 @@ app.on("before-quit", (event) => {
   }
   sleepBlocker.release();
   destroyTray();
-  try {
-    if (backendInstance) {
-      backendInstance.flushPendingAgentMailOnExit?.();
-      if (typeof backendInstance.shutdown === "function") {
-        void backendInstance.shutdown();
-      } else if (backendInstance.httpServer) {
-        const server = backendInstance.httpServer;
-        server.close(() => {});
-        server.closeAllConnections?.();
+  if (backendInstance) {
+    event.preventDefault();
+    if (shutdownInFlight) return;
+    shutdownInFlight = true;
+    void (async () => {
+      try {
+        backendInstance.flushPendingAgentMailOnExit?.();
+        if (typeof backendInstance.shutdown === "function") {
+          await Promise.race([
+            backendInstance.shutdown(),
+            new Promise((resolve) => setTimeout(resolve, 4000)),
+          ]);
+        } else if (backendInstance.httpServer) {
+          const server = backendInstance.httpServer;
+          await new Promise((resolve) => {
+            server.close(() => resolve());
+            server.closeAllConnections?.();
+          });
+        }
+      } catch {
+        // ignore
+      } finally {
+        shutdownCompleted = true;
+        app.quit();
       }
-    }
-  } catch {
-    // ignore
+    })();
   }
 });
