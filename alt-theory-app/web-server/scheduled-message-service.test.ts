@@ -251,4 +251,65 @@ describe("WP 4 — ScheduledMessageService lifecycle, persistence, wake & idempo
       ]);
     });
   });
+
+  it("supports attachments-only schedules, targetRunId breakpoint semantics, and cancelSession on delete", async () => {
+    await withTempDir(async (dir) => {
+      let clock = 1_700_000_000_000;
+      const delivered: string[] = [];
+      const svc = new ScheduledMessageService({
+        dataDir: dir,
+        now: () => clock,
+        disableTimers: true,
+        deliver: async (item) => {
+          delivered.push(`${item.id}:${item.text}:${item.attachments?.join(",") ?? ""}`);
+        },
+      });
+
+      // P1-1: Attachments-only schedule is allowed and preserves attachments across edits
+      const attachOnly = svc.create({
+        sessionId: "sess-1",
+        scheduledAt: clock + 10_000,
+        text: "",
+        attachments: ["/workspace/uploads/report.docx"],
+      });
+      assert.deepEqual(attachOnly.attachments, ["/workspace/uploads/report.docx"]);
+      const editedAttach = svc.update(attachOnly.id, { scheduledAt: clock + 20_000 });
+      assert.deepEqual(editedAttach.attachments, ["/workspace/uploads/report.docx"]);
+
+      // P1-2: continueFromBreakpoint keeps targetRunId; adding text converts to normal prompt
+      const cont = svc.create({
+        sessionId: "sess-2",
+        scheduledAt: clock + 10_000,
+        text: "",
+        continueFromBreakpoint: true,
+        targetRunId: "run_0003",
+      });
+      assert.equal(cont.continueFromBreakpoint, true);
+      assert.equal(cont.targetRunId, "run_0003");
+      const converted = svc.update(cont.id, { text: "New instruction instead" });
+      assert.equal(converted.continueFromBreakpoint, undefined);
+      assert.equal(converted.targetRunId, undefined);
+      assert.equal(converted.text, "New instruction instead");
+
+      // P1-3: cancelSession cancels all pending schedules for sess-1 without touching sess-2
+      const cancelledCount = svc.cancelSession("sess-1");
+      assert.equal(cancelledCount, 1);
+      assert.equal(svc.list("sess-1").length, 0);
+      assert.equal(svc.list("sess-2").length, 1);
+
+      // Reload from disk (simulating restart/restore) — cancelled schedule stays cancelled
+      svc.stop();
+      clock += 30_000;
+      const svc2 = new ScheduledMessageService({
+        dataDir: dir,
+        now: () => clock,
+        disableTimers: true,
+        deliver: async (item) => {
+          delivered.push(`${item.id}:${item.text}`);
+        },
+      });
+      await svc2.checkDue();
+      assert.deepEqual(delivered, [`${cont.id}:New instruction instead`]);
+    });
+  });
 });

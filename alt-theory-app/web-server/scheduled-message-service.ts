@@ -139,7 +139,8 @@ export class ScheduledMessageService {
 
   create(input: CreateScheduledMessageInput): ScheduledMessageRecord {
     const text = input.text.trim();
-    if (!text && !input.continueFromBreakpoint) {
+    const hasAttachments = Boolean(input.attachments?.length);
+    if (!text && !hasAttachments && !input.continueFromBreakpoint) {
       throw new Error("Scheduled message text cannot be empty.");
     }
     if (!Number.isFinite(input.scheduledAt)) {
@@ -153,6 +154,7 @@ export class ScheduledMessageService {
       text,
       ...(input.attachments?.length ? { attachments: [...input.attachments] } : {}),
       ...(input.continueFromBreakpoint ? { continueFromBreakpoint: true } : {}),
+      ...(input.continueFromBreakpoint && input.targetRunId ? { targetRunId: input.targetRunId } : {}),
       ...(input.preventSleep ? { preventSleep: true } : {}),
       status: "pending",
       createdAt: ts,
@@ -172,7 +174,10 @@ export class ScheduledMessageService {
       throw new Error(`Cannot edit scheduled message in status "${current.status}".`);
     }
     const nextText = patch.text !== undefined ? patch.text.trim() : current.text;
-    if (!nextText && !current.continueFromBreakpoint) {
+    const hasAttachments = Boolean(current.attachments?.length);
+    // Editing a breakpoint-continue schedule to add explicit text converts it to a normal scheduled prompt.
+    const nextContinue = nextText ? false : Boolean(current.continueFromBreakpoint);
+    if (!nextText && !hasAttachments && !nextContinue) {
       throw new Error("Scheduled message text cannot be empty.");
     }
     const nextScheduledAt = patch.scheduledAt !== undefined ? Math.floor(patch.scheduledAt) : current.scheduledAt;
@@ -183,9 +188,15 @@ export class ScheduledMessageService {
       ...current,
       text: nextText,
       scheduledAt: nextScheduledAt,
+      continueFromBreakpoint: nextContinue ? true : undefined,
+      targetRunId: nextContinue ? current.targetRunId : undefined,
       ...(patch.preventSleep !== undefined ? { preventSleep: patch.preventSleep } : {}),
       updatedAt: this.now(),
     };
+    if (!updated.continueFromBreakpoint) {
+      delete updated.continueFromBreakpoint;
+      delete updated.targetRunId;
+    }
     this.items.set(id, updated);
     this.persist();
     this.notify(updated.sessionId);
@@ -209,6 +220,25 @@ export class ScheduledMessageService {
     this.notify(next.sessionId);
     this.armTimer();
     return { ...next };
+  }
+
+  /** Cancel all pending or failed scheduled items belonging to a session (e.g. on session delete). */
+  cancelSession(sessionId: string): number {
+    let count = 0;
+    const ts = this.now();
+    for (const [id, item] of this.items) {
+      if (item.sessionId !== sessionId) continue;
+      if (item.status === "pending" || item.status === "failed") {
+        this.items.set(id, { ...item, status: "cancelled", updatedAt: ts });
+        count++;
+      }
+    }
+    if (count > 0) {
+      this.persist();
+      this.notify(sessionId);
+      this.armTimer();
+    }
+    return count;
   }
 
   /**

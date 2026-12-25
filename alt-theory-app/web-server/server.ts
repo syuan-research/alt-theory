@@ -1866,10 +1866,12 @@ function assembleAltTheoryServer(
       // writing and spending with nothing left to interrupt it.
       const activity = sessionService.sessionActivity();
       for (const attached of sessionsAttachedToDeletion(dataDir, sessionId)) {
+        scheduledMessages.cancelSession(attached);
         const state = activity.get(attached);
         if (state === "running" || state === "awaiting-approval") {
           await sessionService.abort(attached, "session_deleted");
         }
+        await sessionService.backgroundCommands.stopSession(attached);
       }
       const deleted = softDeleteSession(dataDir, sessionId);
       sessionService.listChanged(sessionId);
@@ -1887,10 +1889,12 @@ function assembleAltTheoryServer(
       const family = familyMemberIds(dataDir, sessionId);
       const activity = sessionService.sessionActivity();
       for (const memberId of family) {
+        scheduledMessages.cancelSession(memberId);
         const state = activity.get(memberId);
         if (state === "running" || state === "awaiting-approval") {
           await sessionService.abort(memberId, "session_deleted");
         }
+        await sessionService.backgroundCommands.stopSession(memberId);
       }
       const deletedSessionIds = softDeleteSessionFamily(dataDir, sessionId);
       // One list change for the family: each window re-reads the list once.
@@ -2908,11 +2912,18 @@ function assembleAltTheoryServer(
       res.status(400).json({ error: "Missing session id" });
       return;
     }
+    if (!requireSessionRestContentAccess(req, res, id)) return;
     res.json({ commands: sessionService.backgroundCommands.list(id) });
   });
 
   app.get("/api/commands/:commandId/output", (req, res) => {
     const commandId = String(req.params.commandId ?? "").trim();
+    const cmd = sessionService.backgroundCommands.get(commandId);
+    if (!cmd) {
+      res.status(404).json({ error: "Command not found" });
+      return;
+    }
+    if (!requireSessionRestContentAccess(req, res, cmd.sessionId)) return;
     const offsetRaw = req.query.offset !== undefined ? Number(req.query.offset) : undefined;
     const maxBytesRaw = req.query.maxBytes !== undefined ? Number(req.query.maxBytes) : undefined;
     const slice = sessionService.backgroundCommands.readOutput(commandId, {
@@ -2928,6 +2939,12 @@ function assembleAltTheoryServer(
 
   app.post("/api/commands/:commandId/stop", async (req, res) => {
     const commandId = String(req.params.commandId ?? "").trim();
+    const cmd = sessionService.backgroundCommands.get(commandId);
+    if (!cmd) {
+      res.status(404).json({ error: "Command not found" });
+      return;
+    }
+    if (!requireSessionRestContentAccess(req, res, cmd.sessionId)) return;
     const result = await sessionService.backgroundCommands.stop(commandId);
     if (!result) {
       res.status(404).json({ error: "Command not found" });
@@ -2966,6 +2983,7 @@ function assembleAltTheoryServer(
       res.status(400).json({ error: "Missing session id" });
       return;
     }
+    if (!requireSessionRestContentAccess(req, res, id)) return;
     res.json({ items: scheduledMessages.list(id) });
   });
 
@@ -2975,6 +2993,7 @@ function assembleAltTheoryServer(
       res.status(400).json({ error: "Missing session id" });
       return;
     }
+    if (!requireSessionRestContentAccess(req, res, id)) return;
     try {
       const body = asObject(req.body);
       const rawText = typeof body.text === "string" ? body.text : "";
@@ -2984,13 +3003,18 @@ function assembleAltTheoryServer(
       const prepared = rawAttachments?.length
         ? facade.preparePrompt(id, rawText, rawAttachments)
         : { text: rawText, attachments: undefined };
+      const continueFromBreakpoint = body.continueFromBreakpoint === true && !prepared.text.trim() && !prepared.attachments?.length;
+      const targetRunId = continueFromBreakpoint
+        ? (sessionService.latestContinuableRunId(id) ?? undefined)
+        : undefined;
       const scheduledAt = Number(body.scheduledAt);
       const item = scheduledMessages.create({
         sessionId: id,
         scheduledAt,
         text: prepared.text,
         attachments: prepared.attachments,
-        continueFromBreakpoint: body.continueFromBreakpoint === true,
+        continueFromBreakpoint,
+        ...(targetRunId ? { targetRunId } : {}),
         preventSleep: body.preventSleep === true,
       });
       res.status(201).json({ item });
@@ -3001,6 +3025,12 @@ function assembleAltTheoryServer(
 
   app.patch("/api/scheduled-messages/:id", (req, res) => {
     const id = String(req.params.id ?? "").trim();
+    const existing = scheduledMessages.get(id);
+    if (!existing) {
+      res.status(404).json({ error: "Scheduled message not found" });
+      return;
+    }
+    if (!requireSessionRestContentAccess(req, res, existing.sessionId)) return;
     try {
       const body = asObject(req.body);
       const item = scheduledMessages.update(id, {
@@ -3016,6 +3046,12 @@ function assembleAltTheoryServer(
 
   app.delete("/api/scheduled-messages/:id", (req, res) => {
     const id = String(req.params.id ?? "").trim();
+    const existing = scheduledMessages.get(id);
+    if (!existing) {
+      res.status(404).json({ error: "Scheduled message not found" });
+      return;
+    }
+    if (!requireSessionRestContentAccess(req, res, existing.sessionId)) return;
     const item = scheduledMessages.cancel(id);
     if (!item) {
       res.status(404).json({ error: "Scheduled message not found" });
@@ -3881,10 +3917,14 @@ function assembleAltTheoryServer(
   async function shutdown() {
     if (shuttingDown) return;
     shuttingDown = true;
+    scheduledMessages.stop();
     sessionService.flushPendingAgentMailOnExit();
     for (const client of wss.clients) client.terminate();
     try {
-      await sessionService.stopAgents("all");
+      await Promise.allSettled([
+        sessionService.stopAgents("all"),
+        sessionService.backgroundCommands.shutdownAll(),
+      ]);
     } finally {
       sessionService.flushPendingAgentMailOnExit();
       await new Promise<void>((done) => {

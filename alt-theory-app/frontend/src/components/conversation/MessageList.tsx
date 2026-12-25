@@ -1301,14 +1301,18 @@ type ToolInput = {
   agent?: { sessionId?: string; label?: string };
 };
 
-function BackgroundCommandInline({ commandId }: { commandId?: string }) {
+function BackgroundCommandInline({ commandId, toolCallId }: { commandId?: string; toolCallId?: string }) {
   const conv = useConversationContext();
   const [showOutput, setShowOutput] = useState(false);
   const [outputText, setOutputText] = useState<string | null>(null);
   const [stopping, setStopping] = useState(false);
   const [now, setNow] = useState(() => Date.now());
-  const cmd = commandId
-    ? conv.backgroundCommands.find((item) => item.id === commandId)
+  const cmd = (commandId || toolCallId)
+    ? conv.backgroundCommands.find(
+        (item) =>
+          (commandId && item.id === commandId) ||
+          (toolCallId && item.toolCallId === toolCallId),
+      )
     : undefined;
   const running = cmd?.status === "running";
 
@@ -1426,6 +1430,7 @@ function NestedCallsList({ calls }: { calls: NonNullable<TranscriptMessage["nest
               {call.durationMs != null && call.durationMs >= 1000 ? (
                 <span className="tool-elapsed">{" · "}{formatSeconds(call.durationMs)}</span>
               ) : null}
+              <BackgroundCommandInline commandId={call.backgroundCommandId} toolCallId={call.callId} />
               {call.error ? <div className="nested-call-error">{call.error}</div> : null}
             </span>
           </div>

@@ -7,6 +7,7 @@ export interface NestedToolCall {
   durationMs?: number;
   error?: string;
   progressText?: string;
+  backgroundCommandId?: string;
 }
 
 /**
@@ -14,7 +15,10 @@ export interface NestedToolCall {
  * into Alt Theory's display shape so both live completion and history reload
  * keep batch calls collapsed under their parent script row.
  */
-export function nestedCallsFromDetails(details: unknown): NestedToolCall[] | undefined {
+export function nestedCallsFromDetails(
+  details: unknown,
+  resolveBackgroundCommandId?: (callId: string) => string | undefined,
+): NestedToolCall[] | undefined {
   if (!details || typeof details !== "object") return undefined;
   const rawCalls = (details as { calls?: unknown }).calls;
   if (!Array.isArray(rawCalls) || rawCalls.length === 0) return undefined;
@@ -29,6 +33,7 @@ export function nestedCallsFromDetails(details: unknown): NestedToolCall[] | und
       status?: unknown;
       durationMs?: unknown;
       error?: unknown;
+      backgroundCommandId?: unknown;
     };
     const toolName = typeof rec.name === "string" && rec.name ? rec.name : "tool";
     const callId = typeof rec.id === "string" && rec.id ? rec.id : `nested-${i}`;
@@ -46,6 +51,11 @@ export function nestedCallsFromDetails(details: unknown): NestedToolCall[] | und
       entry.durationMs = Math.round(rec.durationMs);
     }
     if (typeof rec.error === "string" && rec.error.trim()) entry.error = rec.error.trim();
+    const bgId =
+      typeof rec.backgroundCommandId === "string" && rec.backgroundCommandId.trim()
+        ? rec.backgroundCommandId.trim()
+        : resolveBackgroundCommandId?.(callId);
+    if (bgId) entry.backgroundCommandId = bgId;
     result.push(entry);
   }
   return result.length > 0 ? result : undefined;

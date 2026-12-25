@@ -57,6 +57,7 @@ export function Composer({ variant, placement = "center" }: {
   const [scheduleDraft, setScheduleDraft] = useState<{
     initialText: string;
     initialScheduledAt: number;
+    attachments?: string[];
     continueFromBreakpoint: boolean;
     title?: string;
   } | null>(null);
@@ -213,19 +214,27 @@ export function Composer({ variant, placement = "center" }: {
    * Send what is typed plus staged prompts and files.
    * User prompts are sent verbatim as the user's own words (no wrapper).
    */
-  const sendDraft = (): boolean => {
-    if (palette.runImmediate()) return true;
+  const assembleDraft = () => {
     const typed = palette.prompt.trim();
     const attachments = [...stagedWorkspacePaths];
     const sessions = [...stagedSessions];
     const promptBodies = stagedPromptIds
       .map((id) => (app.discovery?.prompts ?? []).find((p) => p.id === id)?.body.trim())
       .filter((b): b is string => Boolean(b));
-    if (!typed && attachments.length === 0 && sessions.length === 0 && promptBodies.length === 0) return false;
+    const hasContent = Boolean(typed || attachments.length || sessions.length || promptBodies.length);
+    if (!hasContent) return { typed, text: "", attachments, hasContent: false };
     const body = [...promptBodies, promptWithSessionReferences(typed, sessions)].filter(Boolean).join("\n\n");
     const pending = app.pendingPreset(presetKey);
-    const text = pending?.texts.length ? [...pending.texts, body].filter(Boolean).join("\n\n") : body;
-    const sent = conv.prompt(pending?.invoke ? `/skill:${pending.invoke} ${text}` : text, attachments, typed);
+    const combined = pending?.texts.length ? [...pending.texts, body].filter(Boolean).join("\n\n") : body;
+    const text = pending?.invoke ? `/skill:${pending.invoke} ${combined}` : combined;
+    return { typed, text, attachments, hasContent: true };
+  };
+
+  const sendDraft = (): boolean => {
+    if (palette.runImmediate()) return true;
+    const assembled = assembleDraft();
+    if (!assembled.hasContent) return false;
+    const sent = conv.prompt(assembled.text, assembled.attachments, assembled.typed);
     if (sent) {
       app.presetSent(presetKey);
       setStagedPromptIds([]);
@@ -303,10 +312,12 @@ export function Composer({ variant, placement = "center" }: {
   };
   const openScheduleComposer = (scheduledAt: number, opts?: { continueFromBreakpoint?: boolean; title?: string }) => {
     if (!conv.sessionId) return;
-    const isContinue = Boolean(opts?.continueFromBreakpoint);
+    const assembled = assembleDraft();
+    const isContinue = Boolean(opts?.continueFromBreakpoint) && !assembled.hasContent;
     setScheduleDraft({
-      initialText: draft.trim() || (isContinue ? t("Continue where we left off.") : ""),
+      initialText: isContinue ? "" : assembled.text,
       initialScheduledAt: scheduledAt,
+      attachments: isContinue || assembled.attachments.length === 0 ? undefined : assembled.attachments,
       continueFromBreakpoint: isContinue,
       title: opts?.title,
     });
@@ -468,21 +479,30 @@ export function Composer({ variant, placement = "center" }: {
         ) : null}
 
         <QueuedCards onEdit={() => window.setTimeout(() => textareaRef.current?.focus(), 0)} />
-        <ScheduledCards onRestoreText={(text) => { setDraft(text); window.setTimeout(() => textareaRef.current?.focus(), 0); }} />
+        <ScheduledCards
+          onRestoreDraft={(text, attachments) => {
+            setDraft(text);
+            if (attachments?.length) conv.stage(...attachments);
+            window.setTimeout(() => textareaRef.current?.focus(), 0);
+          }}
+        />
         {scheduleDraft && conv.sessionId ? (
           <ScheduleComposePopover
             sessionId={conv.sessionId}
             initialText={scheduleDraft.initialText}
             initialScheduledAt={scheduleDraft.initialScheduledAt}
-            attachments={stagedWorkspacePaths.length > 0 ? stagedWorkspacePaths : undefined}
+            attachments={scheduleDraft.attachments}
             continueFromBreakpoint={scheduleDraft.continueFromBreakpoint}
             title={scheduleDraft.title}
             onCreated={() => {
               const wasContinue = scheduleDraft.continueFromBreakpoint;
+              const sentAttachments = scheduleDraft.attachments ?? [];
               setScheduleDraft(null);
               if (!wasContinue) {
-                setDraft("");
-                if (stagedWorkspacePaths.length > 0) conv.unstage(stagedWorkspacePaths);
+                conv.clearDraft(sentAttachments);
+                app.presetSent(presetKey);
+                setStagedPromptIds([]);
+                setExpandedPromptId(null);
               }
             }}
             onClose={() => setScheduleDraft(null)}

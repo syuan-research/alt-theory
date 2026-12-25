@@ -300,6 +300,8 @@ export interface AltTheoryConfig extends SessionDirectories {
   commandOutputLifecycle?: CommandOutputLifecycle;
   /** Shared manager for background shell commands that yield control back to the model. */
   backgroundCommands?: BackgroundCommandManager;
+  /** Predicate allowing a lead session to inspect/stop commands owned by its managed subagents. */
+  canManageBackgroundCommandSession?: (targetSessionId: string) => boolean;
   /** Optional override for the initial shell wait window before yielding to background (ms). */
   defaultCommandYieldMs?: number;
   /**
@@ -1010,7 +1012,11 @@ async function createAltTheorySessionWithManager(
       defaultYieldMs: config.defaultCommandYieldMs,
     }),
     ...(config.backgroundCommands
-      ? [createCommandManageTool(config.backgroundCommands, config.sessionId)]
+      ? [
+          createCommandManageTool(config.backgroundCommands, config.sessionId, {
+            canManageSession: config.canManageBackgroundCommandSession,
+          }),
+        ]
       : []),
     createWriteToolDefinition(cwd, {
       operations: guardedWrites,

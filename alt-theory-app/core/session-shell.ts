@@ -1,5 +1,6 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { win32 } from "node:path";
 import { Type } from "typebox";
 import {
@@ -91,15 +92,132 @@ export function selectSessionShell(shellPath?: string): SessionShell {
   return { tool: "bash" };
 }
 
+const WIN_POWERSHELL_UTF8_PREFIX =
+  "try { [Console]::OutputEncoding=[System.Text.Encoding]::UTF8 } catch {}\n";
+
+function killWindowsProcessTreeWithFallback(child: ReturnType<typeof spawn>): void {
+  const pid = child.pid;
+  if (!pid) {
+    try { child.kill(); } catch { /* already exited */ }
+    return;
+  }
+  const fallbackKill = () => {
+    if (child.exitCode === null && child.signalCode === null) {
+      try { child.kill(); } catch { /* already exited */ }
+    }
+  };
+  const fallbackTimer = setTimeout(fallbackKill, 400);
+  fallbackTimer.unref?.();
+  try {
+    const killer = spawn(
+      join(process.env.SystemRoot || "C:\\Windows", "System32", "taskkill.exe"),
+      ["/F", "/T", "/PID", String(pid)],
+      { stdio: "ignore", windowsHide: true },
+    );
+    killer.once("error", () => {
+      clearTimeout(fallbackTimer);
+      fallbackKill();
+    });
+    killer.once("exit", (code) => {
+      clearTimeout(fallbackTimer);
+      if (code !== 0) fallbackKill();
+    });
+  } catch {
+    clearTimeout(fallbackTimer);
+    fallbackKill();
+  }
+}
+
+/**
+ * Windows shell operations for managed background commands: tries `taskkill /F /T`
+ * first to terminate the entire child process tree, and falls back to direct
+ * `child.kill()` if `taskkill` fails or is restricted, resolving cleanly on exit.
+ */
+function createWindowsManagedShellOperations(shell: SessionShell) {
+  return {
+    exec: async (
+      command: string,
+      cwd: string,
+      execOptions: { onData: (data: Buffer) => void; signal?: AbortSignal; timeout?: number; env?: NodeJS.ProcessEnv },
+    ): Promise<{ exitCode: number | null }> => {
+      if (execOptions.signal?.aborted) throw new Error("aborted");
+      const shellConfig = shell.tool === "powershell"
+        ? getPowerShellConfig()
+        : getShellConfig(shell.shellPath);
+      const effectiveCmd = shell.tool === "powershell"
+        ? `${WIN_POWERSHELL_UTF8_PREFIX}${command}`
+        : command;
+      const commandFromStdin = shellConfig.commandTransport === "stdin";
+      const child = spawn(
+        shellConfig.shell,
+        commandFromStdin ? shellConfig.args : [...shellConfig.args, effectiveCmd],
+        {
+          cwd,
+          env: execOptions.env ?? process.env,
+          stdio: [commandFromStdin ? "pipe" : "ignore", "pipe", "pipe"],
+          windowsHide: true,
+        },
+      );
+      if (commandFromStdin) {
+        child.stdin?.on("error", () => {});
+        child.stdin?.end(effectiveCmd);
+      }
+      child.stdout?.on("data", execOptions.onData);
+      child.stderr?.on("data", execOptions.onData);
+
+      let timedOut = false;
+      let timeoutHandle: NodeJS.Timeout | undefined;
+      const onAbort = () => killWindowsProcessTreeWithFallback(child);
+      if (execOptions.timeout !== undefined && Number.isFinite(execOptions.timeout) && execOptions.timeout > 0) {
+        timeoutHandle = setTimeout(() => {
+          timedOut = true;
+          killWindowsProcessTreeWithFallback(child);
+        }, execOptions.timeout * 1000);
+        timeoutHandle.unref?.();
+      }
+      if (execOptions.signal) {
+        if (execOptions.signal.aborted) onAbort();
+        else execOptions.signal.addEventListener("abort", onAbort, { once: true });
+      }
+
+      try {
+        const exitCode = await new Promise<number | null>((resolveExit, rejectExit) => {
+          let settled = false;
+          const finish = (code: number | null) => {
+            if (settled) return;
+            settled = true;
+            // Brief drain for final buffered stdout/stderr chunks.
+            setTimeout(() => resolveExit(code), 30).unref?.();
+          };
+          child.once("error", (err) => {
+            if (settled) return;
+            settled = true;
+            rejectExit(err);
+          });
+          child.once("exit", (code) => finish(code));
+        });
+        if (execOptions.signal?.aborted) throw new Error("aborted");
+        if (timedOut) throw new Error(`timeout:${execOptions.timeout}`);
+        return { exitCode };
+      } finally {
+        if (timeoutHandle) clearTimeout(timeoutHandle);
+        execOptions.signal?.removeEventListener("abort", onAbort);
+      }
+    },
+  };
+}
+
 export function createSessionShellTool(
   cwd: string,
   shell: SessionShell,
   commandPrefix?: string,
   options: SessionShellToolOptions = {},
 ) {
-  const baseOperations = shell.tool === "powershell"
-    ? createLocalPowerShellOperations()
-    : createLocalBashOperations({ shellPath: shell.shellPath });
+  const baseOperations = process.platform === "win32" && options.backgroundCommands
+    ? createWindowsManagedShellOperations(shell)
+    : shell.tool === "powershell"
+      ? createLocalPowerShellOperations()
+      : createLocalBashOperations({ shellPath: shell.shellPath });
   const operations = createBoundedShellOperations(baseOperations, options.outputBounds);
   const tool = shell.tool === "powershell"
     ? createPowerShellToolDefinition(cwd, { operations })

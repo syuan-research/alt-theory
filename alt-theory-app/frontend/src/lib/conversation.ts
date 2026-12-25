@@ -563,6 +563,7 @@ function onServer(state: ConversationState, message: ServerMessage): Conversatio
                   ...c,
                   status: message.payload.success ? ("finished" as const) : ("failed" as const),
                   error: errorText ?? c.error,
+                  backgroundCommandId: message.payload.backgroundCommandId ?? c.backgroundCommandId,
                   progressText: undefined,
                 }
               : c,
@@ -581,6 +582,15 @@ function onServer(state: ConversationState, message: ServerMessage): Conversatio
       const current = state.turn.tools[callId];
       const tools = { ...state.turn.tools };
       delete tools[callId];
+      const mergedNestedCalls = message.payload.nestedCalls
+        ? message.payload.nestedCalls.map((call) => {
+            if (call.backgroundCommandId) return call;
+            const prev = current?.nestedCalls?.find((c) => c.callId === call.callId);
+            return prev?.backgroundCommandId
+              ? { ...call, backgroundCommandId: prev.backgroundCommandId }
+              : call;
+          })
+        : current?.nestedCalls;
       const parts = current
         ? upsertTool(state.turn.parts, {
             ...current,
@@ -590,7 +600,7 @@ function onServer(state: ConversationState, message: ServerMessage): Conversatio
             approval: message.payload.approval,
             subagentAction: message.payload.subagentAction,
             agentRefs: message.payload.agentRefs ?? current.agentRefs,
-            nestedCalls: message.payload.nestedCalls ?? current.nestedCalls,
+            nestedCalls: mergedNestedCalls,
             backgroundCommandId: message.payload.backgroundCommandId ?? current.backgroundCommandId,
             result: typeof message.payload.output === "string" ? message.payload.output : undefined,
             progressText: undefined,

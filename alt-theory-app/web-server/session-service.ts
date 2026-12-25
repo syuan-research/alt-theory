@@ -6,7 +6,9 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { isAgentTool, requestedAgentReferences, type AgentReference } from "../shared/agent-tool-inspection.js";
 import { nestedCallsFromDetails, type NestedToolCall } from "../shared/nested-tool-calls.js";
 import { backgroundCommandIdFromDetails, type BackgroundCommandSnapshot } from "../shared/background-commands.js";
+import { buildOutgoingPrompt } from "../shared/outgoing-prompt.js";
 import type { ScheduledMessageRecord } from "../shared/scheduled-messages.js";
+import { readDeletedSessionRecord } from "./session-deletion.js";
 import { BackgroundCommandManager } from "../core/background-command-manager.js";
 import {
   ROLE_FILE_META_NAME,
@@ -764,6 +766,31 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
   }
 
   /**
+   * Lightweight lookup of the latest continuable breakpoint runId for a session
+   * (used when creating a scheduled continue so stale breakpoints are detected).
+   */
+  latestContinuableRunId(sessionId: string): string | null {
+    const managed = this.sessions.get(sessionId);
+    if (managed) {
+      return this.latestContinuableRun(managed)?.runId ?? null;
+    }
+    const dirs = getSessionDirs(this.config.dataDir, sessionId);
+    if (!dirs || readDeletedSessionRecord(dirs.recordsDir)) return null;
+    const latest = latestRunSnapshots(dirs.recordsDir)
+      .filter(
+        (run) =>
+          run.userEntryId &&
+          run.status !== "deleted" &&
+          run.status !== "superseded",
+      )
+      .at(-1);
+    if (!latest?.userEntryId || !["failed", "interrupted"].includes(runOutcome(latest) ?? "")) {
+      return null;
+    }
+    return latest.runId;
+  }
+
+  /**
    * Deliver a due scheduled message to its target conversation without stealing
    * UI focus. Reopens unloaded sessions via existing recovery, sends directly if
    * idle, or queues as follow-up if busy.
@@ -772,33 +799,43 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
     item: ScheduledMessageRecord,
     fallbackSelectors: SessionSelectors,
   ): Promise<void> {
+    // Lightweight per-session deletion check for both loaded and unloaded sessions.
+    const dirs = getSessionDirs(this.config.dataDir, item.sessionId);
+    if (!dirs || readDeletedSessionRecord(dirs.recordsDir)) {
+      throw new Error(t("Conversation was deleted or could not be reopened."));
+    }
     if (!this.sessions.has(item.sessionId)) {
-      const summary = listSessionSummaries(this.config.dataDir).sessions.find(
-        (s) => s.sessionId === item.sessionId,
-      );
-      if (summary?.deletedAt) {
-        throw new Error(t("Conversation was deleted or could not be reopened."));
-      }
-      const dirs = getSessionDirs(this.config.dataDir, item.sessionId);
-      if (!dirs) {
-        throw new Error(t("Conversation was deleted or could not be reopened."));
-      }
       await this.openSession(item.sessionId, fallbackSelectors);
     }
+    if (item.continueFromBreakpoint && !item.text.trim()) {
+      if (this.isRunning(item.sessionId)) {
+        throw new Error(t("Conversation is currently busy; scheduled continue was skipped."));
+      }
+      const managed = this.requireSession(item.sessionId);
+      const latest = this.latestContinuableRun(managed);
+      if (!latest) {
+        throw new Error(t("Nothing to continue — the interrupted turn has already finished or been superseded."));
+      }
+      if (item.targetRunId && latest.runId !== item.targetRunId) {
+        throw new Error(t("Skipped scheduled continue — the original interrupted turn is no longer the latest breakpoint."));
+      }
+      this.continueLatestFromBreakpoint(item.sessionId);
+      return;
+    }
+    const missingAttachments = (item.attachments ?? []).filter((p) => !item.text.includes(p));
+    const outgoingText = missingAttachments.length
+      ? buildOutgoingPrompt(item.text, missingAttachments)
+      : item.text;
     if (this.isRunning(item.sessionId)) {
       await this.queuePrompt(
         item.sessionId,
-        item.text || t("Continue where we left off."),
+        outgoingText,
         item.attachments,
         "followUp",
       );
       return;
     }
-    if (item.continueFromBreakpoint && !item.text.trim()) {
-      this.continueLatestFromBreakpoint(item.sessionId);
-      return;
-    }
-    this.runPrompt(item.sessionId, item.text, item.attachments);
+    this.runPrompt(item.sessionId, outgoingText, item.attachments);
   }
 
   /**
@@ -3771,6 +3808,8 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
       dataDir: this.config.dataDir,
       commandOutputLifecycle: this.commandOutputLifecycle,
       backgroundCommands: this.backgroundCommands,
+      canManageBackgroundCommandSession: (targetSessionId: string) =>
+        this.canManageSessionCommands(input.sessionId, targetSessionId),
       readCommandAllowlist: () =>
         readAppSettings(this.config.dataDir).commandAllowlist ?? [],
       runLabel: this.config.runLabel,
@@ -5075,6 +5114,23 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
    * yet, so the durable catalog (which filters empty sessions) cannot be the
    * only source.
    */
+  canManageSessionCommands(callerSessionId: string, targetSessionId: string): boolean {
+    if (callerSessionId === targetSessionId) return true;
+    const visited = new Set<string>([callerSessionId]);
+    const queue = [callerSessionId];
+    while (queue.length > 0) {
+      const current = queue.shift()!;
+      for (const child of this.subagentChildren(current)) {
+        if (child.sessionId === targetSessionId) return true;
+        if (!visited.has(child.sessionId)) {
+          visited.add(child.sessionId);
+          queue.push(child.sessionId);
+        }
+      }
+    }
+    return false;
+  }
+
   private subagentChildren(
     parentSessionId: string,
   ): Array<{ sessionId: string; alias: string | null }> {
@@ -6284,7 +6340,9 @@ export class SessionService implements AgentTeamBridge, HistoryBridge {
         const subagentAction = !event.isError
           ? subagentActionFromResult(event.toolName, event.result.details, text) : undefined;
         const agentRefs = !event.isError ? agentReferencesFromResult(event.toolName, event.result.details, text) : [];
-        const nestedCalls = nestedCallsFromDetails(event.result.details);
+        const nestedCalls = nestedCallsFromDetails(event.result.details, (callId) =>
+          this.backgroundCommands.findByToolCallId(callId)?.id,
+        );
         const backgroundCommandId = backgroundCommandIdFromDetails(event.result.details);
         const output = isAgentTool(event.toolName)
           ? text

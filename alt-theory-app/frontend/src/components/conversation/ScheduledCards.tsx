@@ -69,13 +69,16 @@ export function ScheduleComposePopover({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const hasAttachments = Boolean(attachments?.length);
+  const effectiveContinue = continueFromBreakpoint && !text.trim() && !hasAttachments;
+
   const submit = async () => {
     const scheduledAt = fromDatetimeLocalValue(timeStr);
     if (!scheduledAt) {
       setError(t("Please choose a valid date and time."));
       return;
     }
-    if (!text.trim() && !continueFromBreakpoint) {
+    if (!text.trim() && !hasAttachments && !effectiveContinue) {
       setError(t("Please enter a message to schedule."));
       return;
     }
@@ -88,8 +91,8 @@ export function ScheduleComposePopover({
         body: JSON.stringify({
           text: text.trim(),
           scheduledAt,
-          attachments,
-          continueFromBreakpoint,
+          attachments: hasAttachments ? attachments : undefined,
+          continueFromBreakpoint: effectiveContinue,
           preventSleep,
         }),
       });
@@ -142,8 +145,20 @@ export function ScheduleComposePopover({
         rows={2}
         value={text}
         onChange={(e) => setText(e.target.value)}
-        placeholder={t("Message to send when the time arrives…")}
+        placeholder={
+          continueFromBreakpoint
+            ? t("Leave empty to continue from breakpoint, or type a new message…")
+            : hasAttachments
+              ? t("Optional message to send with attached files…")
+              : t("Message to send when the time arrives…")
+        }
       />
+      {hasAttachments ? (
+        <div className="schedule-popover-note">
+          <i className="ph ph-paperclip" aria-hidden="true" />{" "}
+          {attachments!.map((p) => p.split(/[\\/]/).pop() || p).join(", ")}
+        </div>
+      ) : null}
       <label className="schedule-sleep-toggle">
         <input
           type="checkbox"
@@ -170,7 +185,11 @@ export function ScheduleComposePopover({
   );
 }
 
-export function ScheduledCards({ onRestoreText }: { onRestoreText?: (text: string) => void }) {
+export function ScheduledCards({
+  onRestoreDraft,
+}: {
+  onRestoreDraft?: (text: string, attachments?: string[]) => void;
+}) {
   const conversation = useConversationContext();
   const items = conversation.scheduledMessages;
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -247,6 +266,11 @@ export function ScheduledCards({ onRestoreText }: { onRestoreText?: (text: strin
                   type="text"
                   className="schedule-inline-input"
                   value={editText}
+                  placeholder={
+                    item.continueFromBreakpoint
+                      ? t("Leave empty to continue from breakpoint, or type a new message…")
+                      : undefined
+                  }
                   onChange={(e) => setEditText(e.target.value)}
                 />
                 <div className="schedule-popover-actions">
@@ -275,19 +299,24 @@ export function ScheduledCards({ onRestoreText }: { onRestoreText?: (text: strin
                     ? t("Not sent ({reason})", { reason: item.errorReason || t("delivery failed") })
                     : t("Send {time}", { time: timeLabel })}
                 </span>
-                <span className="queued-prompt-text" data-tip={item.text}>
-                  {item.text || t("Continue where we left off.")}
+                <span className="queued-prompt-text" data-tip={item.text || undefined}>
+                  {item.text ||
+                    (item.continueFromBreakpoint
+                      ? t("Continue from breakpoint")
+                      : t("{count} attachment(s)", { count: item.attachments?.length ?? 0 }))}
+                  {item.attachments?.length && item.text
+                    ? ` (+${item.attachments.length})` : ""}
                 </span>
                 {item.status === "delivering" ? (
                   <span role="status">{t("Sending…")}</span>
                 ) : isFailed ? (
                   <>
-                    {onRestoreText && item.text ? (
+                    {onRestoreDraft && (item.text || item.attachments?.length) ? (
                       <button
                         type="button"
                         className="queued-prompt-action"
                         onClick={() => {
-                          onRestoreText(item.text);
+                          onRestoreDraft(item.text, item.attachments);
                           void cancelItem(item.id);
                         }}
                       >

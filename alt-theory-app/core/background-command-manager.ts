@@ -408,6 +408,15 @@ export class BackgroundCommandManager {
     return record ? this.cloneSnapshot(record) : undefined;
   }
 
+  findByToolCallId(toolCallId: string): BackgroundCommandSnapshot | undefined {
+    for (const record of this.records.values()) {
+      if (record.snapshot.toolCallId === toolCallId) {
+        return this.cloneSnapshot(record);
+      }
+    }
+    return undefined;
+  }
+
   activeCount(sessionId?: string): number {
     let count = 0;
     for (const record of this.records.values()) {
@@ -546,6 +555,15 @@ export class BackgroundCommandManager {
     return { snapshot: this.cloneSnapshot(record), slice };
   }
 
+  async stopSession(sessionId: string): Promise<number> {
+    const running = Array.from(this.records.values()).filter(
+      (r) => r.snapshot.sessionId === sessionId && r.snapshot.status === "running",
+    );
+    if (running.length === 0) return 0;
+    await Promise.allSettled(running.map((r) => this.stop(r.snapshot.id)));
+    return running.length;
+  }
+
   async shutdownAll(): Promise<void> {
     const running = Array.from(this.records.values()).filter((r) => r.snapshot.status === "running");
     if (running.length === 0) return;
@@ -557,6 +575,15 @@ export class BackgroundCommandManager {
       Promise.allSettled(running.map((r) => r.donePromise)),
       new Promise<void>((resolve) => setTimeout(resolve, 4000)),
     ]);
+    const endedAt = Date.now();
+    for (const record of running) {
+      if (record.snapshot.status === "running") {
+        record.snapshot.status = "stopped";
+        record.snapshot.endedAt = endedAt;
+        record.snapshot.updatedAt = endedAt;
+        this.emit({ type: "completed", command: this.cloneSnapshot(record) });
+      }
+    }
   }
 }
 
@@ -589,20 +616,41 @@ function formatDuration(startedAt: number, endedAt?: number): string {
   return `${sec.toFixed(1)}s`;
 }
 
+export interface CommandManageToolOptions {
+  /**
+   * Session access predicate aligned with agent management relationships:
+   * defaults to own session only, and allows lead agents to inspect/stop
+   * commands belonging to their delegated subagents.
+   */
+  canManageSession?: (targetSessionId: string) => boolean;
+}
+
 export function createCommandManageTool(
   manager: BackgroundCommandManager,
   sessionId: string,
+  options: CommandManageToolOptions = {},
 ): ToolDefinition<typeof commandManageSchema, Record<string, unknown>> {
+  const canAccess = (targetSessionId: string): boolean =>
+    targetSessionId === sessionId || options.canManageSession?.(targetSessionId) === true;
+
+  const requireAccessibleCommand = (commandId: string): BackgroundCommandSnapshot => {
+    const snap = manager.get(commandId);
+    if (!snap || !canAccess(snap.sessionId)) {
+      throw new Error(`Unknown background command: ${commandId}`);
+    }
+    return snap;
+  };
+
   return {
     name: COMMAND_MANAGE_TOOL,
     label: "Manage background command",
     description:
-      "Inspect, read incremental output from, wait for, or stop background shell commands started in this conversation.",
+      "Inspect, read incremental output from, wait for, or stop background shell commands started in this conversation (or its delegated subagents).",
     promptSnippet: "Check status, read output, wait for, or stop background commands",
     parameters: commandManageSchema,
     async execute(_toolCallId, params, signal) {
       if (params.action === "list") {
-        const items = manager.list(sessionId);
+        const items = manager.list().filter((item) => canAccess(item.sessionId));
         if (items.length === 0) {
           return {
             content: [{ type: "text", text: "No background commands in this conversation." }],
@@ -611,7 +659,8 @@ export function createCommandManageTool(
         }
         const lines = items.map((item) => {
           const exitPart = item.exitCode !== undefined && item.exitCode !== null ? ` exit=${item.exitCode}` : "";
-          return `- ${item.id} [${item.status}${exitPart}, ${formatDuration(item.startedAt, item.endedAt)}] ${item.command}`;
+          const sessionPart = item.sessionId !== sessionId ? ` session=${item.sessionId}` : "";
+          return `- ${item.id} [${item.status}${exitPart}${sessionPart}, ${formatDuration(item.startedAt, item.endedAt)}] ${item.command}`;
         });
         return {
           content: [{ type: "text", text: lines.join("\n") }],
@@ -625,8 +674,7 @@ export function createCommandManageTool(
       }
 
       if (params.action === "status") {
-        const snap = manager.get(commandId);
-        if (!snap) throw new Error(`Unknown background command: ${commandId}`);
+        const snap = requireAccessibleCommand(commandId);
         const exitPart = snap.exitCode !== undefined && snap.exitCode !== null ? `\nExit code: ${snap.exitCode}` : "";
         const errPart = snap.error ? `\nError: ${snap.error}` : "";
         const preview = snap.lastLine ? `\nLatest output: ${snap.lastLine}` : "";
@@ -640,6 +688,7 @@ export function createCommandManageTool(
       }
 
       if (params.action === "output") {
+        requireAccessibleCommand(commandId);
         const slice = manager.readOutput(commandId, {
           offset: params.offset,
           maxBytes: params.maxBytes,
@@ -655,6 +704,7 @@ export function createCommandManageTool(
       }
 
       if (params.action === "wait") {
+        requireAccessibleCommand(commandId);
         const res = await manager.wait(commandId, { waitMs: params.waitMs, signal });
         if (!res) throw new Error(`Unknown background command: ${commandId}`);
         const { snapshot, slice } = res;
@@ -667,6 +717,7 @@ export function createCommandManageTool(
       }
 
       if (params.action === "stop") {
+        requireAccessibleCommand(commandId);
         const res = await manager.stop(commandId);
         if (!res) throw new Error(`Unknown background command: ${commandId}`);
         const { snapshot, slice } = res;

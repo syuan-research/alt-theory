@@ -45,20 +45,88 @@ const KIND_PATTERNS: Array<[FailureKind, RegExp]> = [
 const QUOTA_EXHAUSTION_RE =
   /\b(?:insufficient[_ ]quota|quota[_ ]exceeded|quota exhausted|exceeded your (?:(?:current|daily|weekly|monthly|plan|api) )?quota|usage limit|weekly limit|daily limit|monthly limit|plan limit|spend limit|billing hard limit|credit balance (?:is )?too low|out of credits|reached your (?:usage|message|token|plan) limit|hit your (?:usage|message|token|plan) limit)\b|額度已用完|额度已用完|配额已用尽|配額已用盡/i;
 
-const ISO_TIMESTAMP_RE =
-  /\b(20\d{2}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)\b/;
+const RESET_ISO_TIMESTAMP_RE =
+  /(?:(?:reset(?:s|ting)?|available|try again|retry|resumes?|until|after)\s*(?:at|after|on|:)?\s*|(?:reset[_ -]?(?:at|time)|retry[_ -]?after|available[_ -]?at)["']?\s*[:=]\s*["']?)(20\d{2}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)/i;
 
 const RESET_IN_DURATION_RE =
   /(?:reset(?:s|ting)?|available|try again|retry)\s+(?:in|after)\s+(?:(\d+)\s*(?:days?|d)\s*)?(?:(\d+)\s*(?:hours?|hrs?|h)\s*)?(?:(\d+)\s*(?:minutes?|mins?|m))?/i;
 
 const RESET_AT_TIME_RE =
-  /(?:reset(?:s|ting)?|available|try again)\s+(?:at|after)\s+(\d{1,2}):(\d{2})(?:\s*(am|pm))?/i;
+  /(?:reset(?:s|ting)?|available|try again|retry|resumes?)\s+(?:at|after)\s+(\d{1,2}):(\d{2})(?:\s*(am|pm))?(?:\s*(UTC|GMT|Z|PST|PDT|PT|MST|MDT|MT|CST|CDT|CT|EST|EDT|ET|JST|HKT|SGT|CET|CEST|BST|IST|[+-]\d{2}:?\d{2}))?/i;
+
+const FIXED_TZ_OFFSET_MINUTES: Record<string, number> = {
+  UTC: 0,
+  GMT: 0,
+  Z: 0,
+  EST: -300,
+  EDT: -240,
+  CST: -360,
+  CDT: -300,
+  MST: -420,
+  MDT: -360,
+  PST: -480,
+  PDT: -420,
+  JST: 540,
+  HKT: 480,
+  SGT: 480,
+  CET: 60,
+  CEST: 120,
+  BST: 60,
+  IST: 330,
+};
+
+const DST_TZ_IANA: Record<string, string> = {
+  PT: "America/Los_Angeles",
+  MT: "America/Denver",
+  CT: "America/Chicago",
+  ET: "America/New_York",
+};
+
+function parseTimezoneOffsetMinutes(token: string | undefined, nowMs: number): number | null {
+  if (!token) return null;
+  const upper = token.trim().toUpperCase();
+  if (upper in FIXED_TZ_OFFSET_MINUTES) return FIXED_TZ_OFFSET_MINUTES[upper];
+
+  const offsetMatch = upper.match(/^([+-])(\d{2}):?(\d{2})$/);
+  if (offsetMatch) {
+    const sign = offsetMatch[1] === "-" ? -1 : 1;
+    const hours = Number(offsetMatch[2]);
+    const mins = Number(offsetMatch[3]);
+    if (hours <= 14 && mins < 60) return sign * (hours * 60 + mins);
+    return null;
+  }
+
+  const iana = DST_TZ_IANA[upper];
+  if (iana) {
+    try {
+      const parts = new Intl.DateTimeFormat("en-US", {
+        timeZone: iana,
+        timeZoneName: "shortOffset",
+      }).formatToParts(new Date(nowMs));
+      const tzName = parts.find((p) => p.type === "timeZoneName")?.value ?? "";
+      const m = tzName.match(/^GMT([+-])(\d{1,2})(?::(\d{2}))?$/);
+      if (m) {
+        const sign = m[1] === "-" ? -1 : 1;
+        return sign * (Number(m[2]) * 60 + Number(m[3] ?? 0));
+      }
+      if (tzName === "GMT") return 0;
+    } catch {
+      // Fallback if Intl timezone lookup is unavailable.
+    }
+  }
+  return null;
+}
 
 const RETRYABLE = new Set<FailureKind>(["network", "rate-limit", "provider"]);
 
 /** Classify producer text. Interruption is never read from text (see run finalizers). */
 export function failureKind(message: string): FailureKind {
-  return KIND_PATTERNS.find(([, pattern]) => pattern.test(message))?.[0] ?? "unknown";
+  const matched = KIND_PATTERNS.find(([, pattern]) => pattern.test(message))?.[0] ?? "unknown";
+  // Provider quota/billing errors sometimes arrive with HTTP 403/402; keep failureKind aligned with quotaExhausted.
+  if (matched !== "network" && matched !== "auth-refresh" && isQuotaExhaustionMessage(message)) {
+    return "rate-limit";
+  }
+  return matched;
 }
 
 /** Detect whether a failure message carries concrete quota exhaustion evidence (distinct from ordinary 429). */
@@ -71,10 +139,10 @@ export function isQuotaExhaustionMessage(message: string): boolean {
  * Returns null if no reliable reset time can be determined.
  */
 export function parseQuotaResetAt(message: string, nowMs = Date.now()): string | null {
-  const isoMatch = message.match(ISO_TIMESTAMP_RE);
+  const isoMatch = message.match(RESET_ISO_TIMESTAMP_RE);
   if (isoMatch) {
     const parsed = Date.parse(isoMatch[1]);
-    if (Number.isFinite(parsed) && parsed > nowMs - 60_000) {
+    if (Number.isFinite(parsed) && parsed > nowMs - 60_000 && parsed <= nowMs + 31 * 24 * 60 * 60_000) {
       return new Date(parsed).toISOString();
     }
   }
@@ -96,9 +164,29 @@ export function parseQuotaResetAt(message: string, nowMs = Date.now()): string |
     let hour = Number(atMatch[1]);
     const minute = Number(atMatch[2]);
     const meridiem = atMatch[3]?.toLowerCase();
+    const tzToken = atMatch[4];
     if (meridiem === "pm" && hour < 12) hour += 12;
     if (meridiem === "am" && hour === 12) hour = 0;
     if (hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59) {
+      const tzOffsetMinutes = parseTimezoneOffsetMinutes(tzToken, nowMs);
+      if (tzOffsetMinutes !== null) {
+        const offsetMs = tzOffsetMinutes * 60_000;
+        const shiftedNow = new Date(nowMs + offsetMs);
+        const targetShiftedMs = Date.UTC(
+          shiftedNow.getUTCFullYear(),
+          shiftedNow.getUTCMonth(),
+          shiftedNow.getUTCDate(),
+          hour,
+          minute,
+          0,
+          0,
+        );
+        let candidateMs = targetShiftedMs - offsetMs;
+        if (candidateMs <= nowMs) {
+          candidateMs += 24 * 60 * 60_000;
+        }
+        return new Date(candidateMs).toISOString();
+      }
       const candidate = new Date(nowMs);
       candidate.setSeconds(0, 0);
       candidate.setHours(hour, minute, 0, 0);

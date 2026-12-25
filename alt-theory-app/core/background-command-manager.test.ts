@@ -325,11 +325,148 @@ test("WP3: PTC (codemode) launches managed background command, script exits firs
       const fullSlice = manager.readOutput(commandId, { offset: 0 });
       assert.ok(fullSlice);
       assert.match(fullSlice.output, /ptc-finished/);
+
+      // P2-1: verify findByToolCallId resolves the PTC nested call's backgroundCommandId
+      assert.ok(snapAfterScript.toolCallId, "PTC nested shell command should carry toolCallId");
+      const found = manager.findByToolCallId(snapAfterScript.toolCallId!);
+      assert.equal(found?.id, commandId);
     } finally {
       created.session.dispose();
     }
   } finally {
     await manager.shutdownAll();
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("P1-3 & P1-4: command_manage enforces session/subagent scope and stopSession isolates cleanup", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "alt-bg-scope-"));
+  const manager = new BackgroundCommandManager({ tempDir: dir });
+
+  const makeLongOps = () => ({
+    exec: async (_command: string, _cwd: string, options: any) => {
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(resolve, 10_000);
+        options.signal?.addEventListener("abort", () => {
+          clearTimeout(timer);
+          reject(new Error("aborted"));
+        }, { once: true });
+      });
+      return { exitCode: 0 };
+    },
+  });
+
+  try {
+    const subRes = await manager.startCommand({
+      sessionId: "sub-1",
+      shell: "bash",
+      command: "sleep 10",
+      effectiveCommand: "sleep 10",
+      cwd: dir,
+      operations: makeLongOps(),
+      yieldMs: 30,
+    });
+    const otherRes = await manager.startCommand({
+      sessionId: "other-session",
+      shell: "bash",
+      command: "sleep 10",
+      effectiveCommand: "sleep 10",
+      cwd: dir,
+      operations: makeLongOps(),
+      yieldMs: 30,
+    });
+
+    const leadTool = createCommandManageTool(manager, "lead-1", {
+      canManageSession: (target) => target === "sub-1",
+    });
+    const unrelatedTool = createCommandManageTool(manager, "unrelated-1");
+
+    // Lead can list and inspect its delegated subagent's command, but NOT unrelated-session
+    const listed = await leadTool.execute("c1", { action: "list" }, undefined, undefined, {} as never);
+    assert.match(textOf(listed as any), new RegExp(subRes.snapshot.id));
+    assert.doesNotMatch(textOf(listed as any), new RegExp(otherRes.snapshot.id));
+
+    await assert.rejects(
+      () => leadTool.execute("c2", { action: "status", commandId: otherRes.snapshot.id }, undefined, undefined, {} as never),
+      /Unknown background command/,
+    );
+    await assert.rejects(
+      () => unrelatedTool.execute("c3", { action: "stop", commandId: subRes.snapshot.id }, undefined, undefined, {} as never),
+      /Unknown background command/,
+    );
+
+    // Lead CAN stop its delegated subagent's command
+    const stopped = await leadTool.execute("c4", { action: "stop", commandId: subRes.snapshot.id }, undefined, undefined, {} as never);
+    assert.match(textOf(stopped as any), /Stopped command/);
+    assert.equal(manager.get(subRes.snapshot.id)?.status, "stopped");
+    assert.equal(manager.get(otherRes.snapshot.id)?.status, "running");
+
+    // stopSession stops only other-session
+    const stoppedCount = await manager.stopSession("other-session");
+    assert.equal(stoppedCount, 1);
+    assert.equal(manager.get(otherRes.snapshot.id)?.status, "stopped");
+  } finally {
+    await manager.shutdownAll();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("P1-5: shutdownAll genuinely terminates live OS child process tree", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "alt-bg-killtree-"));
+  const manager = new BackgroundCommandManager({ tempDir: dir });
+  try {
+    const shell = process.platform === "win32" ? ({ tool: "powershell" } as const) : ({ tool: "bash" } as const);
+    const tool = createSessionShellTool(dir, shell, undefined, {
+      backgroundCommands: manager,
+      sessionId: "sess-killtree",
+      defaultYieldMs: 400,
+    });
+
+    const cmd = process.platform === "win32"
+      ? `Write-Output "SHELL_PID=$PID"; Start-Sleep -Seconds 30`
+      : `echo "SHELL_PID=$$"; sleep 30`;
+
+    const res = await tool.execute("tc-killtree", { command: cmd, yieldMs: 400 }, undefined, undefined, {} as never);
+    const commandId = extractCommandId(textOf(res as any));
+
+    // Wait up to 4s until SHELL_PID appears in output
+    let shellPid: number | null = null;
+    for (let i = 0; i < 40; i++) {
+      const slice = manager.readOutput(commandId, { offset: 0 });
+      const m = slice?.output.match(/SHELL_PID=(\d+)/);
+      if (m) {
+        shellPid = Number(m[1]);
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.ok(shellPid && shellPid > 0, "Expected spawned shell process to emit SHELL_PID");
+
+    // Verify OS process is genuinely alive before shutdownAll
+    assert.doesNotThrow(() => process.kill(shellPid!, 0));
+
+    await manager.shutdownAll();
+    assert.equal(manager.activeCount(), 0);
+    assert.equal(manager.get(commandId)?.status, "stopped");
+
+    // Verify OS process is genuinely terminated (not just task status flipped)
+    let alive = true;
+    for (let i = 0; i < 20; i++) {
+      try {
+        process.kill(shellPid!, 0);
+        await new Promise((r) => setTimeout(r, 100));
+      } catch {
+        alive = false;
+        break;
+      }
+    }
+    assert.equal(alive, false, `Shell process ${shellPid} must be terminated after shutdownAll()`);
+  } finally {
+    await manager.shutdownAll();
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    } catch {
+      // Ignore transient Windows directory lock after force-killing child tree.
+    }
   }
 });

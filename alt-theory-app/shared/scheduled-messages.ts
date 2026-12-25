@@ -14,6 +14,8 @@ export interface ScheduledMessageRecord {
   attachments?: string[];
   /** Continue from the conversation's stopped breakpoint instead of resending an earlier prompt. */
   continueFromBreakpoint?: boolean;
+  /** Lightweight runId snapshot of the breakpoint targeted at schedule creation time. */
+  targetRunId?: string;
   /** Opt-in: request Electron powerSaveBlocker('prevent-app-suspension') while pending. */
   preventSleep?: boolean;
   status: ScheduledMessageStatus;
@@ -29,6 +31,7 @@ export interface CreateScheduledMessageInput {
   text: string;
   attachments?: string[];
   continueFromBreakpoint?: boolean;
+  targetRunId?: string;
   preventSleep?: boolean;
 }
 
