@@ -580,6 +580,11 @@ export function Composer({ variant, placement = "center" }: {
                     sessionId={conv.sessionId}
                     open={menu === "guidance"}
                     onToggle={() => toggle("guidance")}
+                    canGenerateSuggestion={suggestionState.canGenerate}
+                    onGenerateSuggestion={() => {
+                      setMenu(null);
+                      suggestionState.generate();
+                    }}
                   />
                 </>
               ),

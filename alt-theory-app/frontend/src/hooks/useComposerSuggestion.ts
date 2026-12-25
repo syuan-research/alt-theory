@@ -1,11 +1,24 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import type { TranscriptMessage } from "@/api/types";
-import {
-  fetchComposerSuggestion,
-  type ComposerSuggestionPreferences,
-  type ComposerSuggestionUsage,
+import type {
+  ComposerSuggestionPreferences,
+  ComposerSuggestionUsage,
 } from "@/api/suggestions";
 import { currentLang } from "@/i18n";
+import {
+  abortSessionSuggestion,
+  acceptSuggestionRecord,
+  dismissSuggestionRecord,
+  evaluateAutoSuggestionEligibility,
+  getInFlightSuggestion,
+  getSuggestionRecord,
+  getSuggestionStoreVersion,
+  getSuggestionUsage,
+  isReplyManuallyVisible,
+  markSessionTurnCompleted,
+  startSuggestionRequest,
+  subscribeSuggestionStore,
+} from "@/lib/composerSuggestionStore";
 
 export interface UseComposerSuggestionOptions {
   sessionId: string | null;
@@ -24,105 +37,15 @@ export interface ComposerSuggestionState {
   suggestion: string | null;
   refreshing: boolean;
   usage: ComposerSuggestionUsage | null;
+  /** Whether the user can manually trigger "Generate next-step suggestion" right now. */
+  canGenerate: boolean;
+  generate: () => void;
   refresh: () => void;
   dismiss: () => void;
   markAccepted: () => void;
 }
 
 const MAX_AVOID_HISTORY = 6;
-const MAX_CACHED_SUGGESTIONS = 50;
-
-/**
- * Lightweight in-memory state (no persistence) scoped to the running app session:
- * - cachedSuggestions: remembers already-fetched suggestion per (sessionId:replyId)
- *   so switching back and forth between conversations displays it without re-fetching.
- * - pendingAutoTrigger: armed strictly when a live run_completed event finishes a reply,
- *   and consumed at most once when the composer is idle.
- */
-const cachedSuggestions = new Map<string, string>();
-const pendingAutoTrigger = new Map<string, string>();
-
-function rememberSuggestion(replyIdentity: string, text: string | null): void {
-  if (!text) {
-    cachedSuggestions.delete(replyIdentity);
-    return;
-  }
-  if (cachedSuggestions.has(replyIdentity)) cachedSuggestions.delete(replyIdentity);
-  cachedSuggestions.set(replyIdentity, text);
-  if (cachedSuggestions.size > MAX_CACHED_SUGGESTIONS) {
-    const oldest = cachedSuggestions.keys().next().value;
-    if (oldest !== undefined) cachedSuggestions.delete(oldest);
-  }
-}
-
-/** Pure helper exported for unit testing the auto-trigger & history-switch state machine. */
-export function evaluateSuggestionTrigger(state: {
-  sessionId: string | null;
-  latestReplyId: string | null;
-  completedRunCount: number;
-  prevCompletedRunCount: number;
-  enabled: boolean;
-  composerIdle: boolean;
-  isRunning: boolean;
-  hasPendingApproval: boolean;
-  hasPendingQuestion: boolean;
-}): { shouldAutoFetch: boolean; cached: string | null } {
-  const {
-    sessionId,
-    latestReplyId,
-    completedRunCount,
-    prevCompletedRunCount,
-    enabled,
-    composerIdle,
-    isRunning,
-    hasPendingApproval,
-    hasPendingQuestion,
-  } = state;
-
-  if (sessionId && isRunning) {
-    pendingAutoTrigger.delete(sessionId);
-  }
-
-  // Only a newly observed live run_completed arms automatic sampling.
-  if (
-    completedRunCount > prevCompletedRunCount &&
-    sessionId &&
-    latestReplyId &&
-    !isRunning &&
-    !hasPendingApproval &&
-    !hasPendingQuestion
-  ) {
-    pendingAutoTrigger.set(sessionId, latestReplyId);
-  }
-
-  const replyIdentity = sessionId && latestReplyId ? `${sessionId}:${latestReplyId}` : null;
-  const cached = replyIdentity ? (cachedSuggestions.get(replyIdentity) ?? null) : null;
-
-  if (
-    enabled &&
-    composerIdle &&
-    !isRunning &&
-    !hasPendingApproval &&
-    !hasPendingQuestion &&
-    sessionId &&
-    latestReplyId &&
-    pendingAutoTrigger.get(sessionId) === latestReplyId
-  ) {
-    pendingAutoTrigger.delete(sessionId);
-    return { shouldAutoFetch: true, cached };
-  }
-
-  return { shouldAutoFetch: false, cached };
-}
-
-export function recordCachedSuggestion(sessionId: string, replyId: string, text: string | null): void {
-  rememberSuggestion(`${sessionId}:${replyId}`, text);
-}
-
-export function resetComposerSuggestionCacheForTests(): void {
-  cachedSuggestions.clear();
-  pendingAutoTrigger.clear();
-}
 
 export function findLatestEligibleReplyId(messages: TranscriptMessage[]): string | null {
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -151,167 +74,137 @@ export function useComposerSuggestion({
   const latestReplyId = useMemo(() => findLatestEligibleReplyId(messages), [messages]);
   const replyIdentity = sessionId && latestReplyId ? `${sessionId}:${latestReplyId}` : null;
 
-  const [suggestion, setSuggestion] = useState<string | null>(() =>
-    replyIdentity ? (cachedSuggestions.get(replyIdentity) ?? null) : null,
+  // Subscribe to cross-session suggestion store so background completions & in-flight
+  // requests that finish while switched away immediately reflect on return.
+  const storeVersion = useSyncExternalStore(
+    subscribeSuggestionStore,
+    getSuggestionStoreVersion,
+    getSuggestionStoreVersion,
   );
-  const [refreshing, setRefreshing] = useState(false);
-  const [usage, setUsage] = useState<ComposerSuggestionUsage | null>(null);
 
-  const abortRef = useRef<AbortController | null>(null);
-  const seqRef = useRef(0);
   const avoidRef = useRef<string[]>([]);
   const lastReplyIdentityRef = useRef<string | null>(replyIdentity);
   const prevCompletedRunRef = useRef(completedRunCount);
 
-  const cancelInFlight = useCallback(() => {
-    seqRef.current += 1;
-    if (abortRef.current) {
-      abortRef.current.abort();
-      abortRef.current = null;
-    }
-    setRefreshing(false);
-  }, []);
-
-  // On session switch or reply change, restore any in-memory cached suggestion
-  // without issuing a new request.
   useEffect(() => {
     if (lastReplyIdentityRef.current === replyIdentity) return;
     lastReplyIdentityRef.current = replyIdentity;
-    cancelInFlight();
     avoidRef.current = [];
-    setSuggestion(replyIdentity ? (cachedSuggestions.get(replyIdentity) ?? null) : null);
-    setUsage(null);
-  }, [replyIdentity, cancelInFlight]);
+  }, [replyIdentity]);
 
-  // Stop in-flight requests and hide suggestion when disabled, running, or awaiting user decision.
+  // If the current session starts a new run, abort any stale in-flight request for *this*
+  // session only (never on conversation switch or unmount).
   useEffect(() => {
-    if (!enabled || isRunning || hasPendingApproval || hasPendingQuestion) {
-      cancelInFlight();
-      if (sessionId && isRunning) pendingAutoTrigger.delete(sessionId);
-      if (!enabled || isRunning) setSuggestion(null);
+    if (sessionId && isRunning) {
+      abortSessionSuggestion(sessionId);
     }
-  }, [enabled, isRunning, hasPendingApproval, hasPendingQuestion, sessionId, cancelInFlight]);
+  }, [sessionId, isRunning]);
 
-  // Clean up on unmount.
-  useEffect(() => cancelInFlight, [cancelInFlight]);
-
-  const requestSuggestion = useCallback(
-    (avoid: string[], isManualRefresh: boolean) => {
-      if (!sessionId || !latestReplyId || !enabled || isRunning || hasPendingApproval || hasPendingQuestion) return;
-      cancelInFlight();
-      const seq = seqRef.current;
-      const controller = new AbortController();
-      abortRef.current = controller;
-      if (isManualRefresh) setRefreshing(true);
-
-      const targetIdentity = `${sessionId}:${latestReplyId}`;
-      fetchComposerSuggestion(
-        sessionId,
-        {
-          sourceReplyId: latestReplyId,
-          preferences,
-          avoid,
-          lang: currentLang(),
-        },
-        controller.signal,
-      )
-        .then((res) => {
-          if (seqRef.current !== seq || controller.signal.aborted) return;
-          if (res.sourceReplyId && res.sourceReplyId !== latestReplyId) return;
-          const nextText = res.suggestion ?? null;
-          rememberSuggestion(targetIdentity, nextText);
-          setUsage(res.usage ?? null);
-          setSuggestion(nextText);
-          setRefreshing(false);
-        })
-        .catch(() => {
-          if (seqRef.current !== seq || controller.signal.aborted) return;
-          if (isManualRefresh) setRefreshing(false);
-        });
-    },
-    [sessionId, latestReplyId, enabled, isRunning, hasPendingApproval, hasPendingQuestion, preferences, cancelInFlight],
-  );
-
-  // Automatic prediction fires ONLY after a live run_completed event, once when idle.
+  // Arm auto-suggestion on live run_completed (complements global session_activity
+  // running -> idle for background completions).
   useEffect(() => {
     const prevCount = prevCompletedRunRef.current;
     prevCompletedRunRef.current = completedRunCount;
-
-    const decision = evaluateSuggestionTrigger({
-      sessionId,
-      latestReplyId,
-      completedRunCount,
-      prevCompletedRunCount: prevCount,
-      enabled,
-      composerIdle,
-      isRunning,
-      hasPendingApproval,
-      hasPendingQuestion,
-    });
-
-    if (decision.shouldAutoFetch) {
-      requestSuggestion([], false);
+    if (completedRunCount > prevCount && sessionId && !isRunning) {
+      markSessionTurnCompleted(sessionId);
     }
-  }, [
-    sessionId,
-    latestReplyId,
-    completedRunCount,
-    enabled,
-    composerIdle,
-    isRunning,
-    hasPendingApproval,
-    hasPendingQuestion,
-    requestSuggestion,
-  ]);
+  }, [completedRunCount, sessionId, isRunning]);
 
-  const refresh = useCallback(() => {
+  // Auto-trigger when this session completed a turn (foreground or background),
+  // auto-suggestions are enabled, composer is idle, and this reply has no prior record.
+  useEffect(() => {
     if (
-      !enabled ||
-      !composerIdle ||
-      isRunning ||
-      hasPendingApproval ||
-      hasPendingQuestion ||
-      !sessionId ||
-      !latestReplyId
+      !evaluateAutoSuggestionEligibility({
+        sessionId,
+        latestReplyId,
+        enabled,
+        composerIdle,
+        isRunning,
+        hasPendingApproval,
+        hasPendingQuestion,
+      })
     ) {
       return;
     }
-    const nextAvoid = suggestion
-      ? [...avoidRef.current.filter((item) => item !== suggestion), suggestion].slice(-MAX_AVOID_HISTORY)
-      : [...avoidRef.current];
-    avoidRef.current = nextAvoid;
-    requestSuggestion(nextAvoid, true);
+    if (!sessionId || !latestReplyId) return;
+    void startSuggestionRequest({
+      sessionId,
+      replyId: latestReplyId,
+      preferences,
+      avoid: [],
+      lang: currentLang(),
+      manual: false,
+    });
   }, [
+    storeVersion,
+    sessionId,
+    latestReplyId,
     enabled,
     composerIdle,
     isRunning,
     hasPendingApproval,
     hasPendingQuestion,
-    sessionId,
-    latestReplyId,
-    suggestion,
-    requestSuggestion,
+    preferences,
   ]);
 
+  const record = sessionId && latestReplyId ? getSuggestionRecord(sessionId, latestReplyId) : null;
+  const inFlight = sessionId && latestReplyId ? getInFlightSuggestion(sessionId, latestReplyId) : null;
+  const usage = sessionId && latestReplyId ? getSuggestionUsage(sessionId, latestReplyId) : null;
+  const manualVisible = sessionId && latestReplyId ? isReplyManuallyVisible(sessionId, latestReplyId) : false;
+
+  const readySuggestion = record?.status === "ready" ? (record.suggestion ?? null) : null;
+  const canManualInvoke = Boolean(
+    sessionId &&
+      latestReplyId &&
+      composerIdle &&
+      !isRunning &&
+      !hasPendingApproval &&
+      !hasPendingQuestion,
+  );
+
+  // Manual invocation is independent of the global auto-suggestion toggle (`enabled`),
+  // historical status, and prior dismiss/accept records.
+  const generate = useCallback(() => {
+    if (!canManualInvoke || !sessionId || !latestReplyId) return;
+    const nextAvoid = readySuggestion
+      ? [...avoidRef.current.filter((item) => item !== readySuggestion), readySuggestion].slice(-MAX_AVOID_HISTORY)
+      : [...avoidRef.current];
+    avoidRef.current = nextAvoid;
+    void startSuggestionRequest({
+      sessionId,
+      replyId: latestReplyId,
+      preferences,
+      avoid: nextAvoid,
+      lang: currentLang(),
+      manual: true,
+    });
+  }, [canManualInvoke, sessionId, latestReplyId, readySuggestion, preferences]);
+
+  const refresh = generate;
+
   const dismiss = useCallback(() => {
-    cancelInFlight();
-    setSuggestion(null);
-    if (replyIdentity) cachedSuggestions.delete(replyIdentity);
-    if (sessionId) pendingAutoTrigger.delete(sessionId);
-  }, [cancelInFlight, replyIdentity, sessionId]);
+    if (!sessionId || !latestReplyId) return;
+    dismissSuggestionRecord(sessionId, latestReplyId);
+  }, [sessionId, latestReplyId]);
 
   const markAccepted = useCallback(() => {
-    cancelInFlight();
-    setSuggestion(null);
-    if (replyIdentity) cachedSuggestions.delete(replyIdentity);
-    if (sessionId) pendingAutoTrigger.delete(sessionId);
-  }, [cancelInFlight, replyIdentity, sessionId]);
+    if (!sessionId || !latestReplyId) return;
+    acceptSuggestionRecord(sessionId, latestReplyId);
+  }, [sessionId, latestReplyId]);
 
-  const visible = enabled && composerIdle && !isRunning && !hasPendingApproval && !hasPendingQuestion;
+  const visible =
+    (enabled || manualVisible) &&
+    composerIdle &&
+    !isRunning &&
+    !hasPendingApproval &&
+    !hasPendingQuestion;
+
   return {
-    suggestion: visible ? suggestion : null,
-    refreshing: visible ? refreshing : false,
+    suggestion: visible ? readySuggestion : null,
+    refreshing: visible ? Boolean(inFlight?.manual) : false,
     usage,
+    canGenerate: canManualInvoke && !inFlight,
+    generate,
     refresh,
     dismiss,
     markAccepted,

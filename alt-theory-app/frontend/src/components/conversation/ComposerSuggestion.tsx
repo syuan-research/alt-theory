@@ -32,7 +32,7 @@ export function ComposerSuggestion({
       ) : (
         <span className="composer-suggestion-loading">
           <i className="ph ph-spinner-gap spin" aria-hidden="true" />
-          <span>{t("Finding another suggestion…")}</span>
+          <span>{t("Generating suggestion…")}</span>
         </span>
       )}
       <div className="composer-suggestion-actions">

@@ -34,15 +34,19 @@ function SwitchRow({
   );
 }
 
-/** Shared settings popover for composer suggestions and proactive assistant guidance. */
+/** Shared settings popover for composer suggestions and proactive questions & suggestions. */
 export function GuidancePicker({
   sessionId,
   open,
   onToggle,
+  canGenerateSuggestion = false,
+  onGenerateSuggestion,
 }: {
   sessionId: string | null;
   open: boolean;
   onToggle: () => void;
+  canGenerateSuggestion?: boolean;
+  onGenerateSuggestion?: () => void;
 }) {
   const {
     suggestionsEnabled,
@@ -98,12 +102,23 @@ export function GuidancePicker({
               onChange={(next) => setSuggestionPreference("features", next)}
             />
           </div>
+          {onGenerateSuggestion ? (
+            <button
+              type="button"
+              className="mi guidance-action"
+              disabled={!canGenerateSuggestion}
+              onClick={onGenerateSuggestion}
+            >
+              <i className="ph ph-sparkle" aria-hidden="true" />
+              <span>{t("Generate next-step suggestion")}</span>
+            </button>
+          ) : null}
         </div>
 
         <div className="sep" />
 
         <div className="guidance-section">
-          <div className="guidance-section-head">{t("Assistant guidance")}</div>
+          <div className="guidance-section-head">{t("Proactive questions & suggestions")}</div>
           <SwitchRow
             label={t("Current conversation")}
             hint={t("Saved for this chat")}
