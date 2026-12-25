@@ -50,6 +50,7 @@ export function ScheduleComposePopover({
   initialScheduledAt,
   attachments,
   continueFromBreakpoint = false,
+  proactiveGuidance,
   title,
   onCreated,
   onClose,
@@ -59,6 +60,7 @@ export function ScheduleComposePopover({
   initialScheduledAt: number;
   attachments?: string[];
   continueFromBreakpoint?: boolean;
+  proactiveGuidance?: boolean;
   title?: string;
   onCreated: () => void;
   onClose: () => void;
@@ -93,6 +95,7 @@ export function ScheduleComposePopover({
           scheduledAt,
           attachments: hasAttachments ? attachments : undefined,
           continueFromBreakpoint: effectiveContinue,
+          ...(typeof proactiveGuidance === "boolean" ? { proactiveGuidance } : {}),
           preventSleep,
         }),
       });

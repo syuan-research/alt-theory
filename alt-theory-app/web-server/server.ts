@@ -3066,6 +3066,7 @@ function assembleAltTheoryServer(
         attachments: prepared.attachments,
         continueFromBreakpoint,
         ...(targetRunId ? { targetRunId } : {}),
+        ...(typeof body.proactiveGuidance === "boolean" ? { proactiveGuidance: body.proactiveGuidance } : {}),
         preventSleep: body.preventSleep === true,
       });
       res.status(201).json({ item });

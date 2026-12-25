@@ -16,6 +16,8 @@ export interface ScheduledMessageRecord {
   continueFromBreakpoint?: boolean;
   /** Lightweight runId snapshot of the breakpoint targeted at schedule creation time. */
   targetRunId?: string;
+  /** Proactive guidance setting captured at schedule creation time. */
+  proactiveGuidance?: boolean;
   /** Opt-in: request Electron powerSaveBlocker('prevent-app-suspension') while pending. */
   preventSleep?: boolean;
   status: ScheduledMessageStatus;
@@ -32,6 +34,7 @@ export interface CreateScheduledMessageInput {
   attachments?: string[];
   continueFromBreakpoint?: boolean;
   targetRunId?: string;
+  proactiveGuidance?: boolean;
   preventSleep?: boolean;
 }
 

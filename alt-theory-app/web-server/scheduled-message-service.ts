@@ -155,6 +155,7 @@ export class ScheduledMessageService {
       ...(input.attachments?.length ? { attachments: [...input.attachments] } : {}),
       ...(input.continueFromBreakpoint ? { continueFromBreakpoint: true } : {}),
       ...(input.continueFromBreakpoint && input.targetRunId ? { targetRunId: input.targetRunId } : {}),
+      ...(typeof input.proactiveGuidance === "boolean" ? { proactiveGuidance: input.proactiveGuidance } : {}),
       ...(input.preventSleep ? { preventSleep: true } : {}),
       status: "pending",
       createdAt: ts,

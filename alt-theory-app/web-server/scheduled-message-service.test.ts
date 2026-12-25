@@ -312,4 +312,50 @@ describe("WP 4 — ScheduledMessageService lifecycle, persistence, wake & idempo
       assert.deepEqual(delivered, [`${cont.id}:New instruction instead`]);
     });
   });
+
+  it("persists proactiveGuidance (true and false) across restarts and passes it on delivery", async () => {
+    await withTempDir(async (dir) => {
+      let clock = 2_000_000;
+      const svc1 = new ScheduledMessageService({
+        dataDir: dir,
+        now: () => clock,
+        disableTimers: true,
+        deliver: async () => {},
+      });
+
+      const onItem = svc1.create({
+        sessionId: "sess-g1",
+        scheduledAt: clock + 5_000,
+        text: "Run with guidance on",
+        proactiveGuidance: true,
+      });
+      const offItem = svc1.create({
+        sessionId: "sess-g2",
+        scheduledAt: clock + 6_000,
+        text: "Run with guidance off",
+        proactiveGuidance: false,
+      });
+      assert.equal(onItem.proactiveGuidance, true);
+      assert.equal(offItem.proactiveGuidance, false);
+      svc1.stop();
+
+      // Simulate full app restart and due delivery
+      clock += 10_000;
+      const delivered: Array<{ id: string; proactiveGuidance: boolean | undefined }> = [];
+      const svc2 = new ScheduledMessageService({
+        dataDir: dir,
+        now: () => clock,
+        disableTimers: true,
+        deliver: async (item) => {
+          delivered.push({ id: item.id, proactiveGuidance: item.proactiveGuidance });
+        },
+      });
+      await svc2.checkDue();
+      assert.deepEqual(delivered, [
+        { id: onItem.id, proactiveGuidance: true },
+        { id: offItem.id, proactiveGuidance: false },
+      ]);
+      svc2.stop();
+    });
+  });
 });

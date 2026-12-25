@@ -865,7 +865,7 @@ export class SessionService implements AgentTeamBridge, HistoryBridge, QuestionH
       if (item.targetRunId && latest.runId !== item.targetRunId) {
         throw new Error(t("Skipped scheduled continue — the original interrupted turn is no longer the latest breakpoint."));
       }
-      this.continueLatestFromBreakpoint(item.sessionId);
+      this.continueLatestFromBreakpoint(item.sessionId, item.proactiveGuidance);
       return;
     }
     const missingAttachments = (item.attachments ?? []).filter((p) => !item.text.includes(p));
@@ -878,10 +878,19 @@ export class SessionService implements AgentTeamBridge, HistoryBridge, QuestionH
         outgoingText,
         item.attachments,
         "followUp",
+        item.proactiveGuidance,
       );
       return;
     }
-    this.runPrompt(item.sessionId, outgoingText, item.attachments);
+    this.runPrompt(
+      item.sessionId,
+      outgoingText,
+      item.attachments,
+      undefined,
+      false,
+      item.proactiveGuidance,
+      true,
+    );
   }
 
   /**
@@ -2263,9 +2272,12 @@ export class SessionService implements AgentTeamBridge, HistoryBridge, QuestionH
     return latest as RunRecord & { userEntryId: string };
   }
 
-  continueLatestFromBreakpoint(sessionId: string): RunHandle {
+  continueLatestFromBreakpoint(sessionId: string, proactiveGuidance?: boolean): RunHandle {
     const managed = this.requireSession(sessionId);
     this.assertIdle(managed);
+    if (proactiveGuidance !== undefined) {
+      this.proactiveGuidanceBySession.set(sessionId, proactiveGuidance);
+    }
     const latest = this.latestContinuableRun(managed);
     if (!latest) {
       throw new Error("No incomplete latest turn is available to continue");

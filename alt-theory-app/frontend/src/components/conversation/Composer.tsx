@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useWheelScrollX } from "@/lib/useWheelScrollX";
 import { useApp, useAppLive } from "@/context/AppProvider";
-import { useDraft } from "@/lib/draft";
+import { updateDraft, useDraft } from "@/lib/draft";
 import { useConversationContext } from "@/context/ConversationContext";
 import { useShell } from "@/context/ShellContext";
 import { Grab } from "@/components/ui/Grab";
@@ -30,7 +30,7 @@ import { ConversationReferences } from "./ConversationReferences";
 import { GuidancePicker } from "./GuidancePicker";
 import { ComposerSuggestion } from "./ComposerSuggestion";
 import { useComposerSuggestion } from "@/hooks/useComposerSuggestion";
-import { useGuidancePreferences } from "@/lib/guidancePreferences";
+import { getProactiveGuidanceForConversation, useGuidancePreferences } from "@/lib/guidancePreferences";
 import { ROLE_FILE_SNAPSHOT_NAME } from "../../../../shared/role-file";
 
 type MenuKey = "model" | "role" | "kb" | "guidance" | "presetcfg" | "perm" | null;
@@ -59,12 +59,17 @@ export function Composer({ variant, placement = "center" }: {
   const [menu, setMenu] = useState<MenuKey>(null);
   const sendMenu = useContextMenu();
   const [scheduleDraft, setScheduleDraft] = useState<{
+    sessionId: string;
     initialText: string;
     initialScheduledAt: number;
     attachments?: string[];
     continueFromBreakpoint: boolean;
+    proactiveGuidance: boolean;
     title?: string;
   } | null>(null);
+  useEffect(() => {
+    setScheduleDraft((prev) => (prev && prev.sessionId !== conv.sessionId ? null : prev));
+  }, [conv.sessionId]);
   // Preset toolbar (v1.4 round 1): open state survives reloads; the active
   // press/lock state lives in AppProvider so it survives pane switches.
   // The deck's front card (set / steer / desk) survives reloads; "alt-preset-open" was its first form.
@@ -350,14 +355,17 @@ export function Composer({ variant, placement = "center" }: {
     setMenu((prev) => (prev === key ? null : key));
   };
   const openScheduleComposer = (scheduledAt: number, opts?: { continueFromBreakpoint?: boolean; title?: string }) => {
-    if (!conv.sessionId) return;
+    const sessionId = conv.sessionId;
+    if (!sessionId) return;
     const assembled = assembleDraft();
     const isContinue = Boolean(opts?.continueFromBreakpoint) && !assembled.hasContent;
     setScheduleDraft({
+      sessionId,
       initialText: isContinue ? "" : assembled.text,
       initialScheduledAt: scheduledAt,
       attachments: isContinue || assembled.attachments.length === 0 ? undefined : assembled.attachments,
       continueFromBreakpoint: isContinue,
+      proactiveGuidance: getProactiveGuidanceForConversation(sessionId),
       title: opts?.title,
     });
   };
@@ -525,23 +533,33 @@ export function Composer({ variant, placement = "center" }: {
             window.setTimeout(() => textareaRef.current?.focus(), 0);
           }}
         />
-        {scheduleDraft && conv.sessionId ? (
+        {scheduleDraft && scheduleDraft.sessionId === conv.sessionId ? (
           <ScheduleComposePopover
-            sessionId={conv.sessionId}
+            key={scheduleDraft.sessionId}
+            sessionId={scheduleDraft.sessionId}
             initialText={scheduleDraft.initialText}
             initialScheduledAt={scheduleDraft.initialScheduledAt}
             attachments={scheduleDraft.attachments}
             continueFromBreakpoint={scheduleDraft.continueFromBreakpoint}
+            proactiveGuidance={scheduleDraft.proactiveGuidance}
             title={scheduleDraft.title}
             onCreated={() => {
+              const targetSessionId = scheduleDraft.sessionId;
               const wasContinue = scheduleDraft.continueFromBreakpoint;
               const sentAttachments = scheduleDraft.attachments ?? [];
-              setScheduleDraft(null);
+              setScheduleDraft((prev) => (prev?.sessionId === targetSessionId ? null : prev));
               if (!wasContinue) {
-                conv.clearDraft(sentAttachments);
+                updateDraft(targetSessionId, (draft) => ({
+                  ...draft,
+                  text: "",
+                  attachments: draft.attachments.filter((path) => !sentAttachments.includes(path)),
+                  sessions: [],
+                }));
                 app.presetSent(presetKey);
-                setStagedPromptIds([]);
-                setExpandedPromptId(null);
+                if (conv.sessionId === targetSessionId) {
+                  setStagedPromptIds([]);
+                  setExpandedPromptId(null);
+                }
               }
             }}
             onClose={() => setScheduleDraft(null)}
