@@ -32,7 +32,7 @@ test("read-only permission swaps tools and adds its note on the live session", a
   assert.ok(readOnlyPrompt.includes("Permission: Read-only"));
   assert.deepEqual(
     [...session.getActiveToolNames()].sort(),
-    ["edit", "find", "grep", "ls", "move_to_trash", "read", "write"]
+    ["codemode", "edit", "find", "grep", "ls", "move_to_trash", "read", "write"]
   );
   const roots = [...result.manifest.writableRoots];
   assert.ok(roots.includes(result.manifest.sessionCwd));
@@ -43,13 +43,17 @@ test("read-only permission swaps tools and adds its note on the live session", a
   assert.ok(!session.systemPrompt.includes("Permission: Read-only"));
   assert.deepEqual(
     [...session.getActiveToolNames()].sort(),
-    ["bash", "edit", "move_to_trash", "read", "write"]
+    ["bash", "codemode", "edit", "move_to_trash", "read", "write"]
   );
   assert.deepEqual(result.manifest.writableRoots, roots);
 
   // And back: the switch is symmetric.
   await result.setAltMode("read-only");
-  assert.equal(session.systemPrompt, readOnlyPrompt);
+  // Pi retains active tools in registration order when re-enabling search tools.
+  const normalizedPrompt = (prompt: string) =>
+    prompt.replace(/<tools>\n((?:- [^\n]+\n)+)/, (_, tools: string) =>
+      "<tools>\n" + tools.trimEnd().split("\n").sort().join("\n") + "\n");
+  assert.equal(normalizedPrompt(session.systemPrompt), normalizedPrompt(readOnlyPrompt));
 
   // Native Pi subtracts Alt behavior; the permission still applies.
   await result.setRuntimeMode("native-pi");
@@ -57,7 +61,7 @@ test("read-only permission swaps tools and adds its note on the live session", a
   assert.match(session.systemPrompt, /Permission: Read-only/);
   assert.ok(!session.getActiveToolNames().includes("bash"));
   await result.setRuntimeMode("alt-theory");
-  assert.equal(session.systemPrompt, readOnlyPrompt);
+  assert.equal(normalizedPrompt(session.systemPrompt), normalizedPrompt(readOnlyPrompt));
 
   await session.dispose();
 });

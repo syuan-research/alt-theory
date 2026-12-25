@@ -350,6 +350,8 @@ test("subagent inherits the parent's temporary role snapshot after the source is
     });
     assert.equal(snapshot.rolePresetFile?.displayName, "draft-role.md");
     assert.equal(snapshot.savedRolePresetFile?.displayName, "draft-role.md");
+    // Dispatch returns before Pi persists the first message. Reopen a saved conversation.
+    await waitFor(() => Boolean(readSessionDetail(fixture.dataDir, spawned.sessionId)?.pi.sessionFile));
     await service.disposeAll();
 
     const resumed = createTestService(fixture);

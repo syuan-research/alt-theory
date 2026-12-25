@@ -38,9 +38,9 @@
     "build:electron:nsis": "npm run build:frontend-v6 && npm run compile:bundle && electron-builder build --win nsis --x64 --publish never"
   },
   "dependencies": {
-    "@earendil-works/pi-agent-core": "^1.6.0",
-    "@earendil-works/pi-ai": "^1.6.0",
-    "@earendil-works/pi-coding-agent": "^1.6.0",
+    "@earendil-works/pi-agent-core": "^1.11.0",
+    "@earendil-works/pi-ai": "^1.11.0",
+    "@earendil-works/pi-coding-agent": "^1.11.0",
     "dotenv": "^16.4.7",
     "express": "^5.2.1",
     "jszip": "^3.10.1",
