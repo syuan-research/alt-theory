@@ -252,6 +252,9 @@ export function Composer({ variant, placement = "center" }: {
   const approval = conv.approvals.find(
     (request) => request.sessionId === conv.sessionId,
   );
+  const hasPendingQuestion = conv.questions.some(
+    (request) => request.sessionId === conv.sessionId,
+  );
   const guidance = useGuidancePreferences(conv.sessionId);
   const composerIdle =
     variant === "live" &&
@@ -265,8 +268,10 @@ export function Composer({ variant, placement = "center" }: {
   const suggestionState = useComposerSuggestion({
     sessionId: conv.sessionId,
     messages: conv.messages,
+    completedRunCount: conv.completedRunCount,
     isRunning: conv.isRunning,
     hasPendingApproval: Boolean(approval),
+    hasPendingQuestion,
     enabled: guidance.suggestionsEnabled,
     preferences: guidance.suggestionPrefs,
     composerIdle,

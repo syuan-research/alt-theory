@@ -574,6 +574,7 @@ function useConversationView(
       /** Bumps when text is handed back to this conversation's draft (the editor takes focus). */
       draftReturns,
       runSettledCount: state.settledRuns,
+      completedRunCount: state.completedRuns,
     };
     // `core` changes exactly when a field the view reads changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -167,6 +167,10 @@ test("sampleComposerSuggestion skips quietly when running, pending approval, abo
     "pending_approval",
   );
   assert.equal(
+    (await sampleComposerSuggestion(makeSnapshot({ hasPendingQuestion: true, modelRuntime: runtime }))).skippedReason,
+    "pending_question",
+  );
+  assert.equal(
     (await sampleComposerSuggestion(makeSnapshot({ lastAssistantStopReason: "aborted", modelRuntime: runtime }))).skippedReason,
     "incomplete_reply",
   );
@@ -175,6 +179,39 @@ test("sampleComposerSuggestion skips quietly when running, pending approval, abo
     "stale_reply",
   );
   assert.equal(calls, 0);
+});
+
+test("sampleComposerSuggestion applies proactiveGuidance to first user message identically to main context hook without mutating snapshot", async () => {
+  let capturedContext: Context | null = null;
+  const snapshot = makeSnapshot({
+    proactiveGuidanceEnabled: true,
+    modelRuntime: {
+      completeSimple: async (_model, context) => {
+        capturedContext = context;
+        return {
+          content: [{ type: "text", text: "顺便检查一下样本偏差" }],
+          stopReason: "stop",
+        };
+      },
+    },
+  });
+  const originalFirstUser = snapshot.messages[0];
+
+  const result = await sampleComposerSuggestion(snapshot, { sourceReplyId: "row-2" });
+  assert.equal(result.suggestion, "顺便检查一下样本偏差");
+  assert.ok(capturedContext);
+  const firstUser = capturedContext.messages.find((m) => m.role === "user");
+  assert.ok(firstUser);
+  const firstUserText = typeof firstUser.content === "string"
+    ? firstUser.content
+    : firstUser.content.map((p) => (p.type === "text" ? p.text : "")).join("");
+  assert.match(firstUserText, /<proactive_guidance>/);
+  assert.equal(
+    typeof (originalFirstUser as { content: unknown }).content === "string" &&
+      ((originalFirstUser as { content: string }).content).includes("<proactive_guidance>"),
+    false,
+    "original snapshot message must remain unmutated",
+  );
 });
 
 test("sanitizeSuggestionText handles NONE, quotes, and avoid deduplication", () => {

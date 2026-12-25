@@ -668,8 +668,10 @@ function assembleAltTheoryServer(
       lang?: unknown;
     };
     const abortController = new AbortController();
-    const onClose = () => abortController.abort();
-    req.on("close", onClose);
+    const onClose = () => {
+      if (!res.writableEnded) abortController.abort();
+    };
+    res.on("close", onClose);
     try {
       const result = await sampleComposerSuggestion(
         snapshot,
@@ -698,7 +700,7 @@ function assembleAltTheoryServer(
         });
       }
     } finally {
-      req.off("close", onClose);
+      res.off("close", onClose);
     }
   });
   // Smart approval's reviewer (2026-09-26): null = auto (also reflects unified helperModel).

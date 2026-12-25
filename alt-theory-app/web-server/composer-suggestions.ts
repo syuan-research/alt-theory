@@ -1,6 +1,8 @@
 import { collapseSystemMessages, type Api, type Context, type Model, type Tool, type Usage } from "@earendil-works/pi-ai";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { convertToLlm } from "@earendil-works/pi-coding-agent";
+import { commandCodeSessionHeaders } from "../core/command-code-headers.js";
+import { applyProactiveGuidance } from "../core/proactive-guidance.js";
 import { preservePromptCacheFamily } from "../core/prompt-cache-continuity.js";
 import { labelCompactionSummaries, sanitizeOrphanedToolCalls } from "../core/turn-continuity.js";
 
@@ -55,10 +57,15 @@ export interface EphemeralSamplingSnapshot {
   model: Model<Api> | null;
   modelRuntime: EphemeralModelRuntime;
   systemPrompt: string;
+  /** Post-before_agent_start forced system prompt from the active/last run, if any. */
+  forcedSystemPrompt?: string;
   messages: AgentMessage[];
   tools: Tool[];
+  /** Effective proactive guidance state for this session's current/last turn. */
+  proactiveGuidanceEnabled?: boolean;
   isRunning: boolean;
   hasPendingApproval: boolean;
+  hasPendingQuestion?: boolean;
   lastAssistantRowId: string | null;
   lastAssistantStopReason: string | null;
 }
@@ -66,6 +73,61 @@ export interface EphemeralSamplingSnapshot {
 const DEFAULT_TIMEOUT_MS = 20_000;
 const MAX_AVOID_ITEMS = 6;
 const MAX_SUGGESTION_CHARS = 240;
+
+function providerSessionHeaders(model: Model<Api>, sessionId: string): Record<string, string> | undefined {
+  const baseUrl = typeof model.baseUrl === "string" ? model.baseUrl : "";
+  if (!baseUrl) return undefined;
+  try {
+    const parsed = new URL(baseUrl);
+    if (parsed.hostname.toLowerCase() === "opencode.ai") {
+      return { "x-opencode-session": sessionId };
+    }
+  } catch {
+    /* ignore malformed baseUrl */
+  }
+  const ccHeaders = commandCodeSessionHeaders(baseUrl, sessionId);
+  return ccHeaders && Object.keys(ccHeaders).length > 0 ? ccHeaders : undefined;
+}
+
+/**
+ * Mirrors the exact pure context pipeline executed for the main turn in
+ * alt-theory-core.ts & Pi AgentSession without running side-effectful hooks
+ * or mutating session history:
+ *   1. applyProactiveGuidance (first user message, when enabled)
+ *   2. labelCompactionSummaries + sanitizeOrphanedToolCalls
+ *   3. forced system prompt projection (if before_agent_start replaced systemPrompt)
+ *   4. convertToLlm
+ *   5. collapseSystemMessages
+ */
+export function buildAlignedPrefixMessages(snapshot: Pick<
+  EphemeralSamplingSnapshot,
+  "messages" | "proactiveGuidanceEnabled" | "forcedSystemPrompt" | "systemPrompt"
+>): Context["messages"] {
+  const guided = applyProactiveGuidance(snapshot.messages, snapshot.proactiveGuidanceEnabled === true);
+  let prepared = sanitizeOrphanedToolCalls(labelCompactionSummaries(guided));
+
+  // Match Pi AgentSession._installAgentForcedPromptProjection() when a
+  // before_agent_start hook (model-reminders, omitIncidentalCwd) forced the prompt.
+  const forced = snapshot.forcedSystemPrompt;
+  if (forced !== undefined) {
+    const systemMsgs = prepared.filter((m) => "role" in m && m.role === "system");
+    const lastSys = systemMsgs[systemMsgs.length - 1] as
+      | (AgentMessage & { toolsAdded?: unknown; timestamp?: number })
+      | undefined;
+    if (lastSys) {
+      const head = {
+        role: "system" as const,
+        content: forced,
+        ...(lastSys.toolsAdded ? { toolsAdded: lastSys.toolsAdded } : {}),
+        timestamp: lastSys.timestamp ?? Date.now(),
+      } as AgentMessage;
+      prepared = [head, ...prepared.filter((m) => !("role" in m && m.role === "system"))];
+    }
+  }
+
+  const converted = convertToLlm(prepared);
+  return collapseSystemMessages({ messages: converted } as never).messages;
+}
 
 export function buildSuggestionInstruction(
   preferences: ComposerSuggestionPreferences,
@@ -117,11 +179,9 @@ export function sanitizeSuggestionText(raw: string, avoid: string[] = []): strin
   let text = raw.trim();
   if (!text) return null;
 
-  // Strip a single wrapping code fence if the model added one.
   const fence = /^```(?:\w+)?\s*([\s\S]*?)\s*```$/i.exec(text);
   if (fence) text = fence[1].trim();
 
-  // Take only the first non-empty line if the model emitted extra commentary lines.
   const lines = text
     .split(/\r?\n/)
     .map((line) => line.trim())
@@ -129,7 +189,6 @@ export function sanitizeSuggestionText(raw: string, avoid: string[] = []): strin
   text = lines[0] ?? "";
   if (!text) return null;
 
-  // Strip matching outer quotes.
   if (
     (text.startsWith('"') && text.endsWith('"')) ||
     (text.startsWith("'") && text.endsWith("'")) ||
@@ -139,7 +198,6 @@ export function sanitizeSuggestionText(raw: string, avoid: string[] = []): strin
     text = text.slice(1, -1).trim();
   }
 
-  // Strip leading list bullet if present.
   text = text.replace(/^[-*•]\s+/, "").trim();
 
   if (!text) return null;
@@ -193,6 +251,9 @@ export async function sampleComposerSuggestion(
   if (snapshot.hasPendingApproval) {
     return { suggestion: null, sourceReplyId: snapshot.lastAssistantRowId, usage: null, skippedReason: "pending_approval" };
   }
+  if (snapshot.hasPendingQuestion) {
+    return { suggestion: null, sourceReplyId: snapshot.lastAssistantRowId, usage: null, skippedReason: "pending_question" };
+  }
   if (!snapshot.model) {
     return { suggestion: null, sourceReplyId: snapshot.lastAssistantRowId, usage: null, skippedReason: "no_model" };
   }
@@ -213,13 +274,20 @@ export async function sampleComposerSuggestion(
   };
   const avoid = (request.avoid ?? []).filter((item) => typeof item === "string" && item.trim().length > 0);
 
-  // Align the exact LLM message prefix with the main turn to maximize prompt cache hits,
-  // without mutating session state or writing anything to session history.
-  const converted = convertToLlm(sanitizeOrphanedToolCalls(labelCompactionSummaries(snapshot.messages)));
-  const baseLlmMessages = collapseSystemMessages({ messages: converted } as never).messages;
+  const baseLlmMessages = buildAlignedPrefixMessages(snapshot);
+  const hasLeadingSystem = baseLlmMessages[0]?.role === "system";
   const instruction = buildSuggestionInstruction(preferences, avoid, request.lang);
   const context: Context = {
-    systemPrompt: snapshot.systemPrompt,
+    // When agent.state.messages already carries the leading role:"system" message
+    // (including content, sections, and toolsAdded), passing systemPrompt/tools at
+    // the Context top level would cause pi-ai normalizeContext() to prepend a second
+    // system message and double the system prompt, breaking prompt-cache prefix reuse.
+    ...(hasLeadingSystem
+      ? {}
+      : {
+          systemPrompt: snapshot.systemPrompt,
+          tools: snapshot.tools.length > 0 ? snapshot.tools : undefined,
+        }),
     messages: [
       ...baseLlmMessages,
       {
@@ -228,11 +296,9 @@ export async function sampleComposerSuggestion(
         timestamp: Date.now(),
       },
     ],
-    // Keep tool declarations identical to the main turn for prompt cache prefix alignment,
-    // while disabling tool execution via toolChoice: "none".
-    tools: snapshot.tools.length > 0 ? snapshot.tools : undefined,
   };
 
+  const headers = providerSessionHeaders(snapshot.model, snapshot.sessionId);
   const response = await snapshot.modelRuntime.completeSimple(snapshot.model, context, {
     toolChoice: "none",
     disableContinuation: true,
@@ -240,6 +306,7 @@ export async function sampleComposerSuggestion(
     maxRetries: 0,
     timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
     sessionId: snapshot.promptCacheFamilyId,
+    ...(headers ? { headers } : {}),
     onPayload: (payload: unknown) => preservePromptCacheFamily(payload, snapshot.promptCacheFamilyId),
     signal: options.signal,
   });

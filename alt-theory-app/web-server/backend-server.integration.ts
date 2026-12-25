@@ -2989,6 +2989,8 @@ test("real WebSocket guidance: first prompt, two-question submit, direct chat an
     const lastUserIndex = messages.findLastIndex((message: any) =>
       message.role === "user" && /ask-two|plain follow up|route X/.test(bytes(message.content)));
     const lastUserText = lastUserIndex >= 0 ? bytes(messages[lastUserIndex].content) : "";
+    const actualLastUser = messages.findLast((message: any) => message.role === "user");
+    const actualLastUserText = actualLastUser ? bytes(actualLastUser.content) : "";
     const afterUserToolText = messages.slice(lastUserIndex + 1)
       .filter((message: any) => message.role === "tool")
       .map((message: any) => bytes(message.content))
@@ -2996,7 +2998,7 @@ test("real WebSocket guidance: first prompt, two-question submit, direct chat an
     const allToolText = messages.filter((message: any) => message.role === "tool")
       .map((message: any) => bytes(message.content))
       .join("\n");
-    requests.push({ parsed, lastUserText, afterUserToolText, allToolText });
+    requests.push({ parsed, lastUserText: actualLastUserText.includes("[Ephemeral next-turn composer suggestion") ? actualLastUserText : lastUserText, afterUserToolText, allToolText });
     let delta: Record<string, unknown>;
     let finishReason = "stop";
     const toolCall = (id: string, args: unknown) => {
@@ -3011,7 +3013,15 @@ test("real WebSocket guidance: first prompt, two-question submit, direct chat an
       };
       finishReason = "tool_calls";
     };
-    if (lastUserText.includes("route X") && allToolText.includes("reply directly")) {
+    const isSuggestionReq = actualLastUserText.includes("[Ephemeral next-turn composer suggestion");
+    if (isSuggestionReq) {
+      delta = {
+        role: "assistant",
+        content: actualLastUserText.includes("把两个选项的权衡整理成对比表")
+          ? "再检查一下方案 A 的潜在风险"
+          : "把两个选项的权衡整理成对比表",
+      };
+    } else if (lastUserText.includes("route X") && allToolText.includes("reply directly")) {
       delta = { role: "assistant", content: "Done two." };
     } else if (afterUserToolText.includes("Selected:")) {
       delta = { role: "assistant", content: "Done one." };
@@ -3048,6 +3058,16 @@ test("real WebSocket guidance: first prompt, two-question submit, direct chat an
         created: 1,
         model: parsed.model,
         choices: [choice],
+        ...(choice.finish_reason && isSuggestionReq
+          ? {
+              usage: {
+                prompt_tokens: 4200,
+                completion_tokens: 18,
+                total_tokens: 4218,
+                prompt_tokens_details: { cached_tokens: 4050 },
+              },
+            }
+          : {}),
       }) + "\n\n");
     }
     res.end("data: [DONE]\n\n");
@@ -3138,10 +3158,26 @@ test("real WebSocket guidance: first prompt, two-question submit, direct chat an
         workspacePrimaryDir: project,
       },
     }));
-    await opened;
+    const openedMsg = await opened;
+    const guidedSessionId: string = openedMsg.payload.sessionId;
     const card = await firstQuestion;
     assert.equal(card.payload.title, "Two choices");
     assert.deepEqual(card.payload.questions.map((question: any) => question.id), ["q1", "q2"]);
+
+    // While waiting on the structured question card, composer suggestion must not call the model.
+    const requestsBeforePendingCheck = requests.length;
+    const pendingSuggestionRes = await fetch(
+      `http://127.0.0.1:${port}/api/sessions/${encodeURIComponent(guidedSessionId)}/composer-suggestion`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ preferences: { critique: false, explore: false, features: false } }),
+      },
+    );
+    const pendingSuggestionBody = (await pendingSuggestionRes.json()) as { suggestion: string | null; skippedReason?: string };
+    assert.equal(pendingSuggestionBody.suggestion, null);
+    assert.ok(pendingSuggestionBody.skippedReason === "running" || pendingSuggestionBody.skippedReason === "pending_question");
+    assert.equal(requests.length, requestsBeforePendingCheck, "no model call while question card is pending");
 
     const resolvedFirst = next((message) =>
       message.type === "question_resolved" && message.payload.resolution === "answered");
@@ -3188,6 +3224,58 @@ test("real WebSocket guidance: first prompt, two-question submit, direct chat an
         request.allToolText.includes("Additional note: keep it short")),
       "both questions and the note reach the model in one tool result",
     );
+
+    // After run_completed with proactiveGuidance=true, composer suggestion must share the exact
+    // main-turn request prefix (system prompt, tools, first user message with <proactive_guidance>,
+    // tool call, tool result), followed by the finished assistant reply and short instruction.
+    const suggestionRes1 = await fetch(
+      `http://127.0.0.1:${port}/api/sessions/${encodeURIComponent(guidedSessionId)}/composer-suggestion`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ preferences: { critique: false, explore: false, features: false }, lang: "zh-Hans" }),
+      },
+    );
+    const suggestionBody1 = (await suggestionRes1.json()) as {
+      suggestion: string | null;
+      skippedReason?: string;
+      usage: { input: number; cacheRead: number; output: number } | null;
+    };
+    assert.equal(
+      suggestionBody1.suggestion,
+      "把两个选项的权衡整理成对比表",
+      `unexpected suggestion response: ${JSON.stringify(suggestionBody1)}`,
+    );
+    assert.equal(suggestionBody1.usage?.cacheRead, 4050);
+    assert.equal(suggestionBody1.usage?.input, 150);
+
+    const suggestionReq = requests.find((r) => r.lastUserText.includes("[Ephemeral next-turn composer suggestion"));
+    assert.ok(suggestionReq, "suggestion request should reach provider");
+    assert.equal(suggestionReq.parsed.tool_choice, "none", "tool execution must be disabled");
+    assert.deepEqual(suggestionReq.parsed.tools, guided[1].parsed.tools, "tool declarations must match main request");
+    assert.deepEqual(
+      suggestionReq.parsed.messages.slice(0, guided[1].parsed.messages.length),
+      guided[1].parsed.messages,
+      "suggestion request must preserve exact main-turn prefix (system + <proactive_guidance> + tool loop)",
+    );
+    assert.equal(suggestionReq.parsed.messages[guided[1].parsed.messages.length]?.role, "assistant");
+    assert.equal(suggestionReq.parsed.messages[guided[1].parsed.messages.length + 1]?.role, "user");
+
+    // Manual refresh ("换一条") with avoid returns a second direction without polluting history.
+    const suggestionRes2 = await fetch(
+      `http://127.0.0.1:${port}/api/sessions/${encodeURIComponent(guidedSessionId)}/composer-suggestion`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          preferences: { critique: false, explore: false, features: false },
+          avoid: [suggestionBody1.suggestion],
+          lang: "zh-Hans",
+        }),
+      },
+    );
+    const suggestionBody2 = (await suggestionRes2.json()) as { suggestion: string | null };
+    assert.equal(suggestionBody2.suggestion, "再检查一下方案 A 的潜在风险");
 
     const secondQuestion = next((message) => message.type === "question_requested");
     ws.send(JSON.stringify({

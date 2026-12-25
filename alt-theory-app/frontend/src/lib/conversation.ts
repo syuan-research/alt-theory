@@ -185,6 +185,8 @@ export interface ConversationState {
   draftOps: DraftOp[];
   /** Bumps whenever a run ends — completed, failed, or stopped. */
   settledRuns: number;
+  /** Bumps only when a live run_completed event arrives (never on history open/switch). */
+  completedRuns: number;
   seq: number;
 }
 
@@ -219,6 +221,7 @@ export function initialConversationState(): ConversationState {
     notice: null,
     draftOps: [],
     settledRuns: 0,
+    completedRuns: 0,
     seq: 0,
   };
 }
@@ -433,6 +436,7 @@ function onServer(state: ConversationState, message: ServerMessage): Conversatio
           true,
         ),
         settledRuns: state.settledRuns + 1,
+        completedRuns: state.completedRuns + 1,
       };
 
     case "run_failed": {

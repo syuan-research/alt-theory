@@ -4456,7 +4456,12 @@ export class SessionService implements AgentTeamBridge, HistoryBridge, QuestionH
       }
     }
 
-    const rawSystemPrompt = managed.session.agent.state.systemPrompt ?? "";
+    const forcedSystemPrompt = (
+      managed.session as unknown as {
+        _runSystemPromptOptions?: { forceSystemPrompt?: string };
+      }
+    )._runSystemPromptOptions?.forceSystemPrompt;
+    const rawSystemPrompt = forcedSystemPrompt ?? managed.session.agent.state.systemPrompt ?? "";
     const systemPrompt =
       managed.getRuntimeMode() === "alt-theory" &&
       managed.getAltMode() === "read-only" &&
@@ -4476,10 +4481,15 @@ export class SessionService implements AgentTeamBridge, HistoryBridge, QuestionH
       model: managed.session.model ?? null,
       modelRuntime: managed.session.modelRuntime,
       systemPrompt,
+      forcedSystemPrompt,
       messages: [...managed.session.agent.state.messages],
       tools,
+      proactiveGuidanceEnabled:
+        managed.getRuntimeMode() === "alt-theory" &&
+        this.proactiveGuidanceBySession.get(sessionId) === true,
       isRunning: !managed.runState.isIdle(),
       hasPendingApproval: managed.approvalBridge.listPending().length > 0,
+      hasPendingQuestion: managed.questionBridge.listPending().length > 0,
       lastAssistantRowId,
       lastAssistantStopReason,
     };
