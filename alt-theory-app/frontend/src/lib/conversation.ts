@@ -29,6 +29,7 @@ import type {
   Failure,
   PendingChanges,
   NewConversationSettings,
+  QuestionRequestPayload,
   ServerMessage,
   SessionDraftSnapshot,
   SessionMetrics,
@@ -100,6 +101,7 @@ export const REQUEST_BUSY: Record<ClientMessageBody["type"], boolean> = {
   describe_draft: false,
   delete_latest: false,
   respond_approval: false,
+  respond_question: false,
   get_session_metadata: false,
   get_session_metrics: false,
 };
@@ -174,6 +176,8 @@ export interface ConversationState {
   turn: LiveTurn;
   /** Every pending approval this window may see (connection-wide registry). */
   approvals: ApprovalRequestPayload[];
+  /** Pending structured question cards of the followed conversation. */
+  questions: QuestionRequestPayload[];
   requests: PendingRequest[];
   socket: SocketStatus;
   notice: Notice | null;
@@ -209,6 +213,7 @@ export function initialConversationState(): ConversationState {
     stale: false,
     turn: EMPTY_TURN,
     approvals: [],
+    questions: [],
     requests: [],
     socket: "connecting",
     notice: null,
@@ -329,6 +334,7 @@ function switchedTo(state: ConversationState, sessionId: string | null): Convers
     olderUserRows: [],
     stale: false,
     turn: EMPTY_TURN,
+    questions: [],
     manifest: null,
     metrics: null,
     warnings: [],
@@ -518,6 +524,7 @@ function onServer(state: ConversationState, message: ServerMessage): Conversatio
             approval: message.payload.approval,
             subagentAction: message.payload.subagentAction,
             agentRefs: message.payload.agentRefs ?? current.agentRefs,
+            question: message.payload.question,
             result: typeof message.payload.output === "string" ? message.payload.output : undefined,
             progressText: undefined,
           })
@@ -559,6 +566,27 @@ function onServer(state: ConversationState, message: ServerMessage): Conversatio
       return {
         ...state,
         approvals: state.approvals.filter((entry) => entry.approvalId !== message.payload.approvalId),
+      };
+
+    case "question_snapshot":
+      return {
+        ...state,
+        questions: state.sessionId
+          ? message.payload.filter((entry) => entry.sessionId === state.sessionId)
+          : [],
+      };
+
+    case "question_requested":
+      if (message.payload.sessionId !== state.sessionId) return state;
+      return state.questions.some((entry) => entry.questionId === message.payload.questionId)
+        ? state
+        : { ...state, questions: [...state.questions, message.payload] };
+
+    case "question_resolved":
+      if (message.payload.sessionId !== state.sessionId) return state;
+      return {
+        ...state,
+        questions: state.questions.filter((entry) => entry.questionId !== message.payload.questionId),
       };
 
     case "extension_notice":
@@ -628,6 +656,7 @@ export function reduce(state: ConversationState, input: ConversationInput): Conv
         socket: input.status,
         turn: EMPTY_TURN,
         approvals: [],
+        questions: [],
         requests: state.requests.flatMap((request) =>
           request.status !== "sent"
             ? [request]

@@ -2459,23 +2459,32 @@ test("a local Agent client starts, approves, and reopens the same Alt Theory con
     for await (const chunk of req) body += String(chunk);
     const { messages, model, tools } = JSON.parse(body);
     const latest = messages.findLast((message: { role: string; content: unknown }) =>
-      message.role === "tool" || (message.role === "user" && /write the evidence|short budget/.test(JSON.stringify(message.content))));
+      message.role === "tool" || (message.role === "user" && /write the evidence|short budget|question channel check/.test(JSON.stringify(message.content))));
     const input = JSON.stringify(latest?.content);
     const cut = latest?.role === "user" && input.includes("short budget");
-    const operation = !cut && latest?.role === "user" && tools?.some((tool: { function?: { name: string } }) =>
+    const questionCall = latest?.role === "user" && input.includes("question channel check") &&
+      tools?.some((tool: { function?: { name: string } }) => tool.function?.name === "ask_questions");
+    const questionToolResult = latest?.role === "tool" && input.includes("Questions cannot be shown");
+    const operation = !cut && !questionCall && !questionToolResult && latest?.role === "user" && tools?.some((tool: { function?: { name: string } }) =>
       tool.function?.name === "write");
     const name = input?.includes("unattended") ? "unattended.md" : "evidence.md";
-    const delta = cut ? { role: "assistant", reasoning_content: "Still considering the evidence" } : operation ? {
+    const delta = cut ? { role: "assistant", reasoning_content: "Still considering the evidence" } : questionCall ? {
+      role: "assistant",
+      tool_calls: [{
+        index: 0, id: "fixture-question", type: "function",
+        function: { name: "ask_questions", arguments: JSON.stringify({ questions: [{ question: "Which route?" }] }) },
+      }],
+    } : operation ? {
       role: "assistant",
       tool_calls: [{
         index: 0, id: "fixture-write", type: "function",
         function: { name: "write", arguments: JSON.stringify({ path: join(project, name), content: "Evidence." }) },
       }],
-    } : { role: "assistant", content: input?.includes("summarize instead") ? "Summary only." : "Evidence reviewed." };
+    } : { role: "assistant", content: questionToolResult ? "Answered without a card." : input?.includes("summarize instead") ? "Summary only." : "Evidence reviewed." };
     res.writeHead(200, { "Content-Type": "text/event-stream" });
     for (const choice of [
       { index: 0, delta, finish_reason: null },
-      { index: 0, delta: {}, finish_reason: cut ? "length" : operation ? "tool_calls" : "stop" },
+      { index: 0, delta: {}, finish_reason: cut ? "length" : questionCall || operation ? "tool_calls" : "stop" },
     ]) {
       res.write("data: " + JSON.stringify({
         id: "fixture", object: "chat.completion.chunk", created: 1, model, choices: [choice],
@@ -2733,6 +2742,21 @@ test("a local Agent client starts, approves, and reopens the same Alt Theory con
     const afterBounded = await (await request(sessionPath)).json();
     assert.equal(afterBounded.snapshot.recovery?.interruptionCause, "needs_human_input");
 
+    // An external connector has no question-card protocol: ask_questions
+    // returns unavailable and the run finishes instead of waiting forever.
+    const questionPrompt = await request(sessionPath + "/prompts", {
+      text: "question channel check",
+      interactionMode: "interactive",
+    });
+    assert.equal(questionPrompt.status, 202, await questionPrompt.clone().text());
+    const questionDone = await waitForEvent("run_completed");
+    const questionToolRow = questionDone.rows.find((row: any) =>
+      row.role === "tool" && row.toolName === "ask_questions");
+    assert.ok(questionToolRow, "the external run completed instead of waiting for a card");
+    assert.equal(questionToolRow.question, undefined);
+    assert.match(questionToolRow.text, /Questions cannot be shown/);
+    assert.equal(questionDone.rows.some((row: any) => row.question), false);
+
     const next = await request(sessionPath + "/prompts", { text: "Please write the evidence again." });
     const nextRun = await next.json();
     await waitForEvent("approval_required");
@@ -2939,3 +2963,286 @@ test("import permission preserves Smart and downgrades Full, and a project write
   assert.match(partial.warning, /project registration failed/);
   assert.ok(readSessionDetail(dataDir, partial.sessionId)?.transcript.length);
 });
+test("real WebSocket guidance: first prompt, two-question submit, direct chat answer, and switch off", { timeout: 30_000 }, async () => {
+  const root = mkdtempSync(join(tmpdir(), "alt-theory-guidance-ws-"));
+  const dataDir = join(root, "data");
+  const agentDir = join(root, "agent");
+  const project = join(root, "project");
+  mkdirSync(agentDir, { recursive: true });
+  mkdirSync(project, { recursive: true });
+  const bytes = (content: unknown): string => typeof content === "string"
+    ? content
+    : Array.isArray(content)
+      ? content.map((part: any) => typeof part === "string" ? part : typeof part?.text === "string" ? part.text : "").join("\n")
+      : "";
+  const requests: Array<{
+    parsed: any;
+    lastUserText: string;
+    afterUserToolText: string;
+    allToolText: string;
+  }> = [];
+  const provider = createServer(async (req, res) => {
+    let raw = "";
+    for await (const chunk of req) raw += String(chunk);
+    const parsed = JSON.parse(raw);
+    const messages = Array.isArray(parsed.messages) ? parsed.messages : [];
+    const lastUserIndex = messages.findLastIndex((message: any) =>
+      message.role === "user" && /ask-two|plain follow up|route X/.test(bytes(message.content)));
+    const lastUserText = lastUserIndex >= 0 ? bytes(messages[lastUserIndex].content) : "";
+    const afterUserToolText = messages.slice(lastUserIndex + 1)
+      .filter((message: any) => message.role === "tool")
+      .map((message: any) => bytes(message.content))
+      .join("\n");
+    const allToolText = messages.filter((message: any) => message.role === "tool")
+      .map((message: any) => bytes(message.content))
+      .join("\n");
+    requests.push({ parsed, lastUserText, afterUserToolText, allToolText });
+    let delta: Record<string, unknown>;
+    let finishReason = "stop";
+    const toolCall = (id: string, args: unknown) => {
+      delta = {
+        role: "assistant",
+        tool_calls: [{
+          index: 0,
+          id,
+          type: "function",
+          function: { name: "ask_questions", arguments: JSON.stringify(args) },
+        }],
+      };
+      finishReason = "tool_calls";
+    };
+    if (lastUserText.includes("route X") && allToolText.includes("reply directly")) {
+      delta = { role: "assistant", content: "Done two." };
+    } else if (afterUserToolText.includes("Selected:")) {
+      delta = { role: "assistant", content: "Done one." };
+    } else if (afterUserToolText.includes("reply directly")) {
+      delta = { role: "assistant", content: "Done two." };
+    } else if (lastUserText.includes("ask-two")) {
+      toolCall("question-call-1", {
+        title: "Two choices",
+        questions: [
+          {
+            question: "Which angles?",
+            multiple: true,
+            options: [{ label: "A" }, { label: "B" }],
+          },
+          { question: "How long?", options: [{ label: "Short" }, { label: "Long" }] },
+        ],
+      });
+    } else if (lastUserText.includes("plain follow up")) {
+      toolCall("question-call-2", {
+        title: "Direct chat",
+        questions: [{ question: "Proceed directly?" }],
+      });
+    } else {
+      delta = { role: "assistant", content: "Fallback." };
+    }
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    for (const choice of [
+      { index: 0, delta, finish_reason: null },
+      { index: 0, delta: {}, finish_reason: finishReason },
+    ]) {
+      res.write("data: " + JSON.stringify({
+        id: "fixture",
+        object: "chat.completion.chunk",
+        created: 1,
+        model: parsed.model,
+        choices: [choice],
+      }) + "\n\n");
+    }
+    res.end("data: [DONE]\n\n");
+  });
+  const listen = (server: ReturnType<typeof createServer>) =>
+    new Promise<number>((resolveListen, rejectListen) => {
+      server.once("error", rejectListen);
+      server.listen(0, "127.0.0.1", () => {
+        const address = server.address();
+        assert.ok(address && typeof address !== "string");
+        resolveListen(address.port);
+      });
+    });
+  const close = (server: ReturnType<typeof createServer>) =>
+    new Promise<void>((resolveClose) => {
+      server.close(() => resolveClose());
+      server.closeAllConnections();
+    });
+  const providerPort = await listen(provider);
+  const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+  process.env.PI_CODING_AGENT_DIR = agentDir;
+  let instance: ReturnType<typeof createAltTheoryServer> | undefined;
+  let ws: WebSocket | undefined;
+  try {
+    await upsertProvider(agentDir, {
+      name: "local-fixture",
+      baseUrl: "http://127.0.0.1:" + providerPort + "/v1",
+      api: "openai-completions",
+      apiKey: "fixture-key",
+      models: [{ id: "fixture-model" }],
+    }, { keyStorage: "literal" });
+    await setActive(agentDir, "local-fixture", "fixture-model");
+    instance = createAltTheoryServer({ dataDir, localAgentMode: "desktop" });
+    const port = await listen(instance.httpServer);
+    ws = new WebSocket("ws://127.0.0.1:" + port);
+    const inbox: any[] = [];
+    const waiters: Array<{ match: (message: any) => boolean; resolve: (message: any) => void }> = [];
+    ws.on("message", (data) => {
+      const message = JSON.parse(data.toString());
+      inbox.push(message);
+      for (const waiter of [...waiters]) {
+        if (waiter.match(message)) {
+          waiters.splice(waiters.indexOf(waiter), 1);
+          const at = inbox.indexOf(message);
+          if (at >= 0) inbox.splice(at, 1);
+          waiter.resolve(message);
+        }
+      }
+    });
+    const next = (match: (message: any) => boolean) =>
+      new Promise<any>((resolveMessage, reject) => {
+        const found = inbox.find(match);
+        if (found) {
+          inbox.splice(inbox.indexOf(found), 1);
+          resolveMessage(found);
+          return;
+        }
+        const timer = setTimeout(() => reject(new Error("Timed out waiting for a WebSocket message")), 12_000);
+        waiters.push({
+          match,
+          resolve: (message) => {
+            clearTimeout(timer);
+            resolveMessage(message);
+          },
+        });
+      });
+    await new Promise<void>((resolveOpen, rejectOpen) => {
+      if (ws!.readyState === WebSocket.OPEN) {
+        resolveOpen();
+        return;
+      }
+      ws!.once("open", resolveOpen);
+      ws!.once("error", rejectOpen);
+    });
+
+    const opened = next((message) => message.type === "session_opened");
+    const firstQuestion = next((message) => message.type === "question_requested");
+    ws.send(JSON.stringify({
+      type: "prompt",
+      requestId: "guidance-first",
+      payload: "ask-two",
+      proactiveGuidance: true,
+      create: {
+        mode: "work",
+        kbDomain: "none",
+        rolePresetSlug: null,
+        soulSlug: null,
+        workspacePrimaryDir: project,
+      },
+    }));
+    await opened;
+    const card = await firstQuestion;
+    assert.equal(card.payload.title, "Two choices");
+    assert.deepEqual(card.payload.questions.map((question: any) => question.id), ["q1", "q2"]);
+
+    const resolvedFirst = next((message) =>
+      message.type === "question_resolved" && message.payload.resolution === "answered");
+    const completedFirst = next((message) => message.type === "run_completed");
+    ws.send(JSON.stringify({
+      type: "respond_question",
+      requestId: "answer-first",
+      payload: {
+        questionId: card.payload.questionId,
+        answers: [
+          { id: "q1", selected: ["A", "B"] },
+          { id: "q2", selected: ["Short"] },
+        ],
+        note: "keep it short",
+      },
+    }));
+    assert.equal((await resolvedFirst).payload.questionId, card.payload.questionId);
+    const completedFirstPayload = (await completedFirst).payload;
+    assert.equal(completedFirstPayload.snapshot.status, "idle");
+    const questionRows = completedFirstPayload.rows.filter((row: any) =>
+      row.role === "tool" && row.toolName === "ask_questions");
+    assert.equal(questionRows.length, 1, "call and result project as one question row");
+    assert.equal(questionRows[0].question?.status, "answered");
+    assert.equal(questionRows[0].question?.questionId, card.payload.questionId);
+    assert.deepEqual(questionRows[0].question?.answers, [
+      { id: "q1", selected: ["A", "B"] },
+      { id: "q2", selected: ["Short"] },
+    ]);
+    assert.equal(questionRows[0].question?.note, "keep it short");
+    assert.deepEqual(questionRows[0].question?.request.questions.map((q: any) => q.id), ["q1", "q2"]);
+
+    const guided = requests.filter((request) => request.lastUserText.includes("ask-two"));
+    assert.ok(guided.length >= 2, "the tool result round is a second model request");
+    assert.match(guided[0].lastUserText, /<proactive_guidance>/);
+    assert.match(guided[1].lastUserText, /<proactive_guidance>/);
+    assert.deepEqual(
+      guided[1].parsed.messages.slice(0, guided[0].parsed.messages.length),
+      guided[0].parsed.messages,
+      "guidance keeps the previous request as an exact prefix across the tool loop",
+    );
+    assert.ok(
+      guided.some((request) => request.allToolText.includes("Selected: A; B") &&
+        request.allToolText.includes("Selected: Short") &&
+        request.allToolText.includes("Additional note: keep it short")),
+      "both questions and the note reach the model in one tool result",
+    );
+
+    const secondQuestion = next((message) => message.type === "question_requested");
+    ws.send(JSON.stringify({
+      type: "prompt",
+      requestId: "guidance-second",
+      payload: "plain follow up",
+      proactiveGuidance: false,
+    }));
+    const directCard = await secondQuestion;
+    assert.equal(directCard.payload.questions[0].question, "Proceed directly?");
+    const plain = requests.filter((request) =>
+      request.lastUserText.includes("plain follow up") && !request.lastUserText.includes("route X"));
+    assert.ok(plain.length >= 1);
+    assert.equal(JSON.stringify(plain[0].parsed).includes("<proactive_guidance>"), false);
+
+    const resolvedSecond = next((message) =>
+      message.type === "question_resolved" && message.payload.resolution === "chat");
+    const completedSecond = next((message) => message.type === "run_completed");
+    ws.send(JSON.stringify({
+      type: "prompt",
+      requestId: "guidance-chat",
+      payload: "Let's go with route X",
+      proactiveGuidance: false,
+    }));
+    assert.equal((await resolvedSecond).payload.questionId, directCard.payload.questionId);
+    const completedSecondPayload = (await completedSecond).payload;
+    assert.equal(completedSecondPayload.snapshot.status, "idle");
+    const chatRows = completedSecondPayload.rows.filter((row: any) =>
+      row.role === "tool" && row.toolName === "ask_questions");
+    assert.equal(chatRows.length, 1);
+    assert.equal(chatRows[0].question?.status, "chat");
+    assert.equal(chatRows[0].question?.request.questions[0].question, "Proceed directly?");
+    assert.equal(JSON.stringify(chatRows[0].question).includes("route X"), false,
+      "the chat reply is not repeated inside the question card");
+    assert.ok(completedSecondPayload.rows.some((row: any) =>
+      row.role === "user" && String(row.text).includes("route X")));
+    const direct = requests.filter((request) =>
+      request.lastUserText.includes("route X") || request.allToolText.includes("reply directly"));
+    assert.ok(
+      direct.some((request) => request.allToolText.includes("reply directly")),
+      "the ordinary chat reply resolves the tool as a chat answer",
+    );
+    assert.equal(JSON.stringify(direct[0].parsed).includes("<proactive_guidance>"), false);
+    assert.equal(inbox.some((message) => message.type === "error"), false);
+  } finally {
+    if (ws?.readyState === WebSocket.OPEN) ws.close();
+    else ws?.terminate();
+    if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+    if (instance) {
+      await new Promise<void>((resolveClose) => {
+        instance!.wss.close(() => instance!.httpServer.close(() => resolveClose()));
+      });
+    }
+    await close(provider);
+  }
+});
+

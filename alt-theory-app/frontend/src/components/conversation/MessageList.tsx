@@ -16,6 +16,7 @@ import { useShell, useShellActions } from "@/context/ShellContext";
 import { MarkdownBody } from "@/components/conversation/MarkdownBody";
 import { fileName, toolLabel, toolResultText } from "@/lib/tools";
 import { ApprovalMark } from "./ApprovalMark";
+import { QuestionCards, QuestionSummary } from "./QuestionCard";
 import { fetchToolInput, fetchToolResult } from "@/api/sessions";
 import { cn } from "@/lib/cn";
 import { pickDirectory } from "@/lib/native";
@@ -154,6 +155,7 @@ export function MessageList() {
         turnDurationMs={!conv.isRunning ? turnTiming.lastMs : null}
       />
       <StreamPartsView parts={streamParts} />
+      <QuestionCards />
       <RunFooter isRunning={conv.serverRunning} runningSince={turnTiming.runningSince} />
       <TurnChangesCard />
       {marks.menu}
@@ -770,6 +772,7 @@ function ToolLine({ tool }: { tool: ActiveToolState }) {
     ? (startedAt != null ? Math.max(0, now - startedAt) : 0)
     : (recordedDuration ?? 0);
   const showElapsed = runningNow ? elapsed >= 2000 : elapsed >= 3000;
+  if (tool.question) return <QuestionSummary question={tool.question} />;
   return (
     <SysLine tool toolName={tool.toolName} filePath={toolFilePath(tool.toolName, tool.path)}
       detail={outcome === "running" ? null : tool.detail} tone={visual.tone}
@@ -936,6 +939,7 @@ export function TranscriptEntry({
   isLatestAssistant = false,
   onContinueOutput,
   isDuplicateToolCall = false,
+  isRunning = false,
   actions,
 }: {
   message: DisplayMessage;
@@ -1003,6 +1007,9 @@ export function TranscriptEntry({
 
   if (message.role === "tool") {
     if (isDuplicateToolCall) return null;
+    if (message.question) {
+      return <QuestionSummary question={message.question} isRunning={isRunning} />;
+    }
     const outcome = toolOutcome({ success: message.success });
     const visual = toolVisual(outcome, message.shellFailure);
     const approval = message.approval;

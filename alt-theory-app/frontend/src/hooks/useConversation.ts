@@ -4,6 +4,7 @@ import type {
   ClientMessageBody,
   Permission,
   NewConversationSettings,
+  RespondQuestionPayload,
   ServerMessage,
   SessionModelOverride,
 } from "@/api/types";
@@ -387,6 +388,10 @@ export function useConversation({ sessionId, enabled, onMessage }: ConversationO
         approvalId: string,
         response: { accept?: boolean; choice?: string | null; text?: string | null },
       ) => send({ type: "respond_approval", payload: { approvalId, ...response } }),
+      respondQuestion: (
+        questionId: string,
+        response: Omit<RespondQuestionPayload, "questionId">,
+      ) => send({ type: "respond_question", payload: { questionId, ...response } }),
       switchKb: (domain: string) => setting({ kbDomain: domain }, { type: "switch_kb", payload: { domain } }),
       switchRolePreset: (rolePresetSlug: string | null, rolePresetFromFile = false) =>
         setting(
@@ -564,6 +569,7 @@ function useConversationView(
       /** Every user row, loaded or not (scrub rail). */
       userRows: allUserRows(state),
       approvals: state.approvals,
+      questions: state.questions,
       notice: state.notice,
       /** Bumps when text is handed back to this conversation's draft (the editor takes focus). */
       draftReturns,

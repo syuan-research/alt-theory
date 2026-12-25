@@ -3163,6 +3163,7 @@ function assembleAltTheoryServer(
       send({ type: "session_opened", payload: sessionService.getSnapshot(sessionId), });
       send({ type: "session_metadata", payload: sessionService.getManifest(sessionId), });
       send({ type: "session_metrics", payload: sessionService.getMetrics(sessionId), });
+      send({ type: "question_snapshot", payload: sessionService.listPendingQuestions(sessionId) });
     };
 
     // Busy-refusal cure (2026-09-13): a mid-run role/soul/instruction
@@ -3287,28 +3288,44 @@ function assembleAltTheoryServer(
                 attachToSession(initial.sessionId);
               }
               const currentSessionId = attachedSessionId;
+              // Conversation guidance (2026-12): optional top-level flag on
+              // prompt requests; only an explicit true enables it, absent = off.
+              const proactiveGuidance =
+                (msg as unknown as { proactiveGuidance?: unknown }).proactiveGuidance === true;
               // Staged attached files move into this conversation's folder.
               const { text, attachments } = facade.preparePrompt(
                 currentSessionId,
                 msg.payload,
                 msg.attachments,
               );
+              // A normal chat message during a pending question card answers
+              // it (the user chose to reply in chat instead of the card).
+              sessionService.answerPendingQuestionByChat(currentSessionId, text);
               if (sessionService.isRunning(currentSessionId)) {
                 // Pi owns the queue (card 11): a message during a turn joins
                 // Pi's steer queue — "queued = next API call" — unless the
-                // composer asked for a follow-up after the turn.
+                // composer asked for a follow-up after the turn. Its guidance
+                // choice applies when Pi consumes it.
                 await sessionService.queuePrompt(
                   currentSessionId,
                   text,
                   attachments,
                   msg.deliverAs ?? "steer",
+                  proactiveGuidance,
                 );
                 break;
               }
               // A refusal before the run starts (busy, no model) is an error
               // reply; once started, finishRun reports the outcome to every
               // window.
-              sessionService.runPrompt(currentSessionId, text, attachments);
+              sessionService.runPrompt(
+                currentSessionId,
+                text,
+                attachments,
+                undefined,
+                false,
+                proactiveGuidance,
+              );
             } catch (error) {
               fail(error);
             }
@@ -3637,6 +3654,26 @@ function assembleAltTheoryServer(
                 text,
               });
               if (!responded) throw new Error("Approval is no longer pending");
+            } catch (error) {
+              fail(error);
+            }
+            break;
+          }
+          case "respond_question": {
+            if (!attachedSessionId) {
+              fail(new Error("A materialized session is required"));
+              break;
+            }
+            if (typeof msg.payload?.questionId !== "string") {
+              fail(new Error("A questionId is required"));
+              break;
+            }
+            try {
+              const result = sessionService.respondQuestion(attachedSessionId, msg.payload);
+              if (result === "missing") throw new Error("That question is no longer pending");
+              if (result === "invalid") {
+                throw new Error("Add an answer or note, or skip the question");
+              }
             } catch (error) {
               fail(error);
             }

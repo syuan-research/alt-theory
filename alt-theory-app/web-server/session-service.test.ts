@@ -4364,7 +4364,7 @@ test("a retract hands the queued attachments back and a re-queue keeps the other
       type: "message_start",
       message: { role: "user", content: [{ type: "text", text: "one" }] },
     } as any);
-    assert.equal(managed.queuedAttachments.has("one"), false);
+    assert.deepEqual(managed.queuedEntries.steer, []);
     assert.deepEqual(
       events.filter((event) => event.type === "user_steered").map((event) => event.payload),
       [{ text: "one" }],
@@ -4434,9 +4434,7 @@ test("a restore-time delivery still bubbles and a failed re-queue does not aband
     assert.equal(service.isRunning(created.sessionId), true);
     // The consumed entry's staged paths went with it; the failed entry's
     // record is left in place (its fate is unknown, a later queue overwrites).
-    assert.equal(managed.queuedAttachments.has("C"), false);
-    assert.equal(managed.queuedAttachments.has("B"), true);
-    assert.equal(managed.queuedAttachments.has("A"), false);
+    assert.deepEqual(managed.queuedEntries.steer.map((entry: any) => entry.text), ["B"]);
 
     release();
     await run.completion.catch(() => {});
